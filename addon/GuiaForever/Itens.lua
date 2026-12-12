@@ -172,7 +172,7 @@ function It.Classificar(link, nivel)
 
     if i.qualidade == 0 then
         if semValor then return nil end
-        return "VENDER", "Item cinza: venda no comerciante" .. (Din and (" por " .. Din.Moedas(i.preco)) or "") .. ".", i
+        return "VENDER", "no Comerciante" .. (Din and (" por " .. Din.Moedas(i.preco) .. " a unidade") or "") .. ". Item cinza só serve para vender.", i
     end
 
     -- Outras classes: so conselho de dinheiro para materiais (equipamento depende da classe e da build).
@@ -206,7 +206,7 @@ function It.Classificar(link, nivel)
         local vale = ""
         if Din then
             local leilao = Din.Leilao(i.id, link)
-            if leilao then vale = " Leilão paga ~" .. Din.Moedas(leilao) .. " cada." end
+            if leilao then vale = " Leilão paga ~" .. Din.Moedas(leilao) .. " a unidade." end
         end
         if i.sub == TECIDO then return "GUARDAR", "Tecido: guarde para Alfaiataria e ataduras." .. vale, i end
         if i.sub == ENCANTAR then return "GUARDAR", "Material de Encantamento: guarde." .. vale, i end

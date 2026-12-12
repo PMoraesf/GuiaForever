@@ -191,27 +191,27 @@ function Din.OndeVender(i, link, motivo)
     local loja = i.preco or 0
     local leilao, anuncios, confiavel = Din.Leilao(i.id, link)
     local desenc = Din.Desencanto(i, link)
-    local prefixo = motivo and (motivo .. " ") or ""
+    local fim = motivo and (" " .. motivo) or ""
 
+    -- Comerciante so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
     local melhorLeilao = leilao and confiavel and leilao > loja
-        and (leilao - loja) >= math.max(50, loja * 0.5)
     if desenc and desenc > loja and (not melhorLeilao or desenc > leilao) and (desenc - loja) >= 50 then
-        return "DESENCANTAR", prefixo .. "Desencante: rende ~" .. Din.Moedas(desenc) .. " (comerciante paga " .. Din.Moedas(loja) .. ")."
+        return "DESENCANTAR", "Desencante: rende ~" .. Din.Moedas(desenc) .. " a unidade (no Comerciante, " .. Din.Moedas(loja) .. ")." .. fim
     end
     if melhorLeilao then
-        return "LEILAO", prefixo .. "Leilão paga ~" .. Din.Moedas(leilao) .. " cada, já tirando a taxa (comerciante paga só " .. Din.Moedas(loja) .. ")."
+        return "LEILAO", "Venda por ~" .. Din.Moedas(leilao) .. " a unidade, já sem a taxa. No Comerciante, só " .. Din.Moedas(loja) .. "." .. fim
     end
     if loja <= 0 then
-        if leilao then return "LEILAO", prefixo .. "Comerciante não compra. Leilão paga ~" .. Din.Moedas(leilao) .. "." end
+        if leilao then return "LEILAO", "Venda por ~" .. Din.Moedas(leilao) .. " a unidade. O Comerciante não compra." .. fim end
         return nil
     end
     local extra = ""
     if leilao and leilao > loja and not confiavel then
-        extra = " Leilão tem pouca oferta (" .. tostring(anuncios) .. "), não arrisque."
+        extra = " O Leilão tem poucos anúncios (" .. tostring(anuncios) .. "), o preço de lá não é confiável."
     elseif leilao then
-        extra = " Leilão paga ~" .. Din.Moedas(leilao) .. ": não compensa."
+        extra = (leilao < loja and " O Leilão paga menos: ~" or " O Leilão paga o mesmo: ~") .. Din.Moedas(leilao) .. "."
     end
-    return "VENDER", prefixo .. "Venda no comerciante por " .. Din.Moedas(loja) .. "." .. extra
+    return "VENDER", "no Comerciante por " .. Din.Moedas(loja) .. " a unidade." .. extra .. fim
 end
 
 ------------------------------------------------------------------------
