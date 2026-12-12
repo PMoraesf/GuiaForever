@@ -97,6 +97,8 @@ function Atualizar-Addon($cfg) {
         # O proprio atualizador tambem se atualiza.
         $cliente = Join-Path $raiz.FullName 'cliente'
         foreach ($f in @(Get-ChildItem $cliente -File -Filter *.ps1 -ErrorAction SilentlyContinue)) { Copy-Item -Force $f.FullName (Join-Path $PASTA $f.Name) }
+        $lanc = Join-Path $cliente 'GuiaForeverAtualizar.exe'
+        if (Test-Path $lanc) { try { Copy-Item -Force $lanc (Join-Path $PASTA 'GuiaForeverAtualizar.exe') -ErrorAction Stop } catch {} }
         Get-ChildItem $PASTA -File | Unblock-File -ErrorAction SilentlyContinue
         Set-Content -Path $arqVersao -Value $nova -Encoding ASCII
         Registrar "Addon atualizado: $atual -> $nova."
@@ -190,12 +192,36 @@ function Avisar-Recordes($lua, $jogo) {
     $n.Dispose()
 }
 
+# ---------------------------------------------------------------- Lancador
+# Instalacoes antigas abriam o atualizador por arquivos .vbs, que alguns antivirus apagam
+# (e ai o Windows mostra erro). Troca para o lancador .exe, que nunca mostra erro na tela.
+function Trocar-Lancador {
+    if ($Pasta) { return }   # so na instalacao real (testes usam -Pasta)
+    $exe = Join-Path $PASTA 'GuiaForeverAtualizar.exe'
+    if (-not (Test-Path $exe)) { return }
+    $ok = $true
+    try {
+        $t = Get-ScheduledTask -TaskName 'Guia Forever - Atualizacao' -ErrorAction Stop
+        if (@($t.Actions | Where-Object { $_.Execute -like '*wscript*' }).Count -gt 0) {
+            Set-ScheduledTask -TaskName 'Guia Forever - Atualizacao' -Action (New-ScheduledTaskAction -Execute $exe) -ErrorAction Stop | Out-Null
+            Registrar 'Tarefa trocada para o lancador novo.'
+        }
+    } catch { if ($_.FullyQualifiedErrorId -notlike '*CmdletizationQuery_NotFound*') { $ok = $false } }
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $v = (Get-ItemProperty -Path $run -Name 'GuiaForever' -ErrorAction SilentlyContinue).GuiaForever
+    if ($v -and $v -like '*wscript*') {
+        try { Set-ItemProperty -Path $run -Name 'GuiaForever' -Value ('"' + $exe + '" -Repetir') -ErrorAction Stop; Registrar 'Inicio com o Windows trocado para o lancador novo.' } catch { $ok = $false }
+    }
+    if ($ok) { foreach ($n in @('rodar-escondido.vbs', 'rodar-sempre.vbs')) { Remove-Item -Force (Join-Path $PASTA $n) -ErrorAction SilentlyContinue } }
+}
+
 # ---------------------------------------------------------------- Principal
 function Rodar {
 try {
     $cfg = Get-Content (Join-Path $PASTA 'config.json') -Raw | ConvertFrom-Json
     if (-not $cfg.wow -or -not (Test-Path $cfg.wow)) { throw 'Pasta do jogo nao encontrada.' }
     try { Atualizar-Addon $cfg } catch { Registrar ('Atualizacao do addon falhou: ' + $_.Exception.Message) }
+    try { Trocar-Lancador } catch {}
     $jogo = Ler-Jogo $cfg.wow
     $lua = Atualizar-Precos $cfg $jogo
     if ($lua) {
