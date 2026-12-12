@@ -3,7 +3,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $pasta = Join-Path $env:LOCALAPPDATA 'GuiaForever'
 $r = [System.Windows.Forms.MessageBox]::Show('Remover o Guia Forever do jogo e do computador?', 'Guia Forever', 'YesNo', 'Question')
 if ($r -ne 'Yes') { exit }
-foreach ($t in @('Guia Forever - Atualizacao', 'Guia Forever - Atualizacao', 'Guia Forever - Precos do Leilao')) {
+foreach ($t in @('Guia Forever - Atualizacao', 'MagoGuia - Atualizacao', 'MagoGuia - Precos do Leilao')) {
     try { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction Stop } catch {}
 }
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'GuiaForever' -ErrorAction SilentlyContinue
