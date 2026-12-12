@@ -1,4 +1,4 @@
--- MagoGuia: painel do Mercado. Abre em qualquer lugar (/mago mercado) e sozinho junto com o Leilao.
+-- Guia Forever: painel do Mercado. Abre em qualquer lugar (/guia mercado) e sozinho junto com o Leilao.
 -- Abas: Bolsa (onde vender cada item), Profissoes (o que fazer para subir e para lucrar)
 -- e Materiais (guardar ou vender). Com o Leilao aberto, clicar num item anuncia.
 local ADDON, ns = ...
@@ -23,7 +23,7 @@ local function moedas(c)
 end
 
 local function avisar(t)
-    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia do Mago:|r " .. t) end
+    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia Forever:|r " .. t) end
 end
 
 ------------------------------------------------------------------------

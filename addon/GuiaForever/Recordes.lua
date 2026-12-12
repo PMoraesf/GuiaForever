@@ -1,4 +1,4 @@
--- MagoGuia: recordes do Leilao.
+-- Guia Forever: recordes do Leilao.
 -- 1. Guarda os materiais basicos que voce tem (bolsas, banco e outros personagens) para o programa de precos.
 -- 2. Ao abrir o Leilao, confere alguns precos e descobre qual casa de leilao e a sua.
 -- 3. Mostra, do lado esquerdo da tela, os materiais seus que estao com preco recorde.

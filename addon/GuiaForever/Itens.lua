@@ -1,4 +1,4 @@
--- MagoGuia: itens. Diz o que equipar, o que vender e o que guardar.
+-- Guia Forever: itens. Diz o que equipar, o que vender e o que guardar.
 -- Le as bolsas e o que esta vestido, compara pelos atributos que importam para o Mago Gelido upando,
 -- marca cada item na dica do jogo e poe um botao no comerciante para vender o que nao serve.
 local ADDON, ns = ...
@@ -368,7 +368,7 @@ local function naDica(tooltip, data)
     if not ok or not codigo then return end
     -- Para outras classes, so as dicas de dinheiro (equipar e guardar sao pensadas para o Mago).
     if not ns.ehMago and (codigo == "EQUIPAR" or codigo == "FUTURO" or codigo == "GUARDAR") then return end
-    tooltip:AddLine("|cffd4aa55Guia do Mago:|r " .. (CORES[codigo] or codigo) .. "  " .. texto, 1, 1, 1, true)
+    tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (CORES[codigo] or codigo) .. "  " .. texto, 1, 1, 1, true)
     if COR_DECISAO[codigo] then pintarBorda(tooltip, COR_DECISAO[codigo]) end
 end
 
@@ -388,7 +388,7 @@ local botao
 local vendendo = false
 
 local function dizer(t)
-    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffffd100MagoGuia|r: " .. t) end
+    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Guia Forever|r: " .. t) end
 end
 
 local function moedas(cobre)
@@ -466,7 +466,7 @@ function It.MostrarBotao()
         b:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Guia do Mago")
+            GameTooltip:AddLine("Guia Forever")
             local r = It.ultima
             if r and #r.vender > 0 then
                 GameTooltip:AddLine("Vai vender (" .. moedas(r.valorVenda) .. "):", 1, 1, 1)

@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: Guia Forever
+## Title-ptBR: Guia Forever
+## Notes: Class guide, market, auction house and price records for WoW Forever.
+## Notes-ptBR: Guia de qualquer classe, Mercado, Leilão e recordes de preço. Cada função liga numa caixinha (/guia opcoes).
+## Author: Guia Forever
+## Version: 1.4.0
+## SavedVariables: MagoGuiaDB
+## SavedVariablesPerCharacter: MagoGuiaCharDB
+
+PrecosBlizzard.lua
+Dados.lua
+Opcoes.lua
+Dinheiro.lua
+Itens.lua
+Detectar.lua
+Regras.lua
+Janela.lua
+Leilao.lua
+Recordes.lua
+Rotas.lua
+GuiaClasse.lua
+Nucleo.lua

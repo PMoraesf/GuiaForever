@@ -1,4 +1,4 @@
--- MagoGuia: leitura do estado do personagem. So le, nunca altera nada no jogo.
+-- Guia Forever: leitura do estado do personagem. So le, nunca altera nada no jogo.
 -- Cada leitura usa pcall e tem alternativas, porque nao foi possivel testar dentro do Forever.
 local ADDON, ns = ...
 local D = ns.D

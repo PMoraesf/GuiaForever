@@ -1,14 +1,14 @@
-﻿# MagoGuia - Atualizador (roda escondido a cada 15 minutos)
+﻿# Guia Forever - Atualizador (roda escondido a cada 15 minutos)
 # 1. Se houver versao nova do addon no GitHub, troca os arquivos sozinho.
-# 2. Baixa os precos do Leilao ja prontos (gerados pelo robo do MagoGuia na nuvem).
+# 2. Baixa os precos do Leilao ja prontos (gerados pelo robo do Guia Forever na nuvem).
 # 3. Avisa no Windows quando um material que voce tem bate recorde.
-# Nao pede nada: nenhuma chave, nenhuma conta. Configuracao: %LOCALAPPDATA%\MagoGuia\config.json
+# Nao pede nada: nenhuma chave, nenhuma conta. Configuracao: %LOCALAPPDATA%\GuiaForever\config.json
 
-param([string]$Pasta)
+param([string]$Pasta, [switch]$Repetir)
 
 $ErrorActionPreference = 'Stop'
-$PASTA = if ($Pasta) { $Pasta } else { Join-Path $env:LOCALAPPDATA 'MagoGuia' }
-$REPO = 'PMoraesf/MagoGuia'
+$PASTA = if ($Pasta) { $Pasta } else { Join-Path $env:LOCALAPPDATA 'GuiaForever' }
+$REPO = 'PMoraesf/GuiaForever'
 $LOG = Join-Path $PASTA 'registro.txt'
 $AVISADOS = Join-Path $PASTA 'avisados.json'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -27,7 +27,7 @@ function Registrar([string]$t) {
 
 function Baixar([string]$url, [string]$destino) {
     $wc = New-Object System.Net.WebClient
-    $wc.Headers.Add('User-Agent', 'MagoGuia')
+    $wc.Headers.Add('User-Agent', 'GuiaForever')
     try { $wc.DownloadFile($url + $(if ($url.Contains('?')) { '&' } else { '?' }) + 't=' + [DateTime]::UtcNow.Ticks, $destino) } finally { $wc.Dispose() }
 }
 
@@ -41,7 +41,7 @@ function Ler-Jogo($wow) {
     $res = @{ faccao = 'Alliance'; casa = $null; posse = @{} }
     $conta = Join-Path $wow 'WTF\Account'
     if (-not (Test-Path $conta)) { return $res }
-    $arquivos = @(Get-ChildItem -Path $conta -Directory | ForEach-Object { Join-Path $_.FullName 'SavedVariables\MagoGuia.lua' } |
+    $arquivos = @(Get-ChildItem -Path $conta -Directory | ForEach-Object { Join-Path $_.FullName 'SavedVariables\GuiaForever.lua' } |
         Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending)
     $primeiro = $true
     foreach ($arq in $arquivos) {
@@ -77,17 +77,17 @@ function Atualizar-Addon($cfg) {
     $atual = if (Test-Path $arqVersao) { (Get-Content $arqVersao -Raw).Trim() } else { '0' }
     if (-not (Versao-Maior $nova $atual)) { return }
 
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('MagoGuia-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('GuiaForever-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
     try {
         $zip = Join-Path $tmp 'novo.zip'
         Baixar "https://codeload.github.com/$REPO/zip/refs/heads/main" $zip
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp 'x'))
         $raiz = Get-ChildItem (Join-Path $tmp 'x') -Directory | Select-Object -First 1
-        $origem = Join-Path $raiz.FullName 'addon\MagoGuia'
-        if (-not (Test-Path (Join-Path $origem 'MagoGuia.toc'))) { throw 'Pacote do addon incompleto.' }
+        $origem = Join-Path $raiz.FullName 'addon\GuiaForever'
+        if (-not (Test-Path (Join-Path $origem 'GuiaForever.toc'))) { throw 'Pacote do addon incompleto.' }
 
-        $alvo = Join-Path $cfg.wow 'Interface\AddOns\MagoGuia'
+        $alvo = Join-Path $cfg.wow 'Interface\AddOns\GuiaForever'
         New-Item -ItemType Directory -Force -Path $alvo | Out-Null
         foreach ($f in Get-ChildItem $origem -File) { Copy-Item -Force $f.FullName (Join-Path $alvo $f.Name) }
         # Arquivos que sairam do addon (menos os precos, que sao gerados aqui).
@@ -111,7 +111,7 @@ function Decodificar([string]$txt) {
 }
 
 function Atualizar-Precos($cfg, $jogo) {
-    $destino = Join-Path $cfg.wow 'Interface\AddOns\MagoGuia\PrecosBlizzard.lua'
+    $destino = Join-Path $cfg.wow 'Interface\AddOns\GuiaForever\PrecosBlizzard.lua'
     if (-not (Test-Path (Split-Path $destino))) { return $null }
     # So baixa o arquivo grande quando a Blizzard soltou foto nova (ou trocou de faccao).
     $marca = Join-Path $PASTA 'precos-tempo.txt'
@@ -180,7 +180,7 @@ function Avisar-Recordes($lua, $jogo) {
     Registrar "Recorde: $texto"
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $n = New-Object System.Windows.Forms.NotifyIcon
-    $ico = Join-Path $PASTA 'MagoGuia.ico'
+    $ico = Join-Path $PASTA 'GuiaForever.ico'
     $n.Icon = if (Test-Path $ico) { New-Object System.Drawing.Icon($ico) } else { [System.Drawing.SystemIcons]::Information }
     $n.BalloonTipTitle = 'Recorde no Leil' + [char]0xE3 + 'o'
     $n.BalloonTipText = $texto + '. Bom momento para vender.'
@@ -191,6 +191,7 @@ function Avisar-Recordes($lua, $jogo) {
 }
 
 # ---------------------------------------------------------------- Principal
+function Rodar {
 try {
     $cfg = Get-Content (Join-Path $PASTA 'config.json') -Raw | ConvertFrom-Json
     if (-not $cfg.wow -or -not (Test-Path $cfg.wow)) { throw 'Pasta do jogo nao encontrada.' }
@@ -203,5 +204,15 @@ try {
     }
 } catch {
     Registrar ('ERRO: ' + $_.Exception.Message)
-    exit 1
+    return $false
 }
+return $true
+}
+
+if ($Repetir) {
+    # Plano B (sem Agendador de Tarefas): fica rodando escondido e repete a cada 15 minutos.
+    $unico = New-Object System.Threading.Mutex($false, 'Local\GuiaForeverAtualizar')
+    if (-not $unico.WaitOne(0)) { exit 0 }
+    while ($true) { [void](Rodar); Start-Sleep -Seconds 900 }
+}
+if (-not (Rodar)) { exit 1 }

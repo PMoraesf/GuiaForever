@@ -1,4 +1,4 @@
--- MagoGuia: a caixinha. Quadro proprio, nao protegido, sem modelos seguros (nao causa taint).
+-- Guia Forever: a caixinha. Quadro proprio, nao protegido, sem modelos seguros (nao causa taint).
 -- Visual: fundo escuro em degrade, moldura fina dourada, icone da acao ao lado do texto.
 local ADDON, ns = ...
 local D = ns.D
@@ -213,8 +213,38 @@ function J.Criar()
     titulo:SetTextColor(OURO[1] + 0.12, OURO[2] + 0.12, OURO[3] + 0.08)
     titulo:SetText(J.tituloPendente or "GUIA DO MAGO")
 
+    -- Botao de fechar: um X discreto que acende no dourado ao passar o mouse.
+    local fechar = CreateFrame("Button", nil, f)
+    fechar:SetSize(16, 16)
+    fechar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(MARGEM - 4), -(MARGEM - 3))
+    local xis = fechar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    xis:SetPoint("CENTER", fechar, "CENTER", 0, 0)
+    xis:SetText("×")
+    xis:SetTextColor(0.55, 0.56, 0.62)
+    fechar:SetScript("OnEnter", function(self)
+        xis:SetTextColor(OURO[1] + 0.15, OURO[2] + 0.15, OURO[3] + 0.1)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Fechar")
+            GameTooltip:AddLine("Para abrir de novo, digite /guia.", 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    fechar:SetScript("OnLeave", function()
+        xis:SetTextColor(0.55, 0.56, 0.62)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    fechar:SetScript("OnClick", function()
+        f:Hide()
+        db().escondida = true
+        if not db().avisouFechar then
+            db().avisouFechar = true
+            print("|cffd1a85aGuia Forever:|r caixinha fechada. Para abrir de novo, digite /guia.")
+        end
+    end)
+
     nivelTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    nivelTxt:SetPoint("TOPRIGHT", f, "TOPRIGHT", -MARGEM, -MARGEM)
+    nivelTxt:SetPoint("RIGHT", fechar, "LEFT", -6, 0)
     nivelTxt:SetTextColor(0.55, 0.56, 0.62)
 
     linhaOuro = f:CreateTexture(nil, "ARTWORK")
@@ -272,10 +302,10 @@ function J.Criar()
     f:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Guia do Mago")
+        GameTooltip:AddLine(titulo and titulo:GetText() or "Guia")
         GameTooltip:AddLine("Arraste com o botão esquerdo para mover.", 1, 1, 1)
         GameTooltip:AddLine("Botão direito: esconder esta dica até o próximo nível.", 1, 1, 1)
-        GameTooltip:AddLine("Digite /mago para mostrar ou esconder.", 1, 1, 1)
+        GameTooltip:AddLine("O X fecha. Para abrir de novo: /guia.", 1, 1, 1)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function()

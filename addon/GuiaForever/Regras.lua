@@ -1,4 +1,4 @@
--- MagoGuia: regras. Recebe o estado lido e devolve a lista de recomendacoes, a mais importante primeiro.
+-- Guia Forever: regras. Recebe o estado lido e devolve a lista de recomendacoes, a mais importante primeiro.
 -- Nenhum texto daqui usa travessao nem termos em ingles.
 local ADDON, ns = ...
 local D = ns.D
@@ -323,7 +323,7 @@ function R.Gerar(e)
             if e.leilaoAberto then
                 add("leilao", 98, "Leilão aberto: anuncie " .. juntar(nomesDe(it.leilao), 3) .. ". Clique nos itens do Mercado, ao lado, para anunciar.", true)
             else
-                add("leilao", 28, "Rende mais no Leilão: " .. juntar(nomesDe(it.leilao), 3) .. ". Leve quando passar em Ventobravo. Detalhes: /mago mercado.")
+                add("leilao", 28, "Rende mais no Leilão: " .. juntar(nomesDe(it.leilao), 3) .. ". Leve quando passar em Ventobravo. Detalhes: /guia mercado.")
             end
         end
         if #it.desencantar > 0 then

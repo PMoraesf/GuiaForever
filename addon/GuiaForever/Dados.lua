@@ -1,11 +1,11 @@
--- MagoGuia: dados fixos do guia (Mago Gélido, Aliança, WoW Forever 1.60.1)
+-- Guia Forever: dados fixos do guia (Mago Gélido, Aliança, WoW Forever 1.60.1)
 local ADDON, ns = ...
 ns = ns or {}
 
 local D = {}
 ns.D = D
 
-D.versao = "1.1.0"
+D.versao = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")) or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "?"
 
 -- Atalho para montar a lista de graus: g(id, nivel). id pode ser nil quando nao confirmado.
 local function g(id, nivel) return { id = id, nivel = nivel } end

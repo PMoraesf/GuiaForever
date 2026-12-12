@@ -1,4 +1,4 @@
--- MagoGuia: rotas de talento para upar, por classe (IDs de magia na ordem dos pontos, nivel 10 ao 60).
+-- Guia Forever: rotas de talento para upar, por classe (IDs de magia na ordem dos pontos, nivel 10 ao 60).
 -- Um ID repetido = mais um ponto no mesmo talento. Classe sem rota: o Guia so avisa que ha ponto livre.
 local ADDON, ns = ...
 ns.ROTAS = ns.ROTAS or {}

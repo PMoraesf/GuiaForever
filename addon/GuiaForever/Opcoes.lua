@@ -1,5 +1,5 @@
--- MagoGuia: opcoes. Cada funcionalidade liga e desliga numa caixinha.
--- Abre com /mago opcoes ou em Esc > Opcoes > AddOns > MagoGuia.
+-- Guia Forever: opcoes. Cada funcionalidade liga e desliga numa caixinha.
+-- Abre com /guia opcoes ou em Esc > Opcoes > AddOns > Guia Forever.
 local ADDON, ns = ...
 
 local O = {}
@@ -14,7 +14,7 @@ O.FUNCOES = {
     { chave = "vender", nome = "Venda rápida no comerciante",
       texto = "Botão na janela do comerciante que vende, com um clique, o que não serve." },
     { chave = "mercado", nome = "Mercado",
-      texto = "Painel com o que vender, o que fabricar em cada profissão e o que guardar. Abre com /mago mercado." },
+      texto = "Painel com o que vender, o que fabricar em cada profissão e o que guardar. Abre com /guia mercado." },
     { chave = "leilao", nome = "Venda básica no Leilão",
       texto = "Abre o Mercado junto com o Leilão e anuncia um item com um clique, logo abaixo do menor preço." },
     { chave = "recordes", nome = "Recordes do Leilão",
@@ -97,7 +97,7 @@ local function criar()
 
     local titulo = E.texto(janela, "GameFontNormal", nil, E.OURO[1], E.OURO[2], E.OURO[3])
     titulo:SetPoint("TOPLEFT", 12, -10)
-    titulo:SetText("MAGOGUIA  ·  FUNCIONALIDADES")
+    titulo:SetText("GUIA FOREVER  ·  FUNCIONALIDADES")
     local sub = E.texto(janela, "GameFontDisableSmall", LARGURA - 24)
     sub:SetPoint("TOPLEFT", 12, -28)
     sub:SetText("Marque o que você quer usar. As mudanças valem depois de recarregar.")
@@ -159,7 +159,7 @@ local function registrarNoJogo()
     local painel = CreateFrame("Frame")
     local t = painel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     t:SetPoint("TOPLEFT", 16, -16)
-    t:SetText("MagoGuia")
+    t:SetText("Guia Forever")
     local d = painel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     d:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -8)
     d:SetText("Escolha quais funcionalidades usar.")
@@ -171,7 +171,7 @@ local function registrarNoJogo()
         if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() then pcall(HideUIPanel, SettingsPanel) end
         O.Abrir()
     end)
-    local ok, cat = pcall(Settings.RegisterCanvasLayoutCategory, painel, "MagoGuia")
+    local ok, cat = pcall(Settings.RegisterCanvasLayoutCategory, painel, "Guia Forever")
     if ok and cat then pcall(Settings.RegisterAddOnCategory, cat) end
 end
 

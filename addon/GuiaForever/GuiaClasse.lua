@@ -1,4 +1,4 @@
--- MagoGuia: guia para QUALQUER classe (o Mago tem o guia completo dele).
+-- Guia Forever: guia para QUALQUER classe (o Mago tem o guia completo dele).
 -- Identifica a classe sozinho e aprende as magias dela lendo a janela do instrutor uma vez:
 -- nome, nivel e preco de cada magia, inclusive as dos proximos niveis.
 local ADDON, ns = ...
@@ -218,7 +218,7 @@ function G.Gerar()
             end
             if #it.leilao > 0 then
                 add("leilao", ns.leilaoAberto and 98 or 28, ns.leilaoAberto and "Leilão aberto: anuncie pelo Mercado, ao lado." or
-                    ("Rende mais no Leilão: " .. #it.leilao .. " itens. Detalhes: /mago mercado."))
+                    ("Rende mais no Leilão: " .. #it.leilao .. " itens. Detalhes: /guia mercado."))
             end
             if #it.desencantar > 0 then add("desencantar", 32, "Desencante " .. #it.desencantar .. " itens: rende mais que vender.") end
         end

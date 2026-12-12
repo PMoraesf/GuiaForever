@@ -1,17 +1,17 @@
--- MagoGuia: eventos, agendamento, comandos e diagnostico.
+-- Guia Forever: eventos, agendamento, comandos e diagnostico.
 local ADDON, ns = ...
 local D = ns.D
 local Det = ns.Det
 local Regras = ns.Regras
 local Janela = ns.Janela
 
-local PREFIXO = "|cffffd100MagoGuia|r: "
+local PREFIXO = "|cffffd100Guia Forever|r: "
 
 local function dizer(texto)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
         DEFAULT_CHAT_FRAME:AddMessage(PREFIXO .. texto)
     elseif print then
-        print("MagoGuia: " .. texto)
+        print("Guia Forever: " .. texto)
     end
 end
 
@@ -47,7 +47,7 @@ local function atualizarAgora()
     if not ok then
         ns.ultimoErro = tostring(erro)
         sujo.tudo = true
-        pcall(Janela.Mostrar, { { chave = "erro", texto = "Algo deu errado na leitura. Digite /mago debug e envie o resultado.", fixa = true } })
+        pcall(Janela.Mostrar, { { chave = "erro", texto = "Algo deu errado na leitura. Digite /guia debug e envie o resultado.", fixa = true } })
     end
 end
 
@@ -70,7 +70,7 @@ function ns.Dispensar(rec)
     MagoGuiaCharDB.dispensadas = MagoGuiaCharDB.dispensadas or {}
     MagoGuiaCharDB.dispensadas[rec.chave] = Det.Nivel()
     if rec.chave == "talento" then MagoGuiaCharDB.subiuNivel = nil end
-    dizer("Dica escondida até o próximo nível. Para trazer tudo de volta: /mago reset")
+    dizer("Dica escondida até o próximo nível. Para trazer tudo de volta: /guia reset")
     pedir(nil, 0.05)
 end
 
@@ -202,7 +202,7 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         local ok, erro = pcall(iniciar)
         if not ok then
             ns.ultimoErro = tostring(erro)
-            dizer("Não consegui iniciar. Digite /mago debug e envie o resultado.")
+            dizer("Não consegui iniciar. Digite /guia debug e envie o resultado.")
         end
         return
     end
@@ -307,7 +307,7 @@ local function montarDiagnostico()
     -- A barra vertical e caractere especial no chat do jogo: troca por barra comum.
     local function l(texto) L[#L + 1] = (string.gsub(tostring(texto), "|", "/")) end
 
-    l("MagoGuia " .. D.versao .. " diagnóstico")
+    l("Guia Forever " .. D.versao .. " diagnóstico")
     local okB, versao, compilacao, _, interface = pcall(GetBuildInfo)
     if okB then
         l("Jogo: versão " .. tostring(versao) .. ", compilação " .. tostring(compilacao) .. ", interface " .. tostring(interface))
@@ -476,7 +476,7 @@ local function debug()
     if Janela.MostrarCopia(texto) then
         dizer("Abri uma janela com o diagnóstico. Aperte Ctrl+C para copiar e cole para quem está ajudando.")
     else
-        dizer("O diagnóstico também foi salvo e fica no arquivo MagoGuia.lua da pasta SavedVariables depois de sair do jogo.")
+        dizer("O diagnóstico também foi salvo e fica no arquivo GuiaForever.lua da pasta SavedVariables depois de sair do jogo.")
     end
 end
 
@@ -485,16 +485,17 @@ end
 ------------------------------------------------------------------------
 local function ajuda()
     dizer("Comandos:")
-    dizer("/mago  mostra ou esconde a caixa")
-    dizer("/mago opcoes  escolhe quais funcionalidades usar")
-    dizer("/mago recordes  mostra seus materiais com preço recorde no Leilão")
-    dizer("/mago mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
-    dizer("/mago debug  mostra tudo o que foi detectado, para copiar")
-    dizer("/mago reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
+    dizer("/guia  mostra ou esconde a caixa")
+    dizer("/guia opcoes  escolhe quais funcionalidades usar")
+    dizer("/guia recordes  mostra seus materiais com preço recorde no Leilão")
+    dizer("/guia mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
+    dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
+    dizer("/guia reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
 end
 
-SLASH_MAGOGUIA1 = "/mago"
-SLASH_MAGOGUIA2 = "/magoguia"
+SLASH_MAGOGUIA1 = "/guia"
+SLASH_MAGOGUIA2 = "/guiaforever"
+SLASH_MAGOGUIA3 = "/mago"  -- comando antigo, continua funcionando
 SlashCmdList["MAGOGUIA"] = function(msg)
     msg = string.lower(tostring(msg or ""))
     msg = string.gsub(msg, "^%s+", "")
@@ -505,7 +506,7 @@ SlashCmdList["MAGOGUIA"] = function(msg)
     end
     if msg == "leilao" or msg == "leilão" or msg == "mercado" or msg == "m" then
         if not ns.Ligado("mercado") then
-            dizer("O Mercado está desligado. Ligue em /mago opcoes.")
+            dizer("O Mercado está desligado. Ligue em /guia opcoes.")
         elseif ns.Leilao then
             ns.Leilao.Alternar()
         end
@@ -527,9 +528,9 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         if msg == "" then
             if Janela.Alternar() then
                 ns.GuiaClasse.Pedir(0.05)
-                dizer("Caixa visível. Digite /mago de novo para esconder.")
+                dizer("Caixa visível. Digite /guia de novo para esconder.")
             else
-                dizer("Caixa escondida. Digite /mago para mostrar.")
+                dizer("Caixa escondida. Digite /guia para mostrar.")
             end
         elseif msg == "reset" then
             Janela.Resetar()
@@ -540,15 +541,15 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         return
     end
     if not ativo then
-        dizer("O Guia está desligado. Ligue em /mago opcoes.")
+        dizer("O Guia está desligado. Ligue em /guia opcoes.")
         return
     end
     if msg == "" then
         if Janela.Alternar() then
-            dizer("Caixa visível. Digite /mago de novo para esconder.")
+            dizer("Caixa visível. Digite /guia de novo para esconder.")
             pedir("tudo", 0.05)
         else
-            dizer("Caixa escondida. Digite /mago para mostrar.")
+            dizer("Caixa escondida. Digite /guia para mostrar.")
         end
     elseif msg == "reset" then
         MagoGuiaCharDB = MagoGuiaCharDB or {}

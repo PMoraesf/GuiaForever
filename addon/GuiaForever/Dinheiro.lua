@@ -1,4 +1,4 @@
--- MagoGuia: dinheiro. Decide onde cada item rende mais (comerciante, Leilao ou desencantar)
+-- Guia Forever: dinheiro. Decide onde cada item rende mais (comerciante, Leilao ou desencantar)
 -- e o que fabricar para lucrar ou para subir a profissao.
 -- Precos do Leilao vem do Naowh Forever (tabela do servidor + varredura que voce fizer no Leilao).
 -- Sem o Naowh, tudo cai para "vender no comerciante" e nada quebra.

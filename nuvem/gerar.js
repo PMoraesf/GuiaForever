@@ -1,4 +1,4 @@
-// Robo de precos do MagoGuia (roda no GitHub, de meia em meia hora).
+// Robo de precos do Guia Forever (roda no GitHub, de meia em meia hora).
 // Baixa todas as casas de leilao do WoW Forever no servico da Blizzard, atualiza a linha de base
 // e os recordes de cada casa e grava um arquivo de precos por faccao, pronto para o addon.
 // A chave vem dos segredos do GitHub (BLIZZARD_ID e BLIZZARD_SEGREDO) e nunca e mostrada.
@@ -134,7 +134,7 @@ async function principal() {
     atualizar(hist.casas[chaveMeio] || (hist.casas[chaveMeio] = {}), meio, agora);
 
     const tempo = Math.floor((modificado || Date.now()) / 1000);
-    let lua = "-- Precos do Leilao do WoW Forever, gerados pelo robo do MagoGuia. Nao edite.\n";
+    let lua = "-- Precos do Leilao do WoW Forever, gerados pelo robo do Guia Forever. Nao edite.\n";
     lua += "MagoGuiaPrecos = {\n";
     lua += "  tempo = " + tempo + ",\n  baixado = " + agora + ",\n  inicio = " + hist.inicio + ",\n";
     lua += "  faccao = \"" + faccao + "\",\n  casas = {\n";
