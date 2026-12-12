@@ -1,0 +1,535 @@
+-- MagoGuia: a caixinha. Quadro proprio, nao protegido, sem modelos seguros (nao causa taint).
+-- Visual: fundo escuro em degrade, moldura fina dourada, icone da acao ao lado do texto.
+local ADDON, ns = ...
+local D = ns.D
+
+local J = {}
+ns.Janela = J
+
+local LARGURA = 300
+local MARGEM = 10
+local ICONE = 34
+local ICONE_P = 14
+local PADRAO = { "CENTER", "CENTER", 280, -140 }
+
+local OURO = { 0.82, 0.66, 0.33 }
+local FUNDO_CIMA = { 0.10, 0.11, 0.15, 0.94 }
+local FUNDO_BAIXO = { 0.04, 0.045, 0.07, 0.94 }
+
+local quadro, titulo, nivelTxt, linhaOuro, iconeBox, icone, principal, divisor
+local sec = {}
+local atual = nil   -- recomendacao principal mostrada agora
+
+local function db()
+    MagoGuiaDB = MagoGuiaDB or {}
+    return MagoGuiaDB
+end
+
+------------------------------------------------------------------------
+-- Pecas de desenho
+------------------------------------------------------------------------
+local function cor(tex, r, g, b, a)
+    if tex.SetColorTexture then tex:SetColorTexture(r, g, b, a or 1) else tex:SetTexture(r, g, b, a or 1) end
+end
+
+-- Degrade vertical (cima -> baixo). Se a funcao nao existir, usa cor lisa.
+local function degrade(tex, cima, baixo)
+    cor(tex, 1, 1, 1, 1)
+    local ok = false
+    if tex.SetGradient and type(CreateColor) == "function" then
+        ok = pcall(tex.SetGradient, tex, "VERTICAL",
+            CreateColor(baixo[1], baixo[2], baixo[3], baixo[4]),
+            CreateColor(cima[1], cima[2], cima[3], cima[4]))
+    end
+    if not ok then cor(tex, baixo[1], baixo[2], baixo[3], baixo[4]) end
+end
+
+-- Moldura de 1 pixel: uma linha escura por fora (contraste) e a cor por dentro.
+local function moldura(f, r, g, b, a)
+    local function linha(camada, x1, y1, x2, y2, pA, pB, horizontal, cr, cg, cb, ca)
+        local t = f:CreateTexture(nil, camada)
+        cor(t, cr, cg, cb, ca)
+        t:SetPoint(pA, f, pA, x1, y1)
+        t:SetPoint(pB, f, pB, x2, y2)
+        if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+        return t
+    end
+    for _, d in ipairs({ { -1, 0, 0, 0, 0.85 }, { 0, r, g, b, a } }) do
+        local o, cr, cg, cb, ca = d[1], d[2], d[3], d[4], d[5]
+        local camada = (o < 0) and "BACKGROUND" or "BORDER"
+        linha(camada, o, -o, -o, -o, "TOPLEFT", "TOPRIGHT", true, cr, cg, cb, ca)
+        linha(camada, o, o, -o, o, "BOTTOMLEFT", "BOTTOMRIGHT", true, cr, cg, cb, ca)
+        linha(camada, o, -o, o, o, "TOPLEFT", "BOTTOMLEFT", false, cr, cg, cb, ca)
+        linha(camada, -o, -o, -o, o, "TOPRIGHT", "BOTTOMRIGHT", false, cr, cg, cb, ca)
+    end
+end
+
+local function texto(pai, fonte, largura, r, g, b)
+    local fs = pai:CreateFontString(nil, "OVERLAY", fonte)
+    if largura then fs:SetWidth(largura) end
+    fs:SetJustifyH("LEFT")
+    fs:SetJustifyV("TOP")
+    if fs.SetWordWrap then fs:SetWordWrap(true) end
+    if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
+    if r then fs:SetTextColor(r, g, b) end
+    return fs
+end
+
+local function altura(fs)
+    local ok, h = pcall(fs.GetStringHeight, fs)
+    if ok and type(h) == "number" and h > 0 then return h end
+    return 12
+end
+
+J.estilo = { cor = cor, degrade = degrade, moldura = moldura, texto = texto,
+    OURO = OURO, FUNDO_CIMA = FUNDO_CIMA, FUNDO_BAIXO = FUNDO_BAIXO }
+
+------------------------------------------------------------------------
+-- Icones
+------------------------------------------------------------------------
+local I = "Interface\\Icons\\"
+local ICONES = {
+    mana = { item = 5350 },
+    morto = I .. "Spell_Holy_Resurrection",
+    instrutor_novas = I .. "INV_Misc_Book_09",
+    instrutor_graus = I .. "INV_Misc_Book_09",
+    instrutor_passar = I .. "INV_Misc_Book_09",
+    prox_instrutor = I .. "INV_Misc_Book_09",
+    portais = { magia = 3561 },
+    barra = I .. "INV_Misc_Note_01",
+    montaria = I .. "Ability_Mount_RidingHorse",
+    meta_montaria = I .. "INV_Misc_Coin_02",
+    varinha = I .. "INV_Wand_01",
+    agua = { magia = 5504 },
+    comida = { magia = 587 },
+    alfaiataria = I .. "Trade_Tailoring",
+    encantamento = I .. "Trade_Engraving",
+    socorros = I .. "Spell_Holy_SealOfSacrifice",
+    culinaria = I .. "INV_Misc_Food_15",
+    talento = I .. "Spell_Frost_FrostShock",
+    tudo_ok = { magia = 116 },
+    dica_luta = { magia = 116 },
+    dica_geral = I .. "INV_Misc_Note_02",
+    erro = I .. "INV_Misc_QuestionMark",
+    vender = I .. "INV_Misc_Coin_01",
+    leilao = I .. "INV_Misc_Coin_03",
+    equipar = I .. "INV_Chest_Cloth_17",
+    bolsa = I .. "INV_Misc_Bag_09",
+    desencantar = I .. "INV_Enchant_Disenchant",
+    fabricar = I .. "INV_Misc_Coin_02",
+    subir_prof = I .. "Trade_Tailoring",
+    sem_precos = I .. "INV_Misc_QuestionMark",
+    grau_prof = I .. "INV_Misc_Book_11",
+}
+local INTERROGACAO = I .. "INV_Misc_QuestionMark"
+
+local function texturaDe(rec)
+    if not rec then return nil end
+    local ic = rec.icone or ICONES[rec.chave]
+    if type(ic) == "table" then
+        if ic.magia and C_Spell and C_Spell.GetSpellTexture then
+            local ok, t = pcall(C_Spell.GetSpellTexture, ic.magia)
+            if ok and t then return t end
+        end
+        if ic.item and C_Item and C_Item.GetItemIconByID then
+            local ok, t = pcall(C_Item.GetItemIconByID, ic.item)
+            if ok and t then return t end
+        end
+        return INTERROGACAO
+    end
+    return ic or INTERROGACAO
+end
+
+local function aplicarIcone(tex, rec)
+    local t = texturaDe(rec)
+    if t then
+        tex:SetTexture(t)
+        tex:Show()
+    else
+        tex:Hide()
+    end
+end
+
+------------------------------------------------------------------------
+-- Posicao
+------------------------------------------------------------------------
+local function aplicarPosicao()
+    if not quadro then return end
+    local pos = db().pos or PADRAO
+    quadro:ClearAllPoints()
+    local ok = pcall(quadro.SetPoint, quadro, pos[1], UIParent, pos[2], pos[3], pos[4])
+    if not ok then
+        quadro:ClearAllPoints()
+        quadro:SetPoint(PADRAO[1], UIParent, PADRAO[2], PADRAO[3], PADRAO[4])
+    end
+end
+
+local function salvarPosicao()
+    if not quadro then return end
+    local ponto, _, relativo, x, y = quadro:GetPoint(1)
+    if type(ponto) == "string" and type(x) == "number" and type(y) == "number" then
+        db().pos = { ponto, relativo or ponto, x, y }
+    end
+end
+
+local function ajustarAltura()
+    local cab = math.max(altura(titulo), 10)
+    local total = MARGEM + cab + 6 + 1 + 9 + math.max(ICONE, altura(principal))
+    local algum = false
+    for i = 1, 2 do
+        if sec[i].fs:IsShown() then
+            total = total + (algum and 5 or 10) + math.max(ICONE_P, altura(sec[i].fs))
+            algum = true
+        end
+    end
+    divisor:SetShown(algum)
+    total = total + MARGEM
+    quadro:SetHeight(total)
+end
+
+------------------------------------------------------------------------
+-- Criacao
+------------------------------------------------------------------------
+function J.Criar()
+    if quadro then return quadro end
+    local f = CreateFrame("Frame", "MagoGuiaJanela", UIParent)
+    quadro = f
+    f:SetWidth(LARGURA)
+    f:SetHeight(90)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+
+    local fundo = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    fundo:SetAllPoints(f)
+    degrade(fundo, FUNDO_CIMA, FUNDO_BAIXO)
+    moldura(f, OURO[1], OURO[2], OURO[3], 0.75)
+
+    -- Cabecalho: nome a esquerda, nivel a direita, filete dourado que some para a direita.
+    titulo = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    titulo:SetPoint("TOPLEFT", f, "TOPLEFT", MARGEM, -MARGEM)
+    titulo:SetTextColor(OURO[1] + 0.12, OURO[2] + 0.12, OURO[3] + 0.08)
+    titulo:SetText(J.tituloPendente or "GUIA DO MAGO")
+
+    nivelTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    nivelTxt:SetPoint("TOPRIGHT", f, "TOPRIGHT", -MARGEM, -MARGEM)
+    nivelTxt:SetTextColor(0.55, 0.56, 0.62)
+
+    linhaOuro = f:CreateTexture(nil, "ARTWORK")
+    linhaOuro:SetHeight(1)
+    linhaOuro:SetPoint("TOPLEFT", titulo, "BOTTOMLEFT", 0, -6)
+    linhaOuro:SetPoint("RIGHT", f, "RIGHT", -MARGEM, 0)
+    cor(linhaOuro, 1, 1, 1, 1)
+    local okG = false
+    if linhaOuro.SetGradient and type(CreateColor) == "function" then
+        okG = pcall(linhaOuro.SetGradient, linhaOuro, "HORIZONTAL",
+            CreateColor(OURO[1], OURO[2], OURO[3], 0.8), CreateColor(OURO[1], OURO[2], OURO[3], 0))
+    end
+    if not okG then cor(linhaOuro, OURO[1], OURO[2], OURO[3], 0.4) end
+
+    -- Linha principal: icone grande + texto.
+    iconeBox = CreateFrame("Frame", nil, f)
+    iconeBox:SetSize(ICONE, ICONE)
+    iconeBox:SetPoint("TOPLEFT", linhaOuro, "BOTTOMLEFT", 0, -9)
+    icone = iconeBox:CreateTexture(nil, "ARTWORK")
+    icone:SetAllPoints(iconeBox)
+    icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    moldura(iconeBox, OURO[1], OURO[2], OURO[3], 0.55)
+
+    principal = texto(f, "GameFontHighlight", LARGURA - 2 * MARGEM - ICONE - 10, 0.96, 0.95, 0.92)
+    principal:SetPoint("TOPLEFT", iconeBox, "TOPRIGHT", 10, -1)
+    principal:SetSpacing(2)
+    principal:SetText("Lendo seu personagem...")
+
+    -- Filete fraco separando o "depois".
+    divisor = f:CreateTexture(nil, "ARTWORK")
+    divisor:SetHeight(1)
+    cor(divisor, 1, 1, 1, 0.07)
+    divisor:SetPoint("LEFT", f, "LEFT", MARGEM, 0)
+    divisor:SetPoint("RIGHT", f, "RIGHT", -MARGEM, 0)
+
+    -- Duas linhas menores, cada uma com icone pequeno.
+    for i = 1, 2 do
+        local s = {}
+        s.ic = f:CreateTexture(nil, "ARTWORK")
+        s.ic:SetSize(ICONE_P, ICONE_P)
+        s.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        s.fs = texto(f, "GameFontHighlightSmall", LARGURA - 2 * MARGEM - ICONE_P - 8, 0.72, 0.72, 0.75)
+        s.fs:SetPoint("TOPLEFT", s.ic, "TOPRIGHT", 8, 0)
+        sec[i] = s
+    end
+
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        salvarPosicao()
+    end)
+    f:SetScript("OnMouseUp", function(_, botao)
+        if botao == "RightButton" and ns.Dispensar then ns.Dispensar(atual) end
+    end)
+    f:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Guia do Mago")
+        GameTooltip:AddLine("Arraste com o botão esquerdo para mover.", 1, 1, 1)
+        GameTooltip:AddLine("Botão direito: esconder esta dica até o próximo nível.", 1, 1, 1)
+        GameTooltip:AddLine("Digite /mago para mostrar ou esconder.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+
+    icone:SetTexture(INTERROGACAO)
+    for i = 1, 2 do sec[i].ic:Hide(); sec[i].fs:Hide() end
+    ajustarAltura()
+    aplicarPosicao()
+    if db().escondida then f:Hide() else f:Show() end
+    return f
+end
+
+------------------------------------------------------------------------
+-- Conteudo: 1 principal e ate 2 menores.
+------------------------------------------------------------------------
+function J.Titulo(t)
+    if titulo then titulo:SetText(t) else J.tituloPendente = t end
+end
+
+function J.Mostrar(recs)
+    if not quadro then return end
+    recs = recs or {}
+    atual = recs[1]
+
+    local okN, n = pcall(UnitLevel, "player")
+    if okN and type(n) == "number" then nivelTxt:SetText("Nível " .. n) else nivelTxt:SetText("") end
+
+    principal:SetText(recs[1] and recs[1].texto or "")
+    aplicarIcone(icone, recs[1])
+
+    -- O "depois" comeca abaixo do que for mais alto: icone ou texto principal.
+    local base = (altura(principal) > ICONE) and principal or iconeBox
+    divisor:ClearAllPoints()
+    divisor:SetPoint("TOP", base, "BOTTOM", 0, -5)
+    divisor:SetPoint("LEFT", quadro, "LEFT", MARGEM, 0)
+    divisor:SetPoint("RIGHT", quadro, "RIGHT", -MARGEM, 0)
+
+    local anterior = nil
+    for i = 1, 2 do
+        local s, rec = sec[i], recs[i + 1]
+        if rec then
+            local prefixo = rec.ocioso and "" or "|cffc9a35aDepois:|r "
+            s.fs:SetText(prefixo .. rec.texto)
+            aplicarIcone(s.ic, rec)
+            s.ic:ClearAllPoints()
+            if anterior then
+                s.ic:SetPoint("TOPLEFT", anterior, "BOTTOMLEFT", -(ICONE_P + 8), -5)
+            else
+                s.ic:SetPoint("TOPLEFT", divisor, "BOTTOMLEFT", 0, -5)
+            end
+            s.fs:Show()
+            anterior = s.fs
+        else
+            s.fs:SetText("")
+            s.fs:Hide()
+            s.ic:Hide()
+        end
+    end
+    ajustarAltura()
+end
+
+function J.Alternar()
+    if not quadro then return end
+    if quadro:IsShown() then
+        quadro:Hide()
+        db().escondida = true
+        return false
+    end
+    quadro:Show()
+    db().escondida = nil
+    return true
+end
+
+function J.Resetar()
+    db().pos = nil
+    db().escondida = nil
+    if not quadro then return end
+    aplicarPosicao()
+    quadro:Show()
+end
+
+------------------------------------------------------------------------
+-- Aviso de mana baixa.
+-- No Forever a mana atual chega "secreta" para addons: nao da para comparar.
+-- Mas o jogo deixa um addon USAR o valor secreto para desenhar. Uma curva
+-- transforma a porcentagem de mana em 1 (abaixo de 40%) ou 0 (acima), e esse
+-- numero vira a transparencia do aviso. O addon nunca sabe o valor; o jogo acende sozinho.
+------------------------------------------------------------------------
+local aviso, curvaAviso
+J.manaMetodo = "não testado"
+
+local function criarCurvaAviso()
+    if curvaAviso ~= nil then return curvaAviso end
+    curvaAviso = false
+    if not (C_CurveUtil and type(C_CurveUtil.CreateCurve) == "function") then return false end
+    local ok, c = pcall(C_CurveUtil.CreateCurve)
+    if not ok or not c then return false end
+    local limite = (D and D.manaBaixa) or 0.40
+    local okPts = pcall(function()
+        local tipos = Enum and Enum.LuaCurveType
+        if tipos and tipos.Step ~= nil then
+            c:SetType(tipos.Step)
+            c:AddPoint(0, 1)
+            c:AddPoint(limite, 0)
+        else
+            if tipos and tipos.Linear ~= nil then c:SetType(tipos.Linear) end
+            c:AddPoint(0, 1)
+            c:AddPoint(limite - 0.01, 1)
+            c:AddPoint(limite + 0.01, 0)
+            c:AddPoint(1, 0)
+        end
+    end)
+    if okPts then curvaAviso = c end
+    return curvaAviso
+end
+
+local AZUL = { 0.40, 0.65, 1.00 }
+
+local function criarAviso()
+    if aviso or not quadro then return aviso end
+    local ok, f = pcall(CreateFrame, "Frame", "MagoGuiaMana", quadro)
+    if not ok or not f then return nil end
+    aviso = f
+    f:SetWidth(LARGURA)
+    f:SetHeight(30)
+    f:SetPoint("TOP", quadro, "BOTTOM", 0, -4)
+
+    local fundo = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    fundo:SetAllPoints(f)
+    degrade(fundo, { 0.07, 0.12, 0.22, 0.94 }, { 0.03, 0.05, 0.10, 0.94 })
+    moldura(f, AZUL[1], AZUL[2], AZUL[3], 0.7)
+
+    -- Faixa azul na esquerda, como um marcador.
+    local faixa = f:CreateTexture(nil, "ARTWORK")
+    cor(faixa, AZUL[1], AZUL[2], AZUL[3], 0.9)
+    faixa:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    faixa:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+    faixa:SetWidth(3)
+
+    local ic = f:CreateTexture(nil, "ARTWORK")
+    ic:SetSize(18, 18)
+    ic:SetPoint("LEFT", f, "LEFT", MARGEM, 0)
+    ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local t
+    if C_Item and C_Item.GetItemIconByID then
+        local okI, r = pcall(C_Item.GetItemIconByID, 5350)
+        if okI then t = r end
+    end
+    ic:SetTexture(t or (I .. "INV_Drink_06"))
+
+    local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", ic, "RIGHT", 8, 0)
+    fs:SetPoint("RIGHT", f, "RIGHT", -MARGEM, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetText("|cff8cc4ffMana baixa.|r Beba água antes de puxar o próximo.")
+    f:SetAlpha(0)
+    return f
+end
+
+-- Chamada fora de combate (e no fim do combate). Em combate o aviso fica escondido.
+function J.AtualizarMana(emCombate)
+    if not quadro then return end
+    local f = criarAviso()
+    if not f then J.manaMetodo = "sem quadro"; return end
+    if emCombate or not quadro:IsShown() then
+        f:Hide()
+        return
+    end
+    -- Primeiro tenta o valor legivel (se um dia o jogo liberar).
+    local pct = ns.Det and ns.Det.ultimaManaLegivel
+    if type(pct) == "number" then
+        f:SetAlpha(pct < ((D and D.manaBaixa) or 0.40) and 1 or 0)
+        f:Show()
+        J.manaMetodo = "valor legível"
+        return
+    end
+    local curva = criarCurvaAviso()
+    if not curva or type(UnitPowerPercent) ~= "function" then
+        f:Hide()
+        J.manaMetodo = "sem curva ou sem UnitPowerPercent"
+        return
+    end
+    local okP, alfa = pcall(UnitPowerPercent, "player", 0, false, curva)
+    if not okP or alfa == nil then
+        f:Hide()
+        J.manaMetodo = "UnitPowerPercent falhou: " .. tostring(alfa)
+        return
+    end
+    local okA, erro = pcall(f.SetAlpha, f, alfa)
+    if okA then
+        f:Show()
+        J.manaMetodo = "curva secreta na transparência"
+    else
+        f:Hide()
+        J.manaMetodo = "SetAlpha recusou: " .. tostring(erro)
+    end
+end
+
+------------------------------------------------------------------------
+-- Janela de copia do diagnostico (o chat do jogo nao deixa copiar texto).
+------------------------------------------------------------------------
+local copia, caixa
+
+function J.MostrarCopia(texto)
+    local ok = pcall(function()
+        if not copia then
+            local modelo = (type(BackdropTemplateMixin) == "table") and "BackdropTemplate" or nil
+            copia = CreateFrame("Frame", "MagoGuiaCopia", UIParent, modelo)
+            copia:SetWidth(520)
+            copia:SetHeight(360)
+            copia:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+            copia:SetFrameStrata("DIALOG")
+            copia:EnableMouse(true)
+            if type(copia.SetBackdrop) == "function" then
+                copia:SetBackdrop({
+                    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                    tile = true, tileSize = 16, edgeSize = 14,
+                    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+                })
+                copia:SetBackdropColor(0.04, 0.04, 0.07, 0.96)
+                copia:SetBackdropBorderColor(0.85, 0.68, 0.25, 1)
+            end
+            local cab = copia:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            cab:SetPoint("TOPLEFT", copia, "TOPLEFT", 12, -10)
+            cab:SetText("Diagnóstico: aperte Ctrl+C para copiar e Esc para fechar")
+
+            local rolagem = CreateFrame("ScrollFrame", "MagoGuiaCopiaRolagem", copia, "UIPanelScrollFrameTemplate")
+            rolagem:SetPoint("TOPLEFT", copia, "TOPLEFT", 12, -32)
+            rolagem:SetPoint("BOTTOMRIGHT", copia, "BOTTOMRIGHT", -32, 12)
+
+            caixa = CreateFrame("EditBox", "MagoGuiaCopiaTexto", rolagem)
+            caixa:SetMultiLine(true)
+            caixa:SetAutoFocus(false)
+            caixa:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
+            caixa:SetWidth(460)
+            caixa:SetScript("OnEscapePressed", function(self)
+                self:ClearFocus()
+                copia:Hide()
+            end)
+            rolagem:SetScrollChild(caixa)
+
+            local okBotao, fechar = pcall(CreateFrame, "Button", nil, copia, "UIPanelCloseButton")
+            if okBotao and fechar then
+                fechar:SetPoint("TOPRIGHT", copia, "TOPRIGHT", 0, 0)
+                fechar:SetScript("OnClick", function() copia:Hide() end)
+            end
+        end
+        caixa:SetText(texto)
+        copia:Show()
+        caixa:SetFocus()
+        caixa:HighlightText()
+    end)
+    return ok
+end

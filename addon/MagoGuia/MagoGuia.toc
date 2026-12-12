@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: MagoGuia
+## Title-ptBR: MagoGuia
+## Notes: Diz ao Mago Gelido o que fazer agora: talentos, instrutor, protecoes, varinha, agua, profissoes e montaria.
+## Notes-ptBR: Guia de qualquer classe, Mercado, Leilão e recordes de preço. Cada função liga numa caixinha (/mago opcoes).
+## Author: MagoGuia
+## Version: 1.3.0
+## SavedVariables: MagoGuiaDB
+## SavedVariablesPerCharacter: MagoGuiaCharDB
+
+PrecosBlizzard.lua
+Dados.lua
+Opcoes.lua
+Dinheiro.lua
+Itens.lua
+Detectar.lua
+Regras.lua
+Janela.lua
+Leilao.lua
+Recordes.lua
+Rotas.lua
+GuiaClasse.lua
+Nucleo.lua

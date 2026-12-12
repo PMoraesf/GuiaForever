@@ -1,0 +1,563 @@
+-- MagoGuia: eventos, agendamento, comandos e diagnostico.
+local ADDON, ns = ...
+local D = ns.D
+local Det = ns.Det
+local Regras = ns.Regras
+local Janela = ns.Janela
+
+local PREFIXO = "|cffffd100MagoGuia|r: "
+
+local function dizer(texto)
+    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        DEFAULT_CHAT_FRAME:AddMessage(PREFIXO .. texto)
+    elseif print then
+        print("MagoGuia: " .. texto)
+    end
+end
+
+------------------------------------------------------------------------
+-- Atualizacao (unica, com atraso curto, nunca em combate)
+------------------------------------------------------------------------
+local sujo = { tudo = true }
+local agendada = false
+local pendenteCombate = false
+local ativo = false          -- so fica true para Mago
+ns.ultimoErro = nil
+ns.ultimasRecs = nil
+ns.ultimoEstado = nil
+
+local function atualizarAgora()
+    agendada = false
+    if not ativo then return end
+    if Det.EmCombate() then
+        pendenteCombate = true
+        return
+    end
+    if MagoGuiaDB and MagoGuiaDB.escondida then return end   -- caixa escondida: nao gasta leitura
+    local marcas = sujo
+    sujo = {}
+    local ok, erro = pcall(function()
+        local estado = Det.Ler(marcas)
+        local recs = Regras.Gerar(estado)
+        ns.ultimoEstado = estado
+        ns.ultimasRecs = recs
+        Janela.Mostrar(recs)
+        Janela.AtualizarMana(false)
+    end)
+    if not ok then
+        ns.ultimoErro = tostring(erro)
+        sujo.tudo = true
+        pcall(Janela.Mostrar, { { chave = "erro", texto = "Algo deu errado na leitura. Digite /mago debug e envie o resultado.", fixa = true } })
+    end
+end
+
+local function pedir(secao, atraso)
+    sujo[secao or "tudo"] = true
+    if agendada then return end
+    agendada = true
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(atraso or 0.4, atualizarAgora)
+    else
+        atualizarAgora()
+    end
+end
+ns.Pedir = pedir
+
+-- Botao direito na caixa: esconde a recomendacao principal ate o proximo nivel.
+function ns.Dispensar(rec)
+    if not rec or rec.fixa or not rec.chave then return end
+    MagoGuiaCharDB = MagoGuiaCharDB or {}
+    MagoGuiaCharDB.dispensadas = MagoGuiaCharDB.dispensadas or {}
+    MagoGuiaCharDB.dispensadas[rec.chave] = Det.Nivel()
+    if rec.chave == "talento" then MagoGuiaCharDB.subiuNivel = nil end
+    dizer("Dica escondida até o próximo nível. Para trazer tudo de volta: /mago reset")
+    pedir(nil, 0.05)
+end
+
+------------------------------------------------------------------------
+-- Instrutor: guarda o nivel da visita e se nao sobrou nada para aprender.
+------------------------------------------------------------------------
+local instrutorAtual = nil
+
+local function olharInstrutor()
+    local ok, r = pcall(Det.LerInstrutor)
+    -- Depois de reconhecido como instrutor de Mago, continua acompanhando mesmo se a lista esvaziar.
+    if ok and type(r) == "table" and r.lido and (r.eMago or instrutorAtual) then
+        instrutorAtual = r
+    end
+end
+
+local function fecharInstrutor()
+    local r = instrutorAtual
+    instrutorAtual = nil
+    if not r then return end
+    MagoGuiaCharDB = MagoGuiaCharDB or {}
+    local nivel = Det.Nivel()
+    MagoGuiaCharDB.instrutorVisitaNivel = nivel
+    if r.disponiveis == 0 then
+        MagoGuiaCharDB.instrutorOkNivel = nivel
+    end
+end
+
+------------------------------------------------------------------------
+-- Eventos
+------------------------------------------------------------------------
+local quadroEventos = CreateFrame("Frame")
+local registrados, recusados = {}, {}
+
+local function registrar(evento, unidade)
+    local ok
+    if unidade and quadroEventos.RegisterUnitEvent then
+        ok = pcall(quadroEventos.RegisterUnitEvent, quadroEventos, evento, unidade)
+    else
+        ok = pcall(quadroEventos.RegisterEvent, quadroEventos, evento)
+    end
+    if ok then registrados[evento] = true else recusados[evento] = true end
+    return ok
+end
+
+local function desregistrar(evento)
+    pcall(quadroEventos.UnregisterEvent, quadroEventos, evento)
+end
+
+-- evento = secao a reler (false = so as leituras baratas)
+local MAPA = {
+    PLAYER_ENTERING_WORLD = "tudo",
+    PLAYER_LEVEL_UP = "tudo",
+    SPELLS_CHANGED = "magias",
+    LEARNED_SPELL_IN_TAB = "magias",
+    LEARNED_SPELL_IN_SKILL_LINE = "magias",
+    CHARACTER_POINTS_CHANGED = "talentos",
+    TRAIT_CONFIG_UPDATED = "talentos",
+    TRAIT_TREE_CURRENCY_INFO_UPDATED = "talentos",
+    TRAIT_NODE_CHANGED = "talentos",
+    PLAYER_MONEY = false,
+    UNIT_AURA = false,
+    UNIT_POWER_UPDATE = false,
+    BAG_UPDATE_DELAYED = "bolsas",
+    PLAYER_EQUIPMENT_CHANGED = "bolsas",
+    MERCHANT_SHOW = "bolsas",
+    MERCHANT_CLOSED = "bolsas",
+    GET_ITEM_INFO_RECEIVED = "bolsas",
+    AUCTION_HOUSE_SHOW = "bolsas",
+    AUCTION_HOUSE_CLOSED = "bolsas",
+    TRADE_SKILL_SHOW = false,
+    TRADE_SKILL_LIST_UPDATE = false,
+    PLAYER_REGEN_ENABLED = false,
+    SKILL_LINES_CHANGED = "profissoes",
+    ACTIONBAR_SLOT_CHANGED = "barra",
+    NEW_MOUNT_ADDED = "montaria",
+    COMPANION_LEARNED = "montaria",
+    PLAYER_ALIVE = false,
+    PLAYER_UNGHOST = false,
+    PLAYER_DEAD = false,
+    TRAINER_SHOW = false,
+    TRAINER_UPDATE = false,
+    TRAINER_CLOSED = "magias",
+}
+local DE_UNIDADE = { UNIT_AURA = true }
+
+local function iniciar()
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaCharDB = MagoGuiaCharDB or {}
+    MagoGuiaCharDB.dispensadas = MagoGuiaCharDB.dispensadas or {}
+
+    -- Funcoes de mercado valem para qualquer classe.
+    if ns.Itens and ns.Ligado("dicas_itens") then pcall(ns.Itens.InstalarDica) end
+    registrar("MERCHANT_SHOW")
+    ns.ehMago = Det.Classe() == "MAGE"
+    if not ns.Ligado("guia") then
+        ativo = false
+        return
+    end
+    if not ns.ehMago then
+        -- Outras classes: guia geral, que aprende as magias lendo o instrutor.
+        ativo = false
+        ns.guiaGeral = true
+        if ns.GuiaClasse then pcall(ns.GuiaClasse.Ligar) end
+        return
+    end
+    ativo = true
+    ns.ativo = true
+    Janela.Criar()
+    for evento in pairs(MAPA) do
+        if evento ~= "UNIT_POWER_UPDATE" then
+            registrar(evento, DE_UNIDADE[evento] and "player" or nil)
+        end
+    end
+    registrar("PLAYER_REGEN_DISABLED")
+    if not Det.EmCombate() then registrar("UNIT_POWER_UPDATE", "player") end
+
+    pedir("tudo", 0.5)
+    -- Nomes de magia e arvore de talentos podem chegar atrasados depois do login.
+    if C_Timer and type(C_Timer.After) == "function" then
+        for _, atraso in ipairs({ 2, 6, 15 }) do
+            C_Timer.After(atraso, function() pedir("tudo", 0.1) end)
+        end
+    end
+end
+
+quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
+    if evento == "PLAYER_LOGIN" then
+        local ok, erro = pcall(iniciar)
+        if not ok then
+            ns.ultimoErro = tostring(erro)
+            dizer("Não consegui iniciar. Digite /mago debug e envie o resultado.")
+        end
+        return
+    end
+    if evento == "MERCHANT_SHOW" and not ativo then
+        if ns.Itens and ns.Ligado("vender") and not Det.EmCombate() then pcall(ns.Itens.MostrarBotao) end
+        return
+    end
+    if not ativo then return end
+
+    if evento == "PLAYER_REGEN_DISABLED" then
+        desregistrar("UNIT_POWER_UPDATE")
+        pcall(Janela.AtualizarMana, true)
+        return
+    elseif evento == "UNIT_POWER_UPDATE" then
+        -- Barato: so redesenha o aviso de mana (o jogo calcula, o addon nao le).
+        if not Det.EmCombate() then pcall(Janela.AtualizarMana, false) end
+        return
+    elseif evento == "PLAYER_REGEN_ENABLED" then
+        registrar("UNIT_POWER_UPDATE", "player")
+        if pendenteCombate then
+            pendenteCombate = false
+            sujo.tudo = true
+        end
+    elseif evento == "PLAYER_LEVEL_UP" then
+        if type(arg1) == "number" then
+            ns.nivelEvento = arg1
+            MagoGuiaCharDB = MagoGuiaCharDB or {}
+            MagoGuiaCharDB.subiuNivel = arg1
+        end
+    elseif evento == "CHARACTER_POINTS_CHANGED" or evento == "TRAIT_CONFIG_UPDATED" then
+        if MagoGuiaCharDB then MagoGuiaCharDB.subiuNivel = nil end
+    elseif evento == "TRAINER_SHOW" or evento == "TRAINER_UPDATE" then
+        olharInstrutor()
+        return
+    elseif evento == "TRAINER_CLOSED" then
+        fecharInstrutor()
+    elseif evento == "AUCTION_HOUSE_SHOW" then
+        ns.leilaoAberto = true
+    elseif evento == "AUCTION_HOUSE_CLOSED" then
+        ns.leilaoAberto = false
+    elseif evento == "TRADE_SKILL_SHOW" or evento == "TRADE_SKILL_LIST_UPDATE" then
+        if ns.Dinheiro and not Det.EmCombate() then
+            if C_Timer then C_Timer.After(0.5, function() pcall(ns.Dinheiro.LerProfissaoAberta) end) end
+        end
+        return
+    elseif evento == "MERCHANT_SHOW" then
+        if ns.Itens and ns.Ligado("vender") and not Det.EmCombate() then pcall(ns.Itens.MostrarBotao) end
+    elseif evento == "GET_ITEM_INFO_RECEIVED" then
+        -- So relê se alguma analise ficou esperando dados de item.
+        if not (ns.Itens and ns.Itens.carregando) then return end
+        pedir("bolsas", 1)
+        return
+    end
+
+    local secao = MAPA[evento]
+    if secao == nil then return end
+    -- Mana muda varias vezes por segundo ao beber: espera mais para juntar tudo numa leitura so.
+    pedir(secao or "barato", evento == "UNIT_POWER_UPDATE" and 1 or nil)
+end)
+
+pcall(quadroEventos.RegisterEvent, quadroEventos, "PLAYER_LOGIN")
+
+------------------------------------------------------------------------
+-- Diagnostico
+------------------------------------------------------------------------
+local FUNCOES = {
+    "C_ClassTalents.GetActiveConfigID", "C_Traits.GetConfigInfo", "C_Traits.GetTreeNodes", "C_Traits.GetNodeInfo",
+    "C_Traits.GetEntryInfo", "C_Traits.GetDefinitionInfo", "C_Traits.GetTreeCurrencyInfo",
+    "GetTalentInfo", "GetNumTalentTabs", "UnitCharacterPoints", "GetNumUnspentTalents",
+    "C_Spell.GetSpellName", "C_Spell.GetSpellInfo", "C_Spell.GetSpellSubtext", "GetSpellInfo",
+    "C_SpellBook.IsSpellKnown", "C_SpellBook.IsSpellInSpellBook", "C_SpellBook.GetSpellBookItemInfo",
+    "C_SpellBook.GetNumSpellBookSkillLines", "IsSpellKnown", "IsPlayerSpell", "GetSpellBookItemName",
+    "C_UnitAuras.GetPlayerAuraBySpellID", "C_UnitAuras.GetAuraDataBySpellName", "C_UnitAuras.GetBuffDataByIndex",
+    "C_Secrets.ShouldAurasBeSecret", "issecretvalue", "UnitBuff", "UnitAura",
+    "GetMoney", "UnitPower", "HasWandEquipped", "GetInventoryItemID",
+    "C_Container.GetContainerNumSlots", "C_Container.GetContainerItemInfo", "C_Item.GetItemCount",
+    "C_Item.GetItemInfoInstant", "GetItemCount", "GetItemInfoInstant",
+    "GetProfessions", "GetProfessionInfo", "C_SkillInfo.GetSkillLineInfoByID", "C_SkillInfo.GetNumSkillLines",
+    "C_SkillInfo.GetSkillLineInfo", "GetNumSkillLines", "GetSkillLineInfo", "C_TradeSkillUI.GetProfessionInfoBySkillLineID",
+    "C_MountJournal.GetMountIDs", "C_MountJournal.GetMountInfoByID", "GetNumCompanions", "IsMounted",
+    "GetActionInfo", "GetNumTrainerServices", "GetTrainerServiceInfo", "IsTradeskillTrainer",
+    "C_Timer.After", "InCombatLockdown",
+}
+
+local function existe(caminho)
+    local alvo = _G
+    for parte in string.gmatch(caminho, "[^%.]+") do
+        if type(alvo) ~= "table" then return false end
+        alvo = alvo[parte]
+    end
+    return type(alvo) == "function"
+end
+
+local function simNao(v)
+    if v == true then return "sim" end
+    if v == false then return "não" end
+    return "não sei"
+end
+
+local function montarDiagnostico()
+    local L = {}
+    -- A barra vertical e caractere especial no chat do jogo: troca por barra comum.
+    local function l(texto) L[#L + 1] = (string.gsub(tostring(texto), "|", "/")) end
+
+    l("MagoGuia " .. D.versao .. " diagnóstico")
+    local okB, versao, compilacao, _, interface = pcall(GetBuildInfo)
+    if okB then
+        l("Jogo: versão " .. tostring(versao) .. ", compilação " .. tostring(compilacao) .. ", interface " .. tostring(interface))
+    end
+    local okL, idioma = pcall(GetLocale)
+    l("Idioma: " .. tostring(okL and idioma or "?") .. "; Tipo de cliente: " .. tostring(WOW_PROJECT_ID))
+
+    local okE, e = pcall(Det.Ler, { tudo = true })
+    if not okE then
+        l("ERRO ao ler o estado: " .. tostring(e))
+        e = nil
+    end
+    if e then
+        local okR, raca = pcall(UnitRace, "player")
+        l("Personagem: classe " .. tostring(e.classe) .. ", raça " .. tostring(okR and raca or "?") .. ", nível " .. tostring(e.nivel) .. ", morto " .. simNao(e.morto))
+        l("Em combate: " .. simNao(Det.EmCombate()))
+        l("Mana: " .. (e.mana and (math.floor(e.mana * 100 + 0.5) .. "%") or "não sei") .. " (" .. tostring(Det.manaInfo or "?") .. "; aviso de mana: " .. tostring(Janela.manaMetodo) .. "); Ouro: " .. tostring(e.ouro or "não sei"))
+        if C_Secrets then
+            local partes = {}
+            for nome, f in pairs(C_Secrets) do
+                if type(f) == "function" and string.find(nome, "^Should") then
+                    local okS, r = pcall(f)
+                    partes[#partes + 1] = nome .. "=" .. (okS and tostring(r) or "precisa de argumento")
+                end
+            end
+            table.sort(partes)
+            l("Segredos: " .. (#partes > 0 and table.concat(partes, ", ") or "nenhum"))
+        end
+
+        local v = e.varinha or {}
+        l("Varinha: " .. simNao(v.tem) .. " (função do jogo: " .. simNao(v.funcao) .. ", item no espaço 18: " .. tostring(v.espaco18 or "nenhum") .. ")")
+
+        local a = e.auras or {}
+        l("Proteções: armadura " .. simNao(a.armadura) .. ", intelecto " .. simNao(a.intelecto))
+
+        local t = e.talentos
+        if t then
+            l("Talentos: fonte " .. t.fonte .. ", gastos " .. t.gastos .. ", livres " .. tostring(t.livres or "não sei") .. " (" .. t.fonteLivres .. "), configuração " .. tostring(t.config or "?") .. ", nós " .. #t.nos .. ", moeda " .. tostring(t.moeda or "?"))
+            local prox = Regras.ProximoTalento(e)
+            l("Próximo talento da rota: " .. (prox and prox.pt or "nenhum"))
+            local partes = {}
+            for _, no in ipairs(t.nos) do
+                if no.rank > 0 or no.chave then
+                    partes[#partes + 1] = tostring(no.nome or ("nó " .. tostring(no.no))) .. " " .. no.rank .. "/" .. no.max .. (no.chave and " [rota]" or "") .. (no.pode == true and " [pode]" or "")
+                end
+            end
+            l("Talentos com ponto ou da rota: " .. (#partes > 0 and table.concat(partes, "; ") or "nenhum"))
+            local faltam = {}
+            for chave, tal in pairs(D.talentos) do
+                if not t.porChave[chave] then faltam[#faltam + 1] = tal.pt end
+            end
+            table.sort(faltam)
+            l("Talentos da rota NÃO achados na árvore: " .. (#faltam > 0 and table.concat(faltam, ", ") or "nenhum"))
+            local todos = {}
+            for _, no in ipairs(t.nos) do
+                if no.rank == 0 and not no.chave then todos[#todos + 1] = tostring(no.nome or ("nó " .. tostring(no.no))) end
+            end
+            l("Outros nomes na árvore: " .. (#todos > 0 and table.concat(todos, ", ") or "nenhum"))
+        else
+            l("Talentos: leitura falhou")
+        end
+
+        local mg = e.magias
+        if mg then
+            l("Grimório: leitura confiável " .. simNao(mg.lido) .. ", fonte " .. tostring(e.livro and e.livro.fonte) .. ", itens " .. tostring(e.livro and e.livro.total) .. ", graus por ID funcionam " .. simNao(mg.idsAltos) .. ", graus por texto funcionam " .. simNao(mg.subtextos))
+            local partes = {}
+            for _, m in ipairs(D.magias) do
+                local est = mg.porChave[m.chave]
+                if est.conhecida then
+                    partes[#partes + 1] = est.nome .. " g" .. est.grau .. (est.certo and "" or "?") .. " (id " .. est.porID .. ", livro " .. tostring(est.noLivro) .. ")"
+                end
+            end
+            l("Magias conhecidas da lista: " .. (#partes > 0 and table.concat(partes, "; ") or "nenhuma"))
+            local pend = Regras.Pendentes(e)
+            l("No instrutor, novas: " .. (#pend.novas > 0 and table.concat(pend.novas, ", ") or "nenhuma"))
+            l("No instrutor, graus: " .. (#pend.graus > 0 and table.concat(pend.graus, ", ") or "nenhum") .. "; graus incertos desde o nível: " .. tostring(pend.incertoNivel or "nenhum"))
+            l("Portais pendentes: " .. (#pend.outras > 0 and table.concat(pend.outras, ", ") or "nenhum"))
+        else
+            l("Magias: leitura falhou")
+        end
+        l("Instrutor: última visita no nível " .. tostring(e.char.instrutorVisitaNivel or "nunca") .. ", tudo aprendido até o nível " .. tostring(e.char.instrutorOkNivel or "não sei"))
+
+        local br = e.barra
+        if br then
+            local partes = {}
+            for _, x in ipairs(br.antigos) do
+                partes[#partes + 1] = x.nome .. " g" .. x.naBarra .. " no botão " .. x.espaco .. " (tem g" .. x.conhecido .. ")"
+            end
+            l("Barra: lida " .. simNao(br.lido) .. ", graus antigos: " .. (#partes > 0 and table.concat(partes, "; ") or "nenhum"))
+        end
+
+        local it = e.itens
+        if it then
+            local function nomes(lista)
+                local t = {}
+                for k, x in ipairs(lista) do if k <= 8 then t[#t + 1] = x.nome end end
+                return #t > 0 and table.concat(t, ", ") or "nenhum"
+            end
+            l("Itens: espaços livres " .. it.livres .. "/" .. it.total .. "; equipar: " .. nomes(it.equipar) .. "; guardar para depois: " .. nomes(it.futuro) .. "; bolsas para equipar: " .. nomes(it.bolsas))
+            l("Itens: vender (" .. ns.Itens.Moedas(it.valorVenda) .. "): " .. nomes(it.vender) .. "; leilão: " .. nomes(it.leilao) .. "; dica nos itens instalada " .. simNao(ns.Itens.dicaInstalada))
+        end
+        local b = e.bolsas
+        if b then
+            l("Bolsas: lidas " .. simNao(b.lido) .. " (" .. b.fonte .. "), água " .. b.agua .. ", comida " .. b.comida .. ", item de montaria " .. simNao(b.itemMontaria))
+        end
+
+        local p = e.profissoes
+        if p then
+            local partes = {}
+            for chave, per in pairs(D.pericias) do
+                partes[#partes + 1] = per.pt .. " " .. simNao(p.tem[chave])
+            end
+            table.sort(partes)
+            local nomes = {}
+            for nome in pairs(p.nomes) do nomes[#nomes + 1] = nome end
+            table.sort(nomes)
+            l("Profissões: lidas " .. simNao(p.lido) .. ", principais ocupadas " .. tostring(p.primarias or "não sei") .. ", " .. table.concat(partes, ", "))
+            l("Perícias vistas: " .. (#nomes > 0 and table.concat(nomes, ", ") or "nenhuma") .. "; fontes: " .. (#p.fontes > 0 and table.concat(p.fontes, ", ") or "nenhuma"))
+        end
+
+        local m = e.montaria
+        if m then
+            l("Montaria: " .. simNao(m.tem) .. " (" .. m.motivo .. "; checagens: " .. (#m.checagens > 0 and table.concat(m.checagens, ", ") or "nenhuma") .. ")")
+        end
+
+        local okG, recs = pcall(Regras.Gerar, e)
+        if okG then
+            for i, rec in ipairs(recs) do
+                if i > 6 then break end
+                l("Recomendação " .. i .. " [" .. rec.chave .. ", " .. tostring(rec.prio) .. "]: " .. rec.texto)
+            end
+        else
+            l("ERRO ao gerar recomendações: " .. tostring(recs))
+        end
+        local disp = {}
+        for chave, nivel in pairs(e.char.dispensadas or {}) do disp[#disp + 1] = chave .. "@" .. tostring(nivel) end
+        l("Dicas escondidas: " .. (#disp > 0 and table.concat(disp, ", ") or "nenhuma"))
+    end
+
+    local tem, falta = {}, {}
+    for _, caminho in ipairs(FUNCOES) do
+        if existe(caminho) then tem[#tem + 1] = caminho else falta[#falta + 1] = caminho end
+    end
+    l("Funções que EXISTEM: " .. table.concat(tem, ", "))
+    l("Funções que NÃO existem: " .. (#falta > 0 and table.concat(falta, ", ") or "nenhuma"))
+
+    local rec = {}
+    for evento in pairs(recusados) do rec[#rec + 1] = evento end
+    table.sort(rec)
+    l("Eventos recusados pelo jogo: " .. (#rec > 0 and table.concat(rec, ", ") or "nenhum"))
+    l("Último erro: " .. tostring(ns.ultimoErro or "nenhum"))
+    l("Erros de leitura: " .. (#Det.erros > 0 and table.concat(Det.erros, " || ") or "nenhum"))
+    return L
+end
+
+local function debug()
+    local ok, linhas = pcall(montarDiagnostico)
+    if not ok then
+        dizer("O diagnóstico falhou: " .. tostring(linhas))
+        return
+    end
+    for _, linha in ipairs(linhas) do dizer(linha) end
+    local texto = table.concat(linhas, "\n")
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.ultimoDebug = texto
+    if Janela.MostrarCopia(texto) then
+        dizer("Abri uma janela com o diagnóstico. Aperte Ctrl+C para copiar e cole para quem está ajudando.")
+    else
+        dizer("O diagnóstico também foi salvo e fica no arquivo MagoGuia.lua da pasta SavedVariables depois de sair do jogo.")
+    end
+end
+
+------------------------------------------------------------------------
+-- Comandos
+------------------------------------------------------------------------
+local function ajuda()
+    dizer("Comandos:")
+    dizer("/mago  mostra ou esconde a caixa")
+    dizer("/mago opcoes  escolhe quais funcionalidades usar")
+    dizer("/mago recordes  mostra seus materiais com preço recorde no Leilão")
+    dizer("/mago mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
+    dizer("/mago debug  mostra tudo o que foi detectado, para copiar")
+    dizer("/mago reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
+end
+
+SLASH_MAGOGUIA1 = "/mago"
+SLASH_MAGOGUIA2 = "/magoguia"
+SlashCmdList["MAGOGUIA"] = function(msg)
+    msg = string.lower(tostring(msg or ""))
+    msg = string.gsub(msg, "^%s+", "")
+    msg = string.gsub(msg, "%s+$", "")
+    if msg == "opcoes" or msg == "opções" or msg == "config" or msg == "o" then
+        if ns.Opcoes then ns.Opcoes.Alternar() end
+        return
+    end
+    if msg == "leilao" or msg == "leilão" or msg == "mercado" or msg == "m" then
+        if not ns.Ligado("mercado") then
+            dizer("O Mercado está desligado. Ligue em /mago opcoes.")
+        elseif ns.Leilao then
+            ns.Leilao.Alternar()
+        end
+        return
+    end
+    if msg == "recordes" or msg == "recorde" then
+        if ns.Recordes then ns.Recordes.Mostrar(true) end
+        return
+    end
+    if msg == "debug" then
+        debug()
+        return
+    end
+    if msg == "ajuda" or msg == "help" or msg == "?" then
+        ajuda()
+        return
+    end
+    if not ativo and ns.guiaGeral then
+        if msg == "" then
+            if Janela.Alternar() then
+                ns.GuiaClasse.Pedir(0.05)
+                dizer("Caixa visível. Digite /mago de novo para esconder.")
+            else
+                dizer("Caixa escondida. Digite /mago para mostrar.")
+            end
+        elseif msg == "reset" then
+            Janela.Resetar()
+            ns.GuiaClasse.Pedir(0.05)
+        else
+            ajuda()
+        end
+        return
+    end
+    if not ativo then
+        dizer("O Guia está desligado. Ligue em /mago opcoes.")
+        return
+    end
+    if msg == "" then
+        if Janela.Alternar() then
+            dizer("Caixa visível. Digite /mago de novo para esconder.")
+            pedir("tudo", 0.05)
+        else
+            dizer("Caixa escondida. Digite /mago para mostrar.")
+        end
+    elseif msg == "reset" then
+        MagoGuiaCharDB = MagoGuiaCharDB or {}
+        MagoGuiaCharDB.dispensadas = {}
+        MagoGuiaCharDB.instrutorOkNivel = nil
+        Janela.Resetar()
+        pedir("tudo", 0.05)
+        dizer("Caixa de volta ao lugar padrão e dicas restauradas.")
+    else
+        ajuda()
+    end
+end
