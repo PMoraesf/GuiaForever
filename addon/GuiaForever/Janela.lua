@@ -190,6 +190,16 @@ end
 ------------------------------------------------------------------------
 -- Criacao
 ------------------------------------------------------------------------
+-- Titulo conforme a classe e o genero: "GUIA DO CAÇADOR", "GUIA DA CAÇADORA", "GUIA DA MAGA"...
+-- O nome da classe ja vem no feminino do jogo para personagens femininas; so falta o artigo.
+function J.TituloPadrao()
+    local okC, nome = pcall(UnitClass, "player")
+    local okS, sexo = pcall(UnitSex, "player")
+    local feminino = okS and sexo == 3
+    if not (okC and nome) then return feminino and "GUIA DA SUA CLASSE" or "GUIA DO SEU PERSONAGEM" end
+    return (feminino and "GUIA DA " or "GUIA DO ") .. string.upper(nome)
+end
+
 function J.Criar()
     if quadro then return quadro end
     local f = CreateFrame("Frame", "MagoGuiaJanela", UIParent)
@@ -211,7 +221,7 @@ function J.Criar()
     titulo = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     titulo:SetPoint("TOPLEFT", f, "TOPLEFT", MARGEM, -MARGEM)
     titulo:SetTextColor(OURO[1] + 0.12, OURO[2] + 0.12, OURO[3] + 0.08)
-    titulo:SetText(J.tituloPendente or "GUIA DO MAGO")
+    titulo:SetText(J.tituloPendente or J.TituloPadrao())
 
     -- Botao de fechar: um X discreto que acende no dourado ao passar o mouse.
     local fechar = CreateFrame("Button", nil, f)

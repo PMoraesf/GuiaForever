@@ -21,6 +21,14 @@ local function nomeClasse()
     return ok and nome or "sua classe"
 end
 
+-- Nome da classe no masculino (para "instrutor de Caçador", que nao muda com o genero do personagem).
+local function nomeClasseInstrutor()
+    local ok, _, arquivo = chamar(UnitClass, "player")
+    local t = _G.LOCALIZED_CLASS_NAMES_MALE
+    if ok and arquivo and type(t) == "table" and t[arquivo] then return t[arquivo] end
+    return nomeClasse()
+end
+
 local function nivel()
     local ok, n = chamar(UnitLevel, "player")
     return (ok and type(n) == "number") and n or 1
@@ -155,7 +163,7 @@ function G.Gerar()
     local function add(chave, prio, texto, fixa, icone)
         recs[#recs + 1] = { chave = chave, prio = prio, texto = texto, fixa = fixa, icone = icone }
     end
-    local classe = nomeClasse()
+    local classe = nomeClasseInstrutor()
     local n = nivel()
 
     -- Talentos
@@ -255,7 +263,7 @@ function G.Ligar()
     if ev then return end
     if ns.Janela then
         ns.Janela.Criar()
-        if ns.Janela.Titulo then ns.Janela.Titulo("GUIA DO " .. string.upper(nomeClasse())) end
+        if ns.Janela.Titulo then ns.Janela.Titulo(ns.Janela.TituloPadrao and ns.Janela.TituloPadrao() or ("GUIA DO " .. string.upper(nomeClasse()))) end
     end
     ev = CreateFrame("Frame")
     for _, nome in ipairs({ "PLAYER_LEVEL_UP", "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "BAG_UPDATE_DELAYED",
