@@ -1,12 +1,16 @@
 name: Precos do Leilao
 
+# O robo fica ligado em laco: confere os precos a cada 10 minutos por quase 6 horas
+# e, antes de acabar, chama a si mesmo de novo. Assim nao depende do agendamento do
+# GitHub, que atrasa ou pula. O agendamento fica so de reserva, para religar se o laco cair.
 on:
   schedule:
-    - cron: "4,19,34,49 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: precos
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   precos:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -31,21 +35,30 @@ jobs:
           gh release view dados >/dev/null 2>&1 || gh release create dados --title "Precos do Leilao" --notes "Atualizado sozinho pelo robo do Guia Forever."
           gh release download dados -p historico.json -D saida || echo "Primeira vez: sem historico."
 
-      - name: Baixar os precos
-        env:
-          BLIZZARD_ID: ${{ secrets.BLIZZARD_ID }}
-          BLIZZARD_SEGREDO: ${{ secrets.BLIZZARD_SEGREDO }}
-        run: node nuvem/gerar.js saida
-
-      - name: Publicar
+      - name: Conferir os precos em laco
         env:
           GH_TOKEN: ${{ github.token }}
+          BLIZZARD_ID: ${{ secrets.BLIZZARD_ID }}
+          BLIZZARD_SEGREDO: ${{ secrets.BLIZZARD_SEGREDO }}
         run: |
-          if [ -f saida/tempo.txt ]; then
-            gh release upload dados saida/*.lua saida/historico.json saida/tempo.txt --clobber
-          else
-            echo "Nada novo para publicar."
-          fi
+          fim=$(( $(date +%s) + 340 * 60 ))
+          while :; do
+            rm -f saida/tempo.txt
+            if node nuvem/gerar.js saida && [ -f saida/tempo.txt ]; then
+              gh release upload dados saida/*.lua saida/historico.json saida/tempo.txt --clobber || echo "Falhou ao publicar, tento na proxima."
+              echo "$(date -u +%T) precos novos publicados."
+            else
+              echo "$(date -u +%T) nada novo."
+            fi
+            [ $(( $(date +%s) + 600 )) -ge $fim ] && break
+            sleep 600
+          done
+
+      - name: Chamar o proximo turno
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run precos.yml --ref "${{ github.ref_name }}"
 
       # O GitHub desliga robos agendados de projetos sem mudancas por 60 dias. Isto mantem ele vivo.
       - name: Manter vivo
