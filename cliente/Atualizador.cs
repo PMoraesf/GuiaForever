@@ -6,7 +6,8 @@
 //   2. Baixa o arquivo de precos do Leilao (gerado pelo robo do Guia Forever).
 // O que ele NAO faz: nunca baixa nem roda programa, nunca troca a si mesmo, nao mexe fora
 // da pasta do addon e da propria pasta (%LOCALAPPDATA%\GuiaForever).
-// Testes: -Pasta <pasta de configuracao> -Base <pasta que imita o GitHub>.
+// Com -Desinstalar: remove o Guia (addon, atualizacao invisivel e configuracao), depois de perguntar.
+// Testes: -Pasta <pasta de configuracao> -Base <pasta que imita o GitHub>; -Sim responde a pergunta.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,9 +15,11 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Guia Forever - Atualizador")]
 [assembly: AssemblyProduct("Guia Forever para WoW Forever")]
@@ -33,11 +36,13 @@ static class Atualizador {
     static string URL_DADOS = "https://github.com/" + REPO + "/releases/download/dados";
 
     static int Main(string[] args) {
-        bool repetir = false;
+        bool repetir = false, desinstalar = false, sim = false;
         string pasta = null, baseTeste = null;
         for (int i = 0; i < args.Length; i++) {
             string a = args[i].Trim();
             if (a.Equals("-Repetir", StringComparison.OrdinalIgnoreCase)) repetir = true;
+            else if (a.Equals("-Desinstalar", StringComparison.OrdinalIgnoreCase)) desinstalar = true;
+            else if (a.Equals("-Sim", StringComparison.OrdinalIgnoreCase)) sim = true;
             else if (a.Equals("-Pasta", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) pasta = args[++i];
             else if (a.Equals("-Base", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) baseTeste = args[++i];
             else if (a.Equals("-Jogo", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) JOGO_TESTE = args[++i];
@@ -50,6 +55,7 @@ static class Atualizador {
             URL_DADOS = new Uri(Path.Combine(baseTeste, "dados")).AbsoluteUri;
         }
         try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; } catch { }
+        if (desinstalar) return Desinstalar(sim, pasta == null);
 
         if (!repetir) return Rodar() ? 0 : 1;
         // Plano B: um so ligado por vez; repete a cada 15 minutos.
@@ -152,6 +158,47 @@ static class Atualizador {
             try { if (p.ProcessName.StartsWith("Wow", StringComparison.OrdinalIgnoreCase)) return true; } catch { }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------ Desinstalar
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(IntPtr janela, string texto, string titulo, uint tipo);
+    const uint PERGUNTA = 0x4 | 0x20 | 0x40000, AVISO = 0x40 | 0x40000;   // Sim/Nao + ?, i; sempre na frente
+    const string RUN = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string DESINST = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\GuiaForever";
+
+    // real = false nos testes: so mexe nas pastas (nada de registro, tarefas ou outros programas).
+    static int Desinstalar(bool sim, bool real) {
+        if (!sim && MessageBoxW(IntPtr.Zero, "Remover o Guia Forever do jogo e do computador?", "Guia Forever", PERGUNTA) != 6) return 0;
+        if (real) {
+            try {
+                Type t = Type.GetTypeFromProgID("Schedule.Service");
+                object servico = Activator.CreateInstance(t);
+                t.InvokeMember("Connect", BindingFlags.InvokeMethod, null, servico, null);
+                object raiz = t.InvokeMember("GetFolder", BindingFlags.InvokeMethod, null, servico, new object[] { "\\" });
+                foreach (string nome in new string[] { "Guia Forever - Atualizacao", "MagoGuia - Atualizacao", "MagoGuia - Precos do Leilao" }) {
+                    try { raiz.GetType().InvokeMember("DeleteTask", BindingFlags.InvokeMethod, null, raiz, new object[] { nome, 0 }); } catch { }
+                }
+            } catch { }
+            try { using (RegistryKey r = Registry.CurrentUser.OpenSubKey(RUN, true)) { if (r != null) r.DeleteValue("GuiaForever", false); } } catch { }
+            int eu = Process.GetCurrentProcess().Id;
+            foreach (Process p in Process.GetProcessesByName("GuiaForeverAtualizar")) {
+                try { if (p.Id != eu) { p.Kill(); p.WaitForExit(3000); } } catch { }
+            }
+        }
+        string wow = PastaDoJogo();
+        if (wow != null) {
+            try { string addon = Path.Combine(wow, @"Interface\AddOns\GuiaForever"); if (Directory.Exists(addon)) Directory.Delete(addon, true); } catch { }
+        }
+        if (real) { try { Registry.CurrentUser.DeleteSubKeyTree(DESINST, false); } catch { } }
+        // O proprio programa esta rodando de dentro da pasta: sai dela (vai para a pasta temporaria) e apaga o resto.
+        try {
+            string eu = Assembly.GetExecutingAssembly().Location;
+            if (Path.GetDirectoryName(eu).Equals(Path.GetFullPath(DIR).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                File.Move(eu, Path.Combine(Path.GetTempPath(), "GuiaForever-removido-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".exe"));
+        } catch { }
+        try { if (Directory.Exists(DIR)) Directory.Delete(DIR, true); } catch { }
+        if (!sim) MessageBoxW(IntPtr.Zero, "Guia Forever removido.", "Guia Forever", AVISO);
+        return 0;
     }
 
     // ------------------------------------------------------------ 1. Addon

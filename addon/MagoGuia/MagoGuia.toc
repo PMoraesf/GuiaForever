@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: MagoGuia (antigo)
+## Title-ptBR: MagoGuia (antigo)
+## Notes-ptBR: O MagoGuia virou Guia Forever. Este aviso mostra como instalar a versão nova.
+## Author: Guia Forever
+## Version: 2.0
+
+Aviso.lua
