@@ -475,6 +475,7 @@ local function criarLinha(E)
     b.valor2 = E.texto(b, "GameFontDisableSmall", 96)
     b.valor2:SetPoint("BOTTOMRIGHT", -4, 4)
     b.valor2:SetJustifyH("RIGHT")
+    if b.valor2.SetWordWrap then b.valor2:SetWordWrap(false) end   -- texto da direita nunca quebra (ficava por cima)
     b:SetScript("OnClick", function(self) if self.dados and self.dados.clique then self.dados.clique() end end)
     b:SetScript("OnEnter", function(self)
         local d = self.dados
@@ -818,7 +819,10 @@ local function dicaReceita(x)
     t[#t + 1] = " "
     if x.cor and CHANCE_TEXTO[x.cor] then t[#t + 1] = (CORES_RECEITA[x.cor] or "") .. "Hoje esta receita " .. CHANCE_TEXTO[x.cor] .. ".|r" end
     t[#t + 1] = "Custo dos materiais: " .. moedas(x.custo)
-    if x.revenda > 0 then t[#t + 1] = "Revenda: " .. moedas(x.revenda) .. (x.vendeLeilao and " no Leilão" or " no NPC") end
+    if x.revenda > 0 then
+        t[#t + 1] = "Você recupera " .. moedas(x.revenda) .. " vendendo o que fizer " .. (x.vendeLeilao and "no Leilão." or "no NPC.")
+        if x.revenda >= x.custo then t[#t + 1] = VERDE .. "A venda paga todo o material: subir com esta receita não custa nada.|r" end
+    end
     if x.aprender > 0 then t[#t + 1] = AMARELO .. "Aprenda no instrutor: " .. moedas(x.aprender) .. "|r" end
     if x.pode and x.pode > 0 then t[#t + 1] = VERDE .. "Dá para fazer " .. x.pode .. " agora.|r" end
     return t
@@ -894,8 +898,8 @@ local function abaProf()
             icone = iconeItem(x.r.item), itemID = x.r.item,
             nome = (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
             sub = (jaPode and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
-            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "sem custo|r"),
-            valor2 = x.porPonto > 0 and "por ponto" or "a venda paga",
+            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "se paga|r"),
+            valor2 = x.porPonto > 0 and "por ponto" or (x.vendeLeilao and "no Leilão" or "no NPC"),
             dica = dicaReceita(x),
         })
     end
@@ -926,11 +930,18 @@ local function abaProf()
                         if k > 4 then break end
                         dica[#dica + 1] = CINZA .. v.n .. "x " .. v.nome .. "  (" .. v.de .. " a " .. v.ate .. ")|r"
                     end
+                    local nomeMat = Din.NomeItem(m.id)
+                    local clique
+                    if m.onde ~= "loja" and leilaoAberto() and nomeMat then
+                        dica[#dica + 1] = " "
+                        dica[#dica + 1] = VERDE .. "Clique: abre a compra no Leilão. Digite " .. m.comprar .. " na quantidade.|r"
+                        clique = function() L.PesquisarNoLeilao(nomeMat, m.id, m.cada) end
+                    end
                     linha({
-                        icone = iconeItem(m.id), itemID = m.id,
+                        icone = iconeItem(m.id), itemID = m.id, clique = clique,
                         nome = "Compre " .. m.comprar .. " " .. (Din.NomeItem(m.id) or "?"),
                         sub = ondeTxt .. (m.tem > 0 and (CINZA .. "  ·  você já tem " .. m.tem .. "|r") or ""),
-                        valor = moedas(m.custo), valor2 = "cerca de",
+                        valor = moedas(m.custo), valor2 = "no total",
                         titulo = Din.NomeItem(m.id), dica = dica,
                     })
                 end
@@ -1042,6 +1053,27 @@ function L.Atualizar()
     local ok, erro = pcall(f)
     if not ok then textoFinal("|cffff6060Erro no Mercado:|r " .. tostring(erro)) end
     painel:SetHeight(-montagem.y + 14)
+end
+
+-- Escreve o nome na busca do Leilao do jogo e pesquisa.
+function L.PesquisarNoLeilao(nome, itemID, preco)
+    local ah = _G.AuctionHouseFrame
+    local barra = ah and ah.SearchBar
+    if not barra then return end
+    -- Melhor caminho: abre direto a tela de compra deste item (como clicar nele na lista do Leilao).
+    if itemID and ah.SelectBrowseResult and C_AuctionHouse and C_AuctionHouse.MakeItemKey then
+        local okK, chave = pcall(C_AuctionHouse.MakeItemKey, itemID)
+        local okS = okK and chave and pcall(ah.SelectBrowseResult, ah,
+            { itemKey = chave, minPrice = math.max(1, math.floor(preco or 1)), totalQuantity = 0, containsOwnerItem = false })
+        if okS then
+            if barra.SetSearchText then pcall(barra.SetSearchText, barra, nome) end
+            return
+        end
+    end
+    if ah.SetDisplayMode and _G.AuctionHouseFrameDisplayMode then pcall(ah.SetDisplayMode, ah, _G.AuctionHouseFrameDisplayMode.Buy) end
+    if barra.SetSearchText then pcall(barra.SetSearchText, barra, nome)
+    elseif barra.SearchBox and barra.SearchBox.SetText then pcall(barra.SearchBox.SetText, barra.SearchBox, nome) end
+    if barra.StartSearch then pcall(barra.StartSearch, barra) end
 end
 
 function L.Abrir(qualAba)
