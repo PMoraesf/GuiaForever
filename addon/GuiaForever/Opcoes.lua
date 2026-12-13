@@ -51,6 +51,7 @@ O.GRUPOS = {
     { chave = "avisos", nome = "Avisos", texto = "Quando um material seu sobe de preço.", coluna = 2, itens = {
         { chave = "alta_aviso", nome = "Aviso no meio da tela", dica = "Aparece ao entrar, no /reload ou ao abrir o Leilão." },
         { chave = "alta_som", nome = "Som do aviso", tambem = "alta_aviso", dica = "Toca um som junto com o aviso." },
+        { chave = "alta_queda", nome = "Avisar quando cair", tambem = "alta_aviso", dica = "Um material seu que estava em alta caiu 10% ou saiu da alta: o Guia avisa, para você vender antes de cair mais." },
         { chave = "alta_painel", nome = "Painel EM ALTA na esquerda", dica = "Lista os seus materiais em alta, com quanto rendem." },
     } },
 }

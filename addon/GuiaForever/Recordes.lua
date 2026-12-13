@@ -386,8 +386,28 @@ function R.AvisarAltas(lista)
     MagoGuiaDB.altaAvisada = avisados
     local emAlta = {}
     for _, x in ipairs(lista) do emAlta[x.id] = x end
-    -- Saiu da alta: pode avisar de novo na proxima.
-    for id in pairs(avisados) do if not emAlta[id] then avisados[id] = nil end end
+    -- Queda: estava em alta e caiu 10% desde o aviso, ou saiu da alta (e voce ainda tem o material).
+    -- Saiu da alta: esquece, para avisar de novo quando voltar a subir.
+    local quedas = {}
+    local podeQueda = not ns.Ligado or ns.Ligado("alta_queda")
+    local Din0 = ns.Dinheiro
+    local tab = Din0 and Din0.PrecosProprios and Din0.PrecosProprios()
+    for id, antes in pairs(avisados) do
+        local x = emAlta[id]
+        if x then
+            if x.preco <= antes * 0.90 then
+                if podeQueda then quedas[#quedas + 1] = { id = id, preco = x.preco, antes = antes, base = x.base } end
+                avisados[id] = x.preco
+            end
+        else
+            avisados[id] = nil
+            local atual = tab and tab[id] and tab[id][1]
+            if podeQueda and atual and atual < antes and R.Tenho(id) > 0 then
+                quedas[#quedas + 1] = { id = id, preco = atual, antes = antes, saiu = true }
+            end
+        end
+    end
+    R.ultimasQuedas = quedas
     local novos = {}
     for _, x in ipairs(lista) do
         local antes = avisados[x.id]
@@ -396,10 +416,25 @@ function R.AvisarAltas(lista)
             avisados[x.id] = x.preco
         end
     end
-    if #novos == 0 then return false end
+    if #novos == 0 and #quedas == 0 then return false end
     aviso = aviso or criarAviso()
     if not aviso then return false end
     local Din = ns.Dinheiro
+    if #novos == 0 then
+        local q = quedas[1]
+        local okQ, iconeQ = pcall(C_Item.GetItemIconByID, q.id)
+        aviso.icone:SetTexture(okQ and iconeQ or 134400)
+        local nomeQ = (Din and Din.NomeItem(q.id)) or ("item " .. q.id)
+        aviso.titulo:SetText(#quedas == 1 and "CAINDO NO LEILÃO" or (#quedas .. " MATERIAIS SEUS CAINDO"))
+        local detalhe = q.saiu and ("saiu da alta, agora " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. ")")
+            or ("caiu para " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. "), ainda |cffffc740+"
+                .. math.floor((q.preco / q.base - 1) * 100 + 0.5) .. "%|r: venda agora")
+        aviso.texto:SetText(nomeQ .. "  ·  " .. detalhe .. (#quedas > 1 and ("  |cff9a9aa2e mais " .. (#quedas - 1) .. "|r") or ""))
+        aviso:Show()
+        if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
+        if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
+        return true
+    end
     local x = novos[1]
     local okI, icone = pcall(C_Item.GetItemIconByID, x.id)
     aviso.icone:SetTexture(okI and icone or 134400)
