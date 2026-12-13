@@ -377,7 +377,7 @@ local function naDica(tooltip, data)
     -- Para outras classes, so as dicas de dinheiro (equipar e guardar sao pensadas para o Mago).
     if not ns.ehMago and (codigo == "EQUIPAR" or codigo == "FUTURO" or codigo == "GUARDAR") then return end
     tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (CORES[codigo] or codigo) .. "  " .. texto, 1, 1, 1, true)
-    if COR_DECISAO[codigo] then pintarBorda(tooltip, COR_DECISAO[codigo]) end
+    if COR_DECISAO[codigo] and ns.Ligado("dica_borda") then pintarBorda(tooltip, COR_DECISAO[codigo]) end
 end
 
 function It.InstalarDica()
@@ -444,7 +444,7 @@ local function venderTudo()
         i = i + 1
         local item = fila[i]
         local emCombate = InCombatLockdown and InCombatLockdown()
-        if not item or emCombate or not comercianteAberto() then
+        if not item or emCombate or not comercianteAberto() or (ns.Ligado and not ns.Ligado("vender")) then
             vendendo = false
             if vendidos > 0 then
                 dizer("Vendi " .. vendidos .. (vendidos == 1 and " item" or " itens") .. " por " .. moedas(total) .. ". Se vendeu algo errado, recompre na aba Recomprar do NPC.")
@@ -496,6 +496,10 @@ function It.MostrarBotao()
     It.Analisar(okN and nivel or 1)
     It.AtualizarBotao()
     botao:Show()
+end
+
+function It.EsconderBotao()
+    if botao then botao:Hide() end
 end
 
 function It.ComercianteAberto()

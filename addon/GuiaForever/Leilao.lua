@@ -538,7 +538,12 @@ local function criar()
     titulo:SetText(ns.Janela.TituloDe and ns.Janela.TituloDe("MERCADO") or "MERCADO")
     painel.titulo = titulo
     painel.idade = E.texto(painel, "GameFontDisableSmall", nil)
-    painel.idade:SetPoint("TOPRIGHT", -30, -12)
+    painel.idade:SetPoint("TOPRIGHT", -60, -12)
+    if ns.Opcoes and ns.Opcoes.BotaoEngrenagem then
+        -- Mesmo tamanho e estilo do X do jogo, com um respiro entre os dois.
+        local eng = ns.Opcoes.BotaoEngrenagem(painel, 20, "painel")
+        eng:SetPoint("TOPRIGHT", -30, -4)
+    end
     painel.idade:SetJustifyH("RIGHT")
     local fechar = CreateFrame("Button", nil, painel, "UIPanelCloseButton")
     fechar:SetSize(22, 22)
@@ -1016,7 +1021,7 @@ ev:SetScript("OnEvent", function(_, evento, a1)
         return
     end
     if evento == "AUCTION_HOUSE_SHOW" then
-        if not (ns.Ligado("leilao") and ns.Ligado("mercado")) then return end
+        if not ns.Ligado("mercado_auto") then return end
         if C_Timer then C_Timer.After(0.1, function() L.Abrir("bolsa") end) else L.Abrir("bolsa") end
     elseif evento == "GET_ITEM_INFO_RECEIVED" then
         if painel and painel:IsShown() and not nomesPendentes and C_Timer then

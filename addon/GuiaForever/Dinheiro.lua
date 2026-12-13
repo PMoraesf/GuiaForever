@@ -251,6 +251,8 @@ function Din.OndeVender(i, link, motivo)
     -- Preco ruim agora num item que vende bem: guarde e venda quando voltar ao normal.
     local g = Din.Guardar(i.id, bruto)
     if g and Din.Liquido(g.normal) > loja then
+        -- Opcao desligada: nao mostra a dica, mas tambem nao deixa o item ir para o NPC.
+        if ns.Ligado and not ns.Ligado("banco") then return nil end
         return "BANCO", Din.Moedas(Din.Liquido(g.normal)) .. " normal  " .. CINZA_DICA .. "(hoje " .. Din.Moedas(leilao or 0) .. ")|r"
     end
     if melhorLeilao then

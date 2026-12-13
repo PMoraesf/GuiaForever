@@ -4,7 +4,7 @@
 ## Notes: Class guide, market, auction house and price records for WoW Forever.
 ## Notes-ptBR: Guia de qualquer classe, Mercado, LeilÃ£o e recordes de preÃ§o. Cada funÃ§Ã£o liga numa caixinha (/guia opcoes).
 ## Author: Guia Forever
-## Version: 1.5.0
+## Version: 1.6.0
 ## SavedVariables: MagoGuiaDB
 ## SavedVariablesPerCharacter: MagoGuiaCharDB
 

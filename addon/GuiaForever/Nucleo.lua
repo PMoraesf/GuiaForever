@@ -163,7 +163,8 @@ local function iniciar()
     MagoGuiaCharDB.dispensadas = MagoGuiaCharDB.dispensadas or {}
 
     -- Funcoes de mercado valem para qualquer classe.
-    if ns.Itens and ns.Ligado("dicas_itens") then pcall(ns.Itens.InstalarDica) end
+    -- A dica fica sempre instalada; ela mesma confere a opcao a cada item (liga e desliga na hora).
+    if ns.Itens then pcall(ns.Itens.InstalarDica) end
     registrar("MERCHANT_SHOW")
     ns.ehMago = Det.Classe() == "MAGE"
     if not ns.Ligado("guia") then
@@ -324,7 +325,7 @@ local function montarDiagnostico()
         local okR, raca = pcall(UnitRace, "player")
         l("Personagem: classe " .. tostring(e.classe) .. ", raça " .. tostring(okR and raca or "?") .. ", nível " .. tostring(e.nivel) .. ", morto " .. simNao(e.morto))
         l("Em combate: " .. simNao(Det.EmCombate()))
-        l("Mana: " .. (e.mana and (math.floor(e.mana * 100 + 0.5) .. "%") or "não sei") .. " (" .. tostring(Det.manaInfo or "?") .. "; aviso de mana: " .. tostring(Janela.manaMetodo) .. "); Ouro: " .. tostring(e.ouro or "não sei"))
+        l("Mana: " .. (e.mana and (math.floor(e.mana * 100 + 0.5) .. "%") or "não sei") .. " (" .. tostring(Det.manaInfo or "?") .. "; aviso de mana: " .. tostring(Janela.manaMetodo) .. "; engrenagem: " .. tostring(ns.Opcoes and ns.Opcoes.engrenagemFonte) .. "); Ouro: " .. tostring(e.ouro or "não sei"))
         if C_Secrets then
             local partes = {}
             for nome, f in pairs(C_Secrets) do
@@ -486,7 +487,7 @@ end
 local function ajuda()
     dizer("Comandos:")
     dizer("/guia  mostra ou esconde a caixa")
-    dizer("/guia opcoes  escolhe quais funcionalidades usar")
+    dizer("/guia opcoes  escolhe o que o Guia faz (ou clique na engrenagem da caixa)")
     dizer("/guia recordes  mostra seus materiais em alta no Leilão")
     dizer("/guia mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
     dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
@@ -524,6 +525,11 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         ajuda()
         return
     end
+    if (msg == "" or msg == "reset") and not ns.Ligado("guia") then
+        dizer("O guia da classe está desligado. Ligue nas opções, que abri agora.")
+        if ns.Opcoes then ns.Opcoes.Abrir() end
+        return
+    end
     if not ativo and ns.guiaGeral then
         if msg == "" then
             if Janela.Alternar() then
@@ -541,7 +547,11 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         return
     end
     if not ativo then
-        dizer("O Guia está desligado. Ligue em /guia opcoes.")
+        if ns.Opcoes and ns.Opcoes.PrecisaRecarregar() then
+            dizer("Digite /reload para a caixinha aparecer.")
+        else
+            dizer("O Guia está desligado. Ligue em /guia opcoes.")
+        end
         return
     end
     if msg == "" then

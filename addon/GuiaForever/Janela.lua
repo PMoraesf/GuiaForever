@@ -225,7 +225,7 @@ local function criarMini()
     b:SetMovable(true)
     b:EnableMouse(true)
     b:RegisterForDrag("LeftButton")
-    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
     local fundo = b:CreateTexture(nil, "BACKGROUND")
     fundo:SetAllPoints(b)
     cor(fundo, FUNDO_BAIXO[1], FUNDO_BAIXO[2], FUNDO_BAIXO[3], 0.96)
@@ -248,9 +248,13 @@ local function criarMini()
             db().posMini = { ponto, relativo or ponto, x, y }
         end
     end)
-    b:SetScript("OnClick", function(self)
+    b:SetScript("OnClick", function(self, botao)
         -- Soltar o botao depois de arrastar nao abre a caixinha.
         if self.arrastou and GetTime and (GetTime() - self.arrastou) < 0.3 then return end
+        if botao == "RightButton" then
+            if ns.Opcoes then ns.Opcoes.Alternar() end
+            return
+        end
         J.Abrir()
     end)
     b:SetScript("OnEnter", function(self)
@@ -259,6 +263,7 @@ local function criarMini()
         GameTooltip:AddLine(titulo and titulo:GetText() or "Guia Forever")
         if atual and atual.texto then GameTooltip:AddLine(atual.texto, 1, 1, 1, true) end
         GameTooltip:AddLine("Clique para abrir. Arraste para mover.", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine("Botão direito: opções.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -279,9 +284,26 @@ end
 
 function J.Abrir()
     if not quadro then return end
+    if ns.Ligado and not ns.Ligado("guia") then return end
     if mini then mini:Hide() end
     quadro:Show()
     db().escondida = nil
+end
+
+-- Opcao "Guia da classe" ligada ou desligada na hora: some tudo ou volta como estava.
+function J.AplicarLigado(ligado)
+    if not quadro then return end
+    if not ligado then
+        quadro:Hide()
+        if mini then mini:Hide() end
+        if J.AtualizarMana then pcall(J.AtualizarMana, true) end  -- esconde o aviso de mana
+        return
+    end
+    if db().escondida then
+        if not (mini and mini:IsShown()) then J.Minimizar() end
+    elseif not quadro:IsShown() then
+        J.Abrir()
+    end
 end
 
 ------------------------------------------------------------------------
@@ -334,16 +356,11 @@ function J.Criar()
     titulo:SetTextColor(OURO[1] + 0.12, OURO[2] + 0.12, OURO[3] + 0.08)
     titulo:SetText(J.tituloPendente or J.TituloPadrao())
 
-    -- Botao de fechar: um X discreto que acende no dourado ao passar o mouse.
-    local fechar = CreateFrame("Button", nil, f)
-    fechar:SetSize(16, 16)
-    fechar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(MARGEM - 4), -(MARGEM - 3))
-    local xis = fechar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    xis:SetPoint("CENTER", fechar, "CENTER", 0, 0)
-    xis:SetText("×")
-    xis:SetTextColor(0.55, 0.56, 0.62)
+    -- Minimizar: o mesmo X vermelho e dourado das janelas do jogo (e do Mercado).
+    local fechar = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    fechar:SetSize(20, 20)
+    fechar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
     fechar:SetScript("OnEnter", function(self)
-        xis:SetTextColor(OURO[1] + 0.15, OURO[2] + 0.15, OURO[3] + 0.1)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine("Minimizar")
@@ -352,13 +369,20 @@ function J.Criar()
         end
     end)
     fechar:SetScript("OnLeave", function()
-        xis:SetTextColor(0.55, 0.56, 0.62)
         if GameTooltip then GameTooltip:Hide() end
     end)
     fechar:SetScript("OnClick", function() J.Minimizar() end)
 
+    -- Engrenagem dourada ao lado do X, igual ao Mercado: abre as opcoes.
+    local ancoraNivel = fechar
+    if ns.Opcoes and ns.Opcoes.BotaoEngrenagem then
+        local eng = ns.Opcoes.BotaoEngrenagem(f, 18, "painel")
+        eng:SetPoint("RIGHT", fechar, "LEFT", -5, 0)
+        ancoraNivel = eng
+    end
+
     nivelTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    nivelTxt:SetPoint("RIGHT", fechar, "LEFT", -6, 0)
+    nivelTxt:SetPoint("RIGHT", ancoraNivel, "LEFT", -6, 0)
     nivelTxt:SetTextColor(0.55, 0.56, 0.62)
 
     linhaOuro = f:CreateTexture(nil, "ARTWORK")
@@ -419,7 +443,7 @@ function J.Criar()
         GameTooltip:AddLine(titulo and titulo:GetText() or "Guia")
         GameTooltip:AddLine("Arraste com o botão esquerdo para mover.", 1, 1, 1)
         GameTooltip:AddLine("Botão direito: esconder esta dica até o próximo nível.", 1, 1, 1)
-        GameTooltip:AddLine("O X minimiza num botãozinho.", 1, 1, 1)
+        GameTooltip:AddLine("O X minimiza num botãozinho. A engrenagem abre as opções.", 1, 1, 1)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function()
@@ -430,7 +454,8 @@ function J.Criar()
     for i = 1, 2 do sec[i].ic:Hide(); sec[i].fs:Hide() end
     ajustarAltura()
     aplicarPosicao()
-    if db().escondida then J.Minimizar() else f:Show() end
+    if ns.Ligado and not ns.Ligado("guia") then f:Hide()
+    elseif db().escondida then J.Minimizar() else f:Show() end
     return f
 end
 
@@ -587,7 +612,7 @@ function J.AtualizarMana(emCombate)
     if not quadro then return end
     local f = criarAviso()
     if not f then J.manaMetodo = "sem quadro"; return end
-    if emCombate or not quadro:IsShown() then
+    if emCombate or not quadro:IsShown() or (ns.Ligado and not ns.Ligado("guia_cuidados")) then
         f:Hide()
         return
     end

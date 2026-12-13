@@ -161,6 +161,7 @@ end
 function G.Gerar()
     local recs = {}
     local function add(chave, prio, texto, fixa, icone)
+        if ns.Opcoes and not ns.Opcoes.RecPermitida(chave) then return end
         recs[#recs + 1] = { chave = chave, prio = prio, texto = texto, fixa = fixa, icone = icone }
     end
     local classe = nomeClasseInstrutor()

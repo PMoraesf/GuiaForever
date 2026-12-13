@@ -253,11 +253,20 @@ function R.Lista()
     return t
 end
 
+function R.Esconder()
+    if janela then janela:Hide() end
+end
+
+function R.EsconderAviso()
+    if aviso then aviso:Hide() end
+end
+
 function R.Mostrar(forcar)
     if not janela then criar() end
     if not janela then return end
     local lista = R.Lista()
-    pcall(R.AvisarAltas, lista)
+    if not ns.Ligado or ns.Ligado("alta_aviso") then pcall(R.AvisarAltas, lista) end
+    if not forcar and ns.Ligado and not ns.Ligado("alta_painel") then janela:Hide() return end
     if #lista == 0 and not forcar then janela:Hide() return end
     local Din = ns.Dinheiro
     local total = 0
@@ -355,7 +364,7 @@ function R.AvisarAltas(lista)
     aviso.titulo:SetText(#novos == 1 and "EM ALTA NO LEILÃO" or (#novos .. " MATERIAIS SEUS EM ALTA"))
     aviso.texto:SetText(nome .. " |cffffc740+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
     aviso:Show()
-    if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
+    if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
     if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
     return true
 end
@@ -371,9 +380,12 @@ end
 local bancoAberto = false
 local esperaBolsa = false
 ev:SetScript("OnEvent", function(_, evento, a1)
-    if ns.Ligado and not ns.Ligado("recordes") then return end
     if evento == "PLAYER_ENTERING_WORLD" then
-        C_Timer.After(4, function() pcall(guardarPosse, false); pcall(R.Mostrar, false) end)
+        C_Timer.After(4, function()
+            pcall(guardarPosse, false)
+            -- Primeira vez: espera a pessoa escolher na boas-vindas.
+            if MagoGuiaDB and MagoGuiaDB.boasVindas then pcall(R.Mostrar, false) end
+        end)
     elseif evento == "BANKFRAME_OPENED" then
         bancoAberto = true
         C_Timer.After(0.5, function() pcall(guardarPosse, true) end)
