@@ -900,6 +900,48 @@ local function abaProf()
         })
     end
 
+    -- Lista de compras ate o limite de agora (ou ate o proximo grau, se ja estiver no limite).
+    local alvo = (nivel < max) and max or nil
+    local okL, lista = false, nil
+    if alvo then okL, lista = pcall(Din.ListaCompras, profEscolhida, math.max(1, nivel), alvo) end
+    if okL and lista and #lista.itens > 0 then
+        local faltam = 0
+        for _, m in ipairs(lista.itens) do if m.comprar > 0 then faltam = faltam + 1 end end
+        secao("LISTA DE COMPRAS", CINZA .. "para chegar a " .. lista.alvo .. " em " .. nome .. "|r")
+        if faltam == 0 then
+            linha({ icone = ICONE_PROF[profEscolhida], nome = VERDE .. "Você já tem todo o material|r",
+                sub = "é só fabricar o que está em \"Faça para subir\"" })
+        else
+            local mostradas = 0
+            for _, m in ipairs(lista.itens) do
+                if m.comprar > 0 and mostradas < 4 then
+                    mostradas = mostradas + 1
+                    local ondeTxt = (m.onde == "loja") and (VERDE_LOJA .. "no NPC|r") or (DOURADO .. "no Leilão|r")
+                    local dica = { "Para chegar a " .. lista.alvo .. " em " .. nome .. " você precisa de " .. m.precisa .. "." }
+                    if m.tem > 0 then dica[#dica + 1] = VERDE .. "Você já tem " .. m.tem .. "." .. "|r" end
+                    dica[#dica + 1] = "Compre " .. m.comprar .. " " .. ((m.onde == "loja") and "no NPC de materiais" or "no Leilão")
+                        .. ", cerca de " .. moedas(m.cada or 0) .. " cada."
+                    dica[#dica + 1] = " "
+                    for k, v in ipairs(lista.receitas) do
+                        if k > 4 then break end
+                        dica[#dica + 1] = CINZA .. v.n .. "x " .. v.nome .. "  (" .. v.de .. " a " .. v.ate .. ")|r"
+                    end
+                    linha({
+                        icone = iconeItem(m.id), itemID = m.id,
+                        nome = "Compre " .. m.comprar .. " " .. (Din.NomeItem(m.id) or "?"),
+                        sub = ondeTxt .. (m.tem > 0 and (CINZA .. "  ·  você já tem " .. m.tem .. "|r") or ""),
+                        valor = moedas(m.custo), valor2 = "cerca de",
+                        titulo = Din.NomeItem(m.id), dica = dica,
+                    })
+                end
+            end
+            if faltam > mostradas then
+                linha({ icone = ICONE_PROF[profEscolhida], nome = CINZA .. "e mais " .. (faltam - mostradas) .. (faltam - mostradas == 1 and " material" or " materiais") .. "|r",
+                    sub = "total de tudo: " .. moedas(lista.total), apagado = true })
+            end
+        end
+    end
+
     secao("FAÇA PARA GANHAR DINHEIRO", CINZA .. "e venda no Leilão|r")
     if #plano.lucro == 0 then linha({ nome = CINZA .. "Nada dá lucro no seu nível agora|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
     for k = 1, math.min(3, #plano.lucro) do

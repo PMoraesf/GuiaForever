@@ -24,6 +24,7 @@ O.GRUPOS = {
         { chave = "dicas_itens", nome = "Dica ao passar o mouse", dica = "Uma linha na dica do item: vender, leiloar, desencantar ou guardar." },
         { chave = "dica_borda", nome = "Borda colorida", dica = "Pinta a borda da dica com a cor da decisão." },
         { chave = "dica_onde", nome = "Onde está meu item", dica = "Na dica do item: quantos você tem na bolsa, no banco e nos outros personagens." },
+        { chave = "disputa", nome = "Ajuda na disputa de item", dica = "Na janela de disputa do grupo: para quem o item serve mais (Necessidade, Ganância ou passar)." },
     } },
     { chave = "inventario", nome = "Mexer nos meus itens", texto = "Desligado, o Guia nunca vende nem anuncia nada.", coluna = 1, itens = {
         { chave = "vender", nome = "Botão de moedas no NPC", dica = "Na janela do NPC, um botão vende com um clique o que não serve." },

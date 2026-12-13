@@ -136,6 +136,15 @@ local function pesos()
     return PESOS_CLASSE[minhaClasse() or ""] or PESOS_CLASSE.MAGE
 end
 
+-- Os atributos do item combinam com a classe? (pelo menos um atributo principal que ela valoriza)
+local PRINCIPAIS = { ITEM_MOD_STRENGTH_SHORT = true, ITEM_MOD_AGILITY_SHORT = true, ITEM_MOD_INTELLECT_SHORT = true,
+    ITEM_MOD_SPIRIT_SHORT = true, ITEM_MOD_SPELL_POWER_SHORT = true, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = true,
+    ITEM_MOD_ATTACK_POWER_SHORT = true, ITEM_MOD_RANGED_ATTACK_POWER_SHORT = true, ITEM_MOD_SPELL_HEALING_DONE_SHORT = true,
+    ITEM_MOD_HEALING_DONE_SHORT = true, ITEM_MOD_FROST_DAMAGE_DONE_SHORT = true, ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = true,
+    ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = true, ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = true, ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = true,
+    ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = true }
+It.NomeClasse = function(classe) return NOME_CLASSE[classe or ""] end
+
 local MARGEM = 0.3          -- diferenca minima para valer a troca
 
 -- equipLoc -> espaco(s) e nome em portugues
@@ -237,8 +246,9 @@ end
 local MAGIA_ARMADURA = { [3] = 8737, [4] = 750 }   -- Malha, Placa
 
 -- Armadura mais pesada que a classe veste AGORA (malha e placa chegam no nivel 40 para algumas).
-local function armaduraAgora(u)
+local function armaduraAgora(u, outroNivel)
     if not u.cedo then return u.arm end
+    if outroNivel then return outroNivel >= 40 and u.arm or u.cedo end
     if conheceMagia(MAGIA_ARMADURA[u.arm]) then return u.arm end
     local ok, n = pcall(UnitLevel, "player")
     return (ok and type(n) == "number" and n >= 40) and u.arm or u.cedo
@@ -264,15 +274,21 @@ local FERRAMENTA = { [2901] = true, [7005] = true, [5956] = true, [6219] = true,
     [6256] = true, [6365] = true, [6366] = true, [6367] = true, [12225] = true, [19022] = true, [19970] = true }
 
 -- A sua classe pode usar? true, false, "depois" (armadura do nivel 40) ou nil (cosmetico / nao se aplica / classe sem tabela).
-local function classeUsa(i)
-    local u = USO_CLASSE[minhaClasse() or ""]
+-- outraClasse/outroNivel: para olhar por um amigo do grupo (sem eles, e voce).
+local function classeUsa(i, outraClasse, outroNivel)
+    local u = USO_CLASSE[outraClasse or minhaClasse() or ""]
     if not u then return nil end
     if i.id and FERRAMENTA[i.id] then return nil end
     if i.classe == ARMA then
         if i.sub == 14 or i.sub == 20 then return nil end          -- diversos e vara de pescar
         if i.lugar == "INVTYPE_WEAPONOFFHAND" then
-            local okD, duas = chamar(CanDualWield)
-            if okD and not duas then return false end
+            if outraClasse then
+                if not (outraClasse == "WARRIOR" or outraClasse == "ROGUE" or outraClasse == "HUNTER" or outraClasse == "DEATHKNIGHT"
+                    or outraClasse == "DEMONHUNTER" or outraClasse == "MONK" or outraClasse == "SHAMAN") then return false end
+            else
+                local okD, duas = chamar(CanDualWield)
+                if okD and not duas then return false end
+            end
         end
         return u.armas[i.sub] == true
     end
@@ -283,7 +299,7 @@ local function classeUsa(i)
         if i.sub == 6 then return u.escudo == true end          -- escudo
         if i.sub >= 7 and i.sub <= 11 then return u.reliquia == i.sub end
         if i.sub >= 1 and i.sub <= 4 then
-            if i.sub <= armaduraAgora(u) then return true end
+            if i.sub <= armaduraAgora(u, outroNivel) then return true end
             if i.sub <= u.arm then return "depois" end
             return false
         end
@@ -431,7 +447,18 @@ end
 -- Classificacao de um item (para a dica e para as bolsas).
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.
 ------------------------------------------------------------------------
-function It.Classificar(link, nivel)
+local classificarBase
+-- Decisao unica (dica, Mercado, moedas e venda sozinha usam esta): item vinculado nao vai ao Leilao.
+function It.Classificar(link, nivel, vinculado)
+    local codigo, texto, i = classificarBase(link, nivel)
+    if vinculado and i and (codigo == "LEILAO" or codigo == "BANCO") then
+        if (i.preco or 0) <= 0 then return nil, nil, i end
+        return "VENDER", (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco) or "") .. "  |cff8a857c(vinculado: não vai ao Leilão)|r", i
+    end
+    return codigo, texto, i
+end
+
+classificarBase = function(link, nivel)
     local i = info(link)
     if not i then return nil end
     nivel = nivel or 1
@@ -536,12 +563,7 @@ function It.Analisar(nivel)
             if not link then
                 r.livres = r.livres + 1
             else
-                local codigo, texto, i = It.Classificar(link, nivel)
-                -- Item vinculado ao personagem nao pode ir ao Leilao: vai para o NPC.
-                if (codigo == "LEILAO" or codigo == "BANCO") and vinculado and i then
-                    codigo = "VENDER"
-                    texto = (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco or 0) or "?")
-                end
+                local codigo, texto, i = It.Classificar(link, nivel, vinculado)
                 local item = { bolsa = bolsa, espaco = espaco, link = link, qtd = qtd,
                     nome = i and i.nome or "?", textura = i and i.textura, texto = texto,
                     id = i and i.id, qualidade = i and i.qualidade, lojaCada = i and i.preco or 0 }
@@ -652,6 +674,35 @@ local function pintarBorda(tooltip, c)
     end
 end
 
+local dicaVinculada
+-- A dica mostra "Vinculado"? (le as linhas que o jogo montou; o item da bolsa tambem e conferido pelo lugar)
+local VINCULOS = {}
+for _, nome in ipairs({ "ITEM_SOULBOUND", "ITEM_ACCOUNTBOUND", "ITEM_BNETACCOUNTBOUND", "ITEM_BIND_QUEST", "ITEM_ACCOUNTBOUND_UNTIL_EQUIP" }) do
+    local t = _G[nome]
+    if type(t) == "string" then VINCULOS[t] = true end
+end
+if not next(VINCULOS) then VINCULOS["Vinculado"] = true; VINCULOS["Soulbound"] = true end
+dicaVinculada = function(tooltip, data)
+    if data and type(data.lines) == "table" then
+        for k = 1, math.min(6, #data.lines) do
+            local l = data.lines[k]
+            local t = l and l.leftText
+            if type(t) == "string" and not secreto(t) and VINCULOS[t] then return true end
+        end
+    end
+    -- Item na bolsa: pergunta ao jogo pelo lugar dele.
+    local dono = tooltip and tooltip.GetOwner and tooltip:GetOwner()
+    if dono and type(dono.GetBagID) == "function" and C_Container then
+        local okB, bolsa = pcall(dono.GetBagID, dono)
+        local okE, espaco = pcall(dono.GetID, dono)
+        if okB and okE then
+            local ok, d = pcall(C_Container.GetContainerItemInfo, bolsa, espaco)
+            if ok and type(d) == "table" and d.isBound then return true end
+        end
+    end
+    return false
+end
+
 local function naDica(tooltip, data)
     if not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) then return end
     if not ns.Ligado or not ns.Ligado("dicas_itens") then return end
@@ -663,7 +714,7 @@ local function naDica(tooltip, data)
     if (not link or secreto(link)) and data and data.id and not secreto(data.id) then link = data.id end
     if not link or secreto(link) then return end
     local okN, nivel = chamar(UnitLevel, "player")
-    local ok, codigo, texto = pcall(It.Classificar, link, okN and nivel or 1)
+    local ok, codigo, texto = pcall(It.Classificar, link, okN and nivel or 1, dicaVinculada(tooltip, data))
     if not ok or not codigo then return end
     tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (CORES[codigo] or codigo) .. "  " .. texto, 1, 1, 1, true)
     if COR_DECISAO[codigo] and ns.Ligado("dica_borda") then pintarBorda(tooltip, COR_DECISAO[codigo]) end
@@ -1045,6 +1096,305 @@ end
 
 function It.EsconderBotao()
     if botao then botao:Hide() end
+end
+
+------------------------------------------------------------------------
+-- Disputa de item no grupo: para quem o item serve mais.
+-- 1) Pelo proprio item: tipo de armadura/arma e atributos de cada classe (funciona com qualquer amigo).
+-- 2) Amigo com o Guia Forever confirma em segredo se e melhor que o que ele esta vestindo.
+------------------------------------------------------------------------
+local PREFIXO = "GuiaForever"
+local respostas = {}        -- [itemID] = { [nome] = "M" (melhor), "F" (melhor mais tarde), "U" (usa, mas e pior), "N" (nao usa) }
+
+-- Nota de 0 a ~1.2: quanto o item combina com a classe. nil = nao pode usar.
+function It.Afinidade(link, classe, nivelUnidade)
+    local i = info(link)
+    if not i or not (i.classe == ARMA or i.classe == ARMADURA) then return nil end
+    local usa = classeUsa(i, classe, nivelUnidade)
+    if usa ~= true then return nil end
+    local p = PESOS_CLASSE[classe or ""]
+    if not p then return nil end
+    local ok, stats = chamar(C_Item and C_Item.GetItemStats, link)
+    local soma, total = 0, 0
+    if ok and type(stats) == "table" then
+        for chave, v in pairs(stats) do
+            if PRINCIPAIS[chave] and type(v) == "number" then
+                soma = soma + (p[chave] or 0) * v
+                total = total + v
+            end
+        end
+    end
+    local nota = (total > 0) and (soma / total) or 0.6
+    -- Armadura do tipo principal da classe agora (placa para o Guerreiro 40+, malha para o Cacador 40+...) vale mais.
+    local u = USO_CLASSE[classe]
+    if i.classe == ARMADURA and i.sub >= 1 and i.sub <= 4 and u then
+        if i.sub == armaduraAgora(u, nivelUnidade) then nota = nota + 0.2 end
+    end
+    if i.classe == ARMADURA and i.sub == 6 and u and u.escudo then nota = nota + 0.1 end
+    return nota
+end
+
+-- Quem esta no grupo: { {unidade, nome, classe, nivel, eu} }
+local function membros()
+    local lista = {}
+    local function por(unidade, eu)
+        local okE, existe = chamar(UnitExists, unidade)
+        if not (okE and existe) then return end
+        local okN, nome = chamar(UnitName, unidade)
+        local okC, _, classe = chamar(UnitClass, unidade)
+        local okL, nivel = chamar(UnitLevel, unidade)
+        if okN and type(nome) == "string" and not secreto(nome) then
+            lista[#lista + 1] = { unidade = unidade, nome = nome, classe = okC and classe or nil,
+                nivel = (okL and type(nivel) == "number") and nivel or nil, eu = eu }
+        end
+    end
+    por("player", true)
+    local okR, raide = chamar(IsInRaid)
+    if okR and raide then
+        for k = 1, 40 do
+            local u = "raid" .. k
+            local okI, mesmo = chamar(UnitIsUnit, u, "player")
+            if not (okI and mesmo) then por(u, false) end
+        end
+    else
+        for k = 1, 4 do por("party" .. k, false) end
+    end
+    return lista
+end
+It.Membros = membros
+
+-- Receita (classe 9) -> profissao que aprende.
+local PROF_DA_RECEITA = { [1] = 165, [2] = 197, [3] = 202, [4] = 164, [5] = 185, [6] = 171, [7] = 129, [8] = 333,
+    [10] = 755, [11] = 773 }
+
+-- Que profissao do jogador aproveita este item (material ou receita)? nome ou nil.
+local function profissaoDoItem(i)
+    if i.classe == MERCADORIA then return It.ProfissaoQueUsa(i) end
+    if i.classe == RECEITA then
+        local linha = PROF_DA_RECEITA[i.sub]
+        if linha and minhasProfs()[linha] then return NOME_PROF[linha] end
+    end
+    return nil
+end
+
+-- Nome da profissao que o item pede (mesmo que voce nao tenha).
+local function profissaoPedida(i)
+    if i.classe == RECEITA then return NOME_PROF[PROF_DA_RECEITA[i.sub] or 0] end
+    return nil
+end
+
+-- O meu veredito sobre o item (o que mando para o grupo).
+local function meuVeredito(link)
+    local i0 = info(link)
+    if i0 and (i0.classe == MERCADORIA or i0.classe == RECEITA) then
+        return profissaoDoItem(i0) and "P" or "N"
+    end
+    local okN, nivel = chamar(UnitLevel, "player")
+    local c = It.Classificar(link, okN and nivel or 1, true)
+    if c == "EQUIPAR" then return "M" end
+    if c == "FUTURO" then return "F" end
+    local i = info(link)
+    if i and classeUsa(i) == true then return "U" end
+    return "N"
+end
+
+local function idDe(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
+
+-- Monta o texto da disputa. Devolve lista de linhas (a 1a e a recomendacao) ou nil se nao for equipamento.
+local function disputaOutros(i, link)
+    local resp = respostas[i.id] or {}
+    -- Material e receita: quem tem a profissao.
+    if i.classe == MERCADORIA or i.classe == RECEITA then
+        local tem = {}
+        for _, m in ipairs(membros()) do
+            local r = m.eu and meuVeredito(link) or resp[m.nome]
+            if r == "P" then tem[#tem + 1] = m.eu and "você" or m.nome end
+        end
+        local qual = (i.classe == RECEITA) and ("Receita" .. (profissaoPedida(i) and (" de " .. profissaoPedida(i)) or "")) or "Material"
+        if #tem == 0 then
+            local p = profissaoPedida(i)
+            return { "|cffffd100" .. qual .. ":|r ninguém do grupo com o Guia" .. (p and (" tem " .. p) or " usa") .. ". Escolha Ganância." }
+        end
+        if #tem > 1 then return { "|cff66ff66" .. qual .. " serve para " .. table.concat(tem, " e ") .. ":|r combinem quem fica." } end
+        if tem[1] == "você" then
+            local p = profissaoDoItem(i)
+            return { "|cff66ff66" .. qual .. " é para você|r (sua " .. (p or "profissão") .. " usa): escolha Necessidade." }
+        end
+        return { "|cffff9050" .. qual .. " serve para " .. tem[1] .. "|r (a profissão dele usa): passe." }
+    end
+    -- Bolsa, pocao, pergaminho, comida e o resto: todo mundo usa.
+    if i.classe == BOLSA then
+        return { "|cffffd100Bolsa:|r serve para todos. Escolha Ganância, ou combinem quem está com menos espaço." }
+    end
+    if i.classe == 0 then
+        return { "|cffffd100Todo mundo pode usar|r (poção, pergaminho, comida): escolha Ganância." }
+    end
+    return { "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }
+end
+
+function It.Disputa(link)
+    local i = info(link)
+    if not i then return nil end
+    if i.id and FERRAMENTA[i.id] then
+        return { "|cffffd100Ferramenta de profissão:|r Ganância, ou quem tem a profissão e ainda não tem a ferramenta." }
+    end
+    if not (i.classe == ARMA or i.classe == ARMADURA) then return disputaOutros(i, link) end
+    if (i.classe == ARMA and (i.sub == 14 or i.sub == 20)) or i.lugar == "INVTYPE_BODY" or i.lugar == "INVTYPE_TABARD" then
+        return { "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }
+    end
+    local resp = respostas[i.id] or {}
+    local candidatos = {}
+    for _, m in ipairs(membros()) do
+        local r = m.eu and meuVeredito(link) or resp[m.nome]
+        local nota = It.Afinidade(link, m.classe, (not m.eu) and m.nivel or nil)
+        if r == "N" then nota = nil end
+        if nota then
+            -- Quem tem o Guia confirma: melhor que o dele sobe; pior que o dele desce.
+            if r == "M" then nota = nota + 0.5 elseif r == "F" then nota = nota + 0.25 elseif r == "U" then nota = nota - 0.3 end
+            candidatos[#candidatos + 1] = { m = m, nota = nota, r = r }
+        end
+    end
+    table.sort(candidatos, function(a, b) return a.nota > b.nota end)
+    local function quem(c)
+        local cl = NOME_CLASSE[c.m.classe or ""] or "?"
+        if c.m.eu then return "você" end
+        return c.m.nome .. " (" .. cl .. ")"
+    end
+    local linhas = {}
+    if #candidatos == 0 then
+        linhas[1] = "|cffffd100Ninguém do grupo usa:|r escolha Ganância (dinheiro)."
+        return linhas
+    end
+    local melhor = candidatos[1]
+    local empatados = { melhor }
+    for k = 2, #candidatos do
+        if candidatos[k].nota >= melhor.nota - 0.1 then empatados[#empatados + 1] = candidatos[k] end
+    end
+    local nomes = {}
+    for _, c in ipairs(empatados) do nomes[#nomes + 1] = quem(c) end
+    local euNoTopo = false
+    for _, c in ipairs(empatados) do if c.m.eu then euNoTopo = true end end
+    local confirmado = (melhor.r == "M") and (melhor.m.eu and " É melhor que o seu." or " É melhor que o dele.") or ""
+    if #empatados > 1 then
+        linhas[1] = "|cff66ff66Serve para " .. table.concat(nomes, " e ") .. ":|r combinem quem fica."
+    elseif euNoTopo then
+        if melhor.r == "U" then
+            linhas[1] = "|cffffd100Você usa, mas é pior que o seu:|r escolha Ganância."
+        else
+            linhas[1] = "|cff66ff66É para você:|r escolha Necessidade." .. confirmado
+        end
+    else
+        linhas[1] = "|cffff9050Serve mais para " .. nomes[1] .. ":|r passe." .. confirmado
+    end
+    -- Outros que tambem usam (fora do topo)
+    local outros = {}
+    for k = #empatados + 1, math.min(#candidatos, #empatados + 2) do outros[#outros + 1] = quem(candidatos[k]) end
+    if #outros > 0 then linhas[2] = "|cff8a857cTambém usa: " .. table.concat(outros, ", ") .. "|r" end
+    return linhas
+end
+
+function It.ReceberDisputa(prefixo, msg, _, remetente)
+    if prefixo ~= PREFIXO or type(msg) ~= "string" or secreto(msg) then return end
+    local id, v = msg:match("^D:(%d+):(%u)$")
+    if not id then return end
+    local nome = type(remetente) == "string" and remetente:match("^([^%-]+)") or remetente
+    if not nome then return end
+    id = tonumber(id)
+    respostas[id] = respostas[id] or {}
+    respostas[id][nome] = v
+    if It.AtualizarDisputas then pcall(It.AtualizarDisputas) end
+end
+
+-- Quadros de disputa do jogo (classico e moderno).
+local function quadrosDeDisputa()
+    local lista = {}
+    for k = 1, (NUM_GROUP_LOOT_FRAMES or 4) do
+        local f = _G["GroupLootFrame" .. k]
+        if f then lista[#lista + 1] = f end
+    end
+    local c = _G.GroupLootContainer
+    if c and type(c.rollFrames) == "table" then
+        for _, f in pairs(c.rollFrames) do lista[#lista + 1] = f end
+    end
+    return lista
+end
+
+local function rotulo(f)
+    if f.guiaDisputa then return f.guiaDisputa end
+    local caixa = CreateFrame("Frame", nil, f)
+    -- Ao lado da janela de disputa (embaixo ficaria em cima da proxima disputa).
+    caixa:SetPoint("LEFT", f, "RIGHT", 4, 0)
+    caixa:SetWidth(230)
+    caixa:SetHeight(20)
+    caixa:SetFrameStrata("HIGH")
+    local fundo = caixa:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints()
+    fundo:SetColorTexture(0.05, 0.04, 0.03, 0.9)
+    local E = ns.Janela and ns.Janela.estilo
+    if E and E.moldura then pcall(E.moldura, caixa, 0.86, 0.66, 0.24, 1) end
+    local t = caixa:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    t:SetPoint("TOPLEFT", 6, -4)
+    t:SetPoint("TOPRIGHT", -6, -4)
+    t:SetJustifyH("LEFT")
+    caixa.texto = t
+    if f.HookScript then pcall(f.HookScript, f, "OnHide", function() caixa:Hide() end) end
+    f.guiaDisputa = caixa
+    return caixa
+end
+
+local rolagens = {}          -- [rollID] = link
+function It.AtualizarDisputas()
+    if not (ns.Ligado and ns.Ligado("disputa")) then
+        for _, f in ipairs(quadrosDeDisputa()) do if f.guiaDisputa then f.guiaDisputa:Hide() end end
+        return
+    end
+    for _, f in ipairs(quadrosDeDisputa()) do
+        local id = f.rollID
+        local link = id and rolagens[id]
+        if link and f.IsShown and f:IsShown() then
+            local ok, linhas = pcall(It.Disputa, link)
+            if ok and linhas then
+                local caixa = rotulo(f)
+                caixa.texto:SetText(table.concat(linhas, "\n"))
+                local okA, h = pcall(caixa.texto.GetStringHeight, caixa.texto)
+                caixa:SetHeight(((okA and type(h) == "number") and h or 12) + 8)
+                caixa:Show()
+            end
+        elseif f.guiaDisputa then
+            f.guiaDisputa:Hide()
+        end
+    end
+end
+
+function It.NovaDisputa(rollID)
+    if not (ns.Ligado and ns.Ligado("disputa")) then return end
+    local ok, link = chamar(GetLootRollItemLink, rollID)
+    if not ok or type(link) ~= "string" or secreto(link) then return end
+    rolagens[rollID] = link
+    -- Conta ao grupo (em segredo) se o item e melhor para mim.
+    local id = idDe(link)
+    if id and C_ChatInfo and C_ChatInfo.SendAddonMessage then
+        local okV, v = pcall(meuVeredito, link)
+        local okR, raide = chamar(IsInRaid)
+        if okV and v then pcall(C_ChatInfo.SendAddonMessage, PREFIXO, "D:" .. id .. ":" .. v, (okR and raide) and "RAID" or "PARTY") end
+    end
+    if C_Timer then
+        C_Timer.After(0.2, function() pcall(It.AtualizarDisputas) end)
+        C_Timer.After(1.5, function() pcall(It.AtualizarDisputas) end)
+    end
+end
+
+function It.InstalarDisputa()
+    if It.disputaInstalada then return end
+    It.disputaInstalada = true
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIXO) end
+    local ev = CreateFrame("Frame")
+    pcall(ev.RegisterEvent, ev, "START_LOOT_ROLL")
+    pcall(ev.RegisterEvent, ev, "CHAT_MSG_ADDON")
+    ev:SetScript("OnEvent", function(_, evento, ...)
+        if evento == "START_LOOT_ROLL" then pcall(It.NovaDisputa, ...)
+        elseif evento == "CHAT_MSG_ADDON" then pcall(It.ReceberDisputa, ...) end
+    end)
 end
 
 function It.ComercianteAberto()

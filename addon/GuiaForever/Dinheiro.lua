@@ -590,6 +590,83 @@ function Din.CalcularPlano(linha, nivel, max)
     return plano
 end
 
+-- Lista de compras: simula subir de "nivel" ate "alvo" fazendo sempre a receita mais barata por ponto,
+-- soma os materiais e desconta o que voce ja tem. Devolve { itens, total, receitas, alvo } ou nil.
+function Din.ListaCompras(linha, nivel, alvo)
+    local dados, reag = dadosReceitas(linha)
+    if not dados or type(dados.recipes) ~= "table" then return nil end
+    nivel = math.max(1, nivel or 1)
+    if not alvo or alvo <= nivel then return nil end
+    alvo = math.min(alvo, nivel + 100)
+    -- Receitas com preco conhecido de todos os materiais.
+    local cand = {}
+    for _, r in ipairs(dados.recipes) do
+        local sabe = conhece(r.spell)
+        if (sabe or r.source == "trainer" or r.source == "unknown") and type(reag[r.spell]) == "table" then
+            local mats, custo, ok = reag[r.spell], 0, true
+            for k = 1, #mats, 2 do
+                local cada = custoCompra(mats[k])
+                if not cada then ok = false break end
+                custo = custo + cada * (mats[k + 1] or 1)
+            end
+            if ok then
+                cand[#cand + 1] = { r = r, custo = custo, aprender = (not sabe and r.source == "trainer") and (r.cost or 0) or 0 }
+            end
+        end
+    end
+    local precisa, vezes, ordem, aprender = {}, {}, {}, 0
+    local escolhidaAntes
+    for lvl = nivel, alvo - 1 do
+        local melhor, melhorCusto
+        for _, c in ipairs(cand) do
+            if (c.r.skill or 999) <= lvl then
+                local chance = chanceECor(c.r, lvl)
+                if chance >= 0.4 then
+                    local custo = c.custo / chance + ((c.aprendida or c.aprender == 0) and 0 or c.aprender / 10)
+                    if not melhorCusto or custo < melhorCusto then melhor, melhorCusto = c, custo end
+                end
+            end
+        end
+        if not melhor then break end
+        local chance = chanceECor(melhor.r, lvl)
+        local feitas = 1 / chance
+        if not melhor.aprendida and melhor.aprender > 0 then aprender = aprender + melhor.aprender end
+        melhor.aprendida = true
+        local mats = reag[melhor.r.spell]
+        for k = 1, #mats, 2 do
+            local id = mats[k]
+            if not precisa[id] then precisa[id] = 0; ordem[#ordem + 1] = id end
+            precisa[id] = precisa[id] + (mats[k + 1] or 1) * feitas
+        end
+        local v = vezes[melhor]
+        if not v then
+            v = { nome = nomeReceita(melhor.r), item = melhor.r.item, n = 0, de = lvl, ate = lvl + 1 }
+            vezes[melhor] = v
+            vezes[#vezes + 1] = v
+        end
+        v.n = v.n + feitas
+        v.ate = lvl + 1
+        escolhidaAntes = melhor
+    end
+    if #vezes == 0 then return nil end
+    local itens, total = {}, 0
+    for _, id in ipairs(ordem) do
+        local n = math.ceil(precisa[id] - 0.01)
+        local tem = quantos(id)
+        local cada, onde = custoCompra(id)
+        local comprar = math.max(0, n - tem)
+        local custo = comprar * (cada or 0)
+        total = total + custo
+        itens[#itens + 1] = { id = id, precisa = n, tem = tem, comprar = comprar, onde = onde, cada = cada, custo = custo }
+    end
+    table.sort(itens, function(a, b)
+        if (a.comprar > 0) ~= (b.comprar > 0) then return a.comprar > 0 end
+        return a.custo > b.custo
+    end)
+    for _, v in ipairs(vezes) do v.n = math.ceil(v.n - 0.01) end
+    return { itens = itens, total = total, receitas = vezes, alvo = vezes[#vezes].ate, aprender = aprender }
+end
+
 -- Texto curto de materiais: "2 Tecido de Linho (tem 5)".
 function Din.TextoMats(x)
     local t = {}

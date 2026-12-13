@@ -300,6 +300,8 @@ function R.Esconder()
     if janela then janela:Hide() end
 end
 
+local aviso   -- o quadro do aviso de alta (criado mais abaixo)
+
 function R.EsconderAviso()
     if aviso then aviso:Hide() end
 end
@@ -354,7 +356,6 @@ end
 -- Aviso no meio da tela: so quando um material seu ENTRA em alta (uma vez por alta).
 -- O jogo so le precos novos ao entrar, no /reload ou ao abrir o Leilao: e nessas horas que avisa.
 ------------------------------------------------------------------------
-local aviso
 local function criarAviso()
     local E = ns.Janela and ns.Janela.estilo
     if not E then return nil end
