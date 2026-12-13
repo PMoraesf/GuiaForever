@@ -17,8 +17,8 @@ O.FUNCOES = {
       texto = "Painel com o que vender, o que fabricar em cada profissão e o que guardar. Abre com /guia mercado." },
     { chave = "leilao", nome = "Venda básica no Leilão",
       texto = "Abre o Mercado junto com o Leilão e anuncia um item com um clique, logo abaixo do menor preço." },
-    { chave = "recordes", nome = "Recordes do Leilão",
-      texto = "Janela do lado esquerdo quando um material que você tem bate o preço recorde." },
+    { chave = "recordes", nome = "Alta no Leilão",
+      texto = "Avisa no meio da tela quando um material que você tem (bolsa, banco ou outros personagens) entra em alta." },
 }
 
 function ns.Ligado(chave)

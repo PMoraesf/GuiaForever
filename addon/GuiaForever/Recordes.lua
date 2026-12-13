@@ -175,7 +175,7 @@ local function criar()
 
     local titulo = E.texto(janela, "GameFontNormal", nil, 1, 0.78, 0.25)
     titulo:SetPoint("TOPLEFT", 12, -10)
-    titulo:SetText("RECORDE NO LEILÃO")
+    titulo:SetText("EM ALTA NO LEILÃO")
     janela.idade = E.texto(janela, "GameFontDisableSmall", nil)
     janela.idade:SetPoint("TOPRIGHT", -30, -12)
     local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
@@ -232,10 +232,20 @@ function R.Lista()
     for id in pairs(vistosIds) do
         local x, br = tab[id], Din.BaseRecorde(id)
         local tem = R.Tenho(id)
-        if x and br and tem > 0 then
-            local preco, n, base, recorde = x[1], x[2], br[1], br[2]
-            if n >= 2 and preco >= recorde * 0.97 and preco >= base * 1.15 and preco - base >= 20 then
-                t[#t + 1] = { id = id, preco = preco, base = base, n = n, tem = tem }
+        if x and tem > 0 and x[2] >= 2 then
+            local preco = x[1]
+            -- Com uma semana de giro: em alta = bem acima do preco normal, num item que vende.
+            -- Sem giro ainda: o criterio antigo (perto do maior preco ja visto).
+            local g = Din.Giro and Din.Giro(id)
+            if g and g.dias >= 5 then
+                if Din.EmAlta(id, preco) then
+                    t[#t + 1] = { id = id, preco = preco, base = g.normal, n = x[2], tem = tem }
+                end
+            elseif br then
+                local base, recorde = br[1], br[2]
+                if preco >= recorde * 0.97 and preco >= base * 1.15 and preco - base >= 20 then
+                    t[#t + 1] = { id = id, preco = preco, base = base, n = x[2], tem = tem }
+                end
             end
         end
     end
@@ -247,6 +257,7 @@ function R.Mostrar(forcar)
     if not janela then criar() end
     if not janela then return end
     local lista = R.Lista()
+    pcall(R.AvisarAltas, lista)
     if #lista == 0 and not forcar then janela:Hide() return end
     local Din = ns.Dinheiro
     local total = 0
@@ -258,7 +269,7 @@ function R.Mostrar(forcar)
             b.icone:SetTexture(okI and icone or 134400)
             b.nome:SetText((Din.NomeItem(x.id) or ("item " .. x.id)) .. "|cff9a9aa2  x" .. x.tem .. "|r")
             local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
-            b.sub:SetText("|cffffc740+" .. subiu .. "%|r  ·  antes " .. moedas(x.base))
+            b.sub:SetText("|cffffc740+" .. subiu .. "%|r  ·  normal " .. moedas(x.base))
             b.valor:SetText(moedas(x.preco))
             local recebe = math.floor(x.preco * x.tem * 0.95)
             total = total + recebe
@@ -271,9 +282,9 @@ function R.Mostrar(forcar)
     local n = math.min(MAX_LINHAS, #lista)
     local y = -36 - n * ALT_LINHA - 6
     if #lista == 0 then
-        janela.rodape:SetText("Nenhum material seu está com preço recorde agora.")
+        janela.rodape:SetText("Nenhum material seu em alta agora.")
     else
-        janela.rodape:SetText("Vendendo tudo agora: |cff66ff66~" .. moedas(total) .. "|r (já sem a taxa).\nVá ao Leilão de Ventobravo e anuncie pelo Mercado.")
+        janela.rodape:SetText("Vendendo tudo: |cff66ff66" .. moedas(total) .. "|r. Anuncie pelo Mercado, no Leilão.")
     end
     janela.rodape:ClearAllPoints()
     janela.rodape:SetPoint("TOPLEFT", 12, y)
@@ -285,6 +296,68 @@ function R.Mostrar(forcar)
         janela.idade:SetText(min < 60 and (min .. " min atrás") or (math.floor(min / 60) .. " h atrás"))
     end
     janela:Show()
+end
+
+------------------------------------------------------------------------
+-- Aviso no meio da tela: so quando um material seu ENTRA em alta (uma vez por alta).
+-- O jogo so le precos novos ao entrar, no /reload ou ao abrir o Leilao: e nessas horas que avisa.
+------------------------------------------------------------------------
+local aviso
+local function criarAviso()
+    local E = ns.Janela and ns.Janela.estilo
+    if not E then return nil end
+    local f = CreateFrame("Button", "GuiaForeverAvisoAlta", UIParent)
+    f:SetSize(380, 54)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -150)
+    f:SetFrameStrata("HIGH")
+    local fundo = f:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints()
+    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
+    E.moldura(f, 1, 0.78, 0.25, 1)
+    f.icone = f:CreateTexture(nil, "ARTWORK")
+    f.icone:SetSize(34, 34)
+    f.icone:SetPoint("LEFT", 10, 0)
+    f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.titulo = E.texto(f, "GameFontNormal", 310, 1, 0.78, 0.25)
+    f.titulo:SetPoint("TOPLEFT", f.icone, "TOPRIGHT", 10, 0)
+    f.texto = E.texto(f, "GameFontHighlightSmall", 310)
+    f.texto:SetPoint("BOTTOMLEFT", f.icone, "BOTTOMRIGHT", 10, 0)
+    f:SetScript("OnClick", function(self) self:Hide() end)
+    f:Hide()
+    return f
+end
+
+function R.AvisarAltas(lista)
+    MagoGuiaDB = MagoGuiaDB or {}
+    local avisados = MagoGuiaDB.altaAvisada or {}
+    MagoGuiaDB.altaAvisada = avisados
+    local emAlta = {}
+    for _, x in ipairs(lista) do emAlta[x.id] = x end
+    -- Saiu da alta: pode avisar de novo na proxima.
+    for id in pairs(avisados) do if not emAlta[id] then avisados[id] = nil end end
+    local novos = {}
+    for _, x in ipairs(lista) do
+        local antes = avisados[x.id]
+        if not antes or x.preco >= antes * 1.10 then
+            novos[#novos + 1] = x
+            avisados[x.id] = x.preco
+        end
+    end
+    if #novos == 0 then return false end
+    aviso = aviso or criarAviso()
+    if not aviso then return false end
+    local Din = ns.Dinheiro
+    local x = novos[1]
+    local okI, icone = pcall(C_Item.GetItemIconByID, x.id)
+    aviso.icone:SetTexture(okI and icone or 134400)
+    local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
+    local nome = (Din and Din.NomeItem(x.id)) or ("item " .. x.id)
+    aviso.titulo:SetText(#novos == 1 and "EM ALTA NO LEILÃO" or (#novos .. " MATERIAIS SEUS EM ALTA"))
+    aviso.texto:SetText(nome .. " |cffffc740+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
+    aviso:Show()
+    if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
+    if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
+    return true
 end
 
 ------------------------------------------------------------------------

@@ -102,6 +102,51 @@ function Din.BaseRecorde(id)
     return baseTab[id]
 end
 
+------------------------------------------------------------------------
+-- Giro (robo): preco normal da semana, quanto do estoque sai por dia e quantas unidades ficam no minimo.
+-- So existe para materiais empilhaveis e depois de alguns dias de fotos.
+------------------------------------------------------------------------
+local DIAS_MINIMOS = 5      -- antes disso o Guia nao tem semana para comparar
+local GIRO_MINIMO = 20      -- % do estoque que precisa sair por dia para valer guardar
+local GUARDAR_ABAIXO = 0.80 -- preco de agora 20% abaixo do normal: guarde
+local ALTA_ACIMA = 1.25     -- preco de agora 25% acima do normal: em alta
+local giroTab, giroCasa
+
+function Din.Giro(id)
+    local P = _G.MagoGuiaPrecos
+    if type(P) ~= "table" or not id then return nil end
+    local c = casaEscolhida()
+    local texto = (c and type(P.giros) == "table" and P.giros[c]) or P.giro
+    if type(texto) ~= "string" then return nil end
+    local chave = c or "meio"
+    if not giroTab or giroCasa ~= chave then
+        giroTab, giroCasa = {}, chave
+        for i, nm, g, d, qm in string.gmatch(texto, "(%d+):(%d+):(%d+):(%d+):(%d+)") do
+            giroTab[tonumber(i)] = { normal = tonumber(nm), giro = tonumber(g), dias = tonumber(d), emMinimo = tonumber(qm) }
+        end
+    end
+    return giroTab[id]
+end
+
+-- Vale guardar no banco? Preco de agora (bruto, por unidade) bem abaixo do normal e o item vende bem.
+-- Estoque parado (giro baixo) nunca manda guardar: esperar nao adianta.
+function Din.Guardar(id, bruto)
+    local g = Din.Giro(id)
+    if not g or not bruto or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
+    if bruto <= g.normal * GUARDAR_ABAIXO then return g end
+    return nil
+end
+
+-- Em alta? Preco de agora bem acima do normal, num item que vende.
+function Din.EmAlta(id, bruto)
+    local g = Din.Giro(id)
+    if not g or not bruto or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
+    if bruto >= g.normal * ALTA_ACIMA and bruto - g.normal >= 10 then return g end
+    return nil
+end
+
+function Din.Liquido(bruto) return math.floor((bruto or 0) * CORTE) end
+
 function Din.TempoPrecos()
     local P = _G.MagoGuiaPrecos
     local meu = type(P) == "table" and P.tempo or nil
@@ -194,7 +239,7 @@ end
 function Din.OndeVender(i, link, motivo)
     -- Dica de bater o olho: o que fazer e quanto rende por unidade. Nada de frase.
     local loja = i.preco or 0
-    local leilao, anuncios, confiavel = Din.Leilao(i.id, link)
+    local leilao, anuncios, confiavel, bruto = Din.Leilao(i.id, link)
     local desenc = Din.Desencanto(i, link)
     local npc = CINZA_DICA .. "(NPC " .. Din.Moedas(loja) .. ")|r"
 
@@ -202,6 +247,11 @@ function Din.OndeVender(i, link, motivo)
     local melhorLeilao = leilao and confiavel and leilao > loja
     if desenc and desenc > loja and (not melhorLeilao or desenc > leilao) and (desenc - loja) >= 50 then
         return "DESENCANTAR", Din.Moedas(desenc) .. "  " .. npc
+    end
+    -- Preco ruim agora num item que vende bem: guarde e venda quando voltar ao normal.
+    local g = Din.Guardar(i.id, bruto)
+    if g and Din.Liquido(g.normal) > loja then
+        return "BANCO", Din.Moedas(Din.Liquido(g.normal)) .. " normal  " .. CINZA_DICA .. "(hoje " .. Din.Moedas(leilao or 0) .. ")|r"
     end
     if melhorLeilao then
         if loja <= 0 then return "LEILAO", Din.Moedas(leilao) end

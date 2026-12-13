@@ -228,7 +228,7 @@ end
 
 function It.Analisar(nivel)
     It.carregando = false
-    local r = { equipar = {}, futuro = {}, vender = {}, leilao = {}, desencantar = {}, bolsas = {}, livres = 0, total = 0, valorVenda = 0 }
+    local r = { equipar = {}, futuro = {}, vender = {}, leilao = {}, desencantar = {}, banco = {}, bolsas = {}, livres = 0, total = 0, valorVenda = 0 }
     local cc = C_Container
     if not cc or type(cc.GetContainerNumSlots) ~= "function" then return r end
 
@@ -249,7 +249,7 @@ function It.Analisar(nivel)
             else
                 local codigo, texto, i = It.Classificar(link, nivel)
                 -- Item vinculado ao personagem nao pode ir ao Leilao: vai para o NPC.
-                if codigo == "LEILAO" and vinculado and i then
+                if (codigo == "LEILAO" or codigo == "BANCO") and vinculado and i then
                     codigo = "VENDER"
                     texto = (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco or 0) or "?")
                 end
@@ -261,6 +261,11 @@ function It.Analisar(nivel)
                     item.leilaoCada, item.leilaoBruto = liq, bruto
                 elseif codigo == "DESENCANTAR" and ns.Dinheiro and i then
                     item.desencanto = ns.Dinheiro.Desencanto(i, link)
+                elseif codigo == "BANCO" and ns.Dinheiro and i then
+                    local liq, _, _, bruto = ns.Dinheiro.Leilao(i.id, link)
+                    local g = ns.Dinheiro.Giro(i.id)
+                    item.leilaoCada, item.leilaoBruto = liq, bruto
+                    item.normalCada = g and ns.Dinheiro.Liquido(g.normal) or 0
                 end
                 if codigo == "EQUIPAR" then
                     r.equipar[#r.equipar + 1] = item
@@ -273,6 +278,8 @@ function It.Analisar(nivel)
                     r.leilao[#r.leilao + 1] = item
                 elseif codigo == "DESENCANTAR" then
                     r.desencantar[#r.desencantar + 1] = item
+                elseif codigo == "BANCO" then
+                    r.banco[#r.banco + 1] = item
                 end
                 if vagaBolsa and i and i.classe == BOLSA and i.sub == 0 then
                     r.bolsas[#r.bolsas + 1] = item
@@ -295,9 +302,10 @@ local COR_DECISAO = {
     EQUIPAR = { 0.35, 0.70, 1.00 },      -- azul
     FUTURO = { 0.80, 0.80, 0.85 },       -- prata: guardar
     GUARDAR = { 0.80, 0.80, 0.85 },
+    BANCO = { 0.35, 0.85, 0.85 },        -- turquesa: guarde no banco e espere o preco voltar
 }
 local ROTULO = { VENDER = "VENDA NO NPC", LEILAO = "VENDA NO LEILÃO", DESENCANTAR = "DESENCANTE", EQUIPAR = "EQUIPAR",
-    FUTURO = "GUARDAR", GUARDAR = "GUARDAR" }
+    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO" }
 local function hex(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
 local CORES = {}
 for k, c in pairs(COR_DECISAO) do CORES[k] = hex(c) .. ROTULO[k] .. "|r" end

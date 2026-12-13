@@ -402,6 +402,7 @@ local DOURADO = "|cffffc740"
 local VERDE_LOJA = "|cff4dd966"
 local LILAS = "|cffc080ff"
 local AMARELO = "|cffffd100"
+local TURQUESA = "|cff59d9d9"
 local CORES_RECEITA = { laranja = "|cffff8040", amarela = "|cffffff00", verde = "|cff40c040" }
 local ICONE_PROF = {
     [197] = "Interface\\Icons\\Trade_Tailoring", [333] = "Interface\\Icons\\Trade_Engraving",
@@ -683,7 +684,7 @@ local function abaBolsa()
     if not ok or type(r) ~= "table" then return end
     local aberto = leilaoAberto() and ns.Ligado("leilao")
 
-    local grupos = { LEILAO = {}, DESENCANTAR = {}, VENDER = {} }
+    local grupos = { LEILAO = {}, DESENCANTAR = {}, VENDER = {}, BANCO = {} }
     local totalLoja, totalMelhor = 0, 0
     local function por(lista, destino, valorDe)
         for _, x in ipairs(lista or {}) do
@@ -692,14 +693,18 @@ local function abaBolsa()
                 x.destino, x.valorTotal = destino, v
                 local g = grupos[destino]
                 g[#g + 1] = x
-                totalLoja = totalLoja + (x.lojaCada or 0) * (x.qtd or 1)
-                totalMelhor = totalMelhor + v
+                -- O que vai para o banco nao entra no total de hoje.
+                if destino ~= "BANCO" then
+                    totalLoja = totalLoja + (x.lojaCada or 0) * (x.qtd or 1)
+                    totalMelhor = totalMelhor + v
+                end
             end
         end
     end
     por(r.leilao, "LEILAO", function(x) return x.leilaoBruto and (x.leilaoCada or 0) * (x.qtd or 1) end)
     por(r.desencantar, "DESENCANTAR", function(x) return (x.desencanto or 0) * (x.qtd or 1) end)
     por(r.vender, "VENDER", function(x) return (x.lojaCada or 0) * (x.qtd or 1) end)
+    por(r.banco, "BANCO", function(x) return (x.normalCada or 0) * (x.qtd or 1) end)
     for _, g in pairs(grupos) do table.sort(g, function(a, b) return a.valorTotal > b.valorTotal end) end
     itensAtuais = grupos.LEILAO
 
@@ -708,6 +713,7 @@ local function abaBolsa()
         { "LEILAO", DOURADO .. "VENDA NO LEILÃO|r", aberto and "clique no item para anunciar" or "quando passar no Leilão" },
         { "DESENCANTAR", LILAS .. "DESENCANTE|r", nil },
         { "VENDER", VERDE_LOJA .. "VENDA NO NPC|r", nil },
+        { "BANCO", TURQUESA .. "GUARDE NO BANCO|r", "preço baixo hoje, costuma subir" },
     }
     local algum = false
     local totalAgora = 0
@@ -740,6 +746,12 @@ local function abaBolsa()
                     else
                         d.sub = CINZA .. "clique para ver o preço|r"
                     end
+                elseif o[1] == "BANCO" then
+                    d.sub = CINZA .. "hoje " .. moedas((x.leilaoCada or 0) * qtd) .. "|r"
+                    d.valor = TURQUESA .. moedas(x.valorTotal) .. "|r"
+                    d.valor2 = "normal"
+                    d.dica = { "O preço está baixo hoje, mas este item vende bem. Guarde no banco: o Guia avisa quando ele subir." }
+                    rende = 0
                 else
                     d.sub = ""
                 end
@@ -773,8 +785,12 @@ local function abaBolsa()
         botaoTodos:Show()
         montagem.y = montagem.y - 24
     end
-    if aberto and #grupos.LEILAO > 0 and C_Timer then
-        C_Timer.After(0.1, function() L.Pesquisar(grupos.LEILAO) end)
+    if aberto and (#grupos.LEILAO > 0 or #grupos.BANCO > 0) and C_Timer then
+        -- O que o arquivo manda guardar tambem e conferido: se o preco de agora estiver bom, vira Leilao.
+        local conferir = {}
+        for _, x in ipairs(grupos.LEILAO) do conferir[#conferir + 1] = x end
+        for _, x in ipairs(grupos.BANCO) do conferir[#conferir + 1] = x end
+        C_Timer.After(0.1, function() L.Pesquisar(conferir) end)
     end
     if totalAgora > totalLoja then
         textoFinal("Total: " .. VERDE .. moedas(totalAgora) .. "|r" .. CINZA .. "   (tudo no NPC: " .. moedas(totalLoja) .. ")|r")

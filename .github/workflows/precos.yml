@@ -42,6 +42,11 @@ jobs:
           else
             echo "Primeira vez: sem historico."
           fi
+          if grep -qx giro.json assets.txt; then
+            # Mesmo cuidado do historico: sem o giro anterior, a conta da semana recomecaria do zero.
+            for t in 1 2 3; do gh release download dados -p giro.json -D saida --clobber && break; sleep 10; done
+            test -s saida/giro.json
+          fi
 
       - name: Baixar os precos
         env:
@@ -55,7 +60,7 @@ jobs:
         run: |
           if [ -f saida/tempo.txt ]; then
             # tempo.txt por ultimo: os PCs dos amigos so baixam depois que o resto ja esta no ar.
-            gh release upload dados saida/*.lua saida/historico.json --clobber
+            gh release upload dados saida/*.lua saida/historico.json saida/giro.json --clobber
             gh release upload dados saida/tempo.txt --clobber
           else
             echo "Nada novo para publicar."
