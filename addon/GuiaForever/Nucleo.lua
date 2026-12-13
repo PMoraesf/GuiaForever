@@ -529,6 +529,23 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         debug()
         return
     end
+    if msg == "canal" then
+        local L, s = ns.Leilao, ns.Leilao and ns.Leilao.statusCanal
+        if not s then return end
+        if not ns.Ligado("precos_todos") then dizer("A troca de preços com todos está desligada nas opções.") return end
+        local ok = L.EntrarCanal()
+        if ok then L.PedirPrecos() end
+        local function mostrar()
+            local nomes = {}
+            for n in pairs(s.ouvidos) do nomes[#nomes + 1] = n end
+            table.sort(nomes)
+            dizer("Canal de preços: " .. (ok and "conectado" or "não conectado")
+                .. ". Jogadores do Guia ouvidos: " .. (#nomes > 0 and table.concat(nomes, ", ") or "nenhum ainda")
+                .. ". Preços recebidos: " .. s.recebidos .. ".")
+        end
+        if C_Timer then C_Timer.After(2, mostrar) else mostrar() end
+        return
+    end
     if msg == "ajuda" or msg == "help" or msg == "?" then
         ajuda()
         return

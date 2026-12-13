@@ -230,10 +230,67 @@ local function canalDoGrupo()
     if IsInGroup and IsInGroup() then return "PARTY" end
 end
 
+-- Canal escondido: todo mundo com o Guia (no mesmo reino) entra sozinho e troca precos por ele,
+-- mesmo fora do grupo. O canal nao aparece no chat.
+local CANAL = "GuiaForeverPrecos"
+L.statusCanal = { entrou = false, eco = false, recebidos = 0, ouvidos = {} }
+
+local function numeroCanal()
+    if not GetChannelName then return nil end
+    local ok, id = pcall(GetChannelName, CANAL)
+    if ok and type(id) == "number" and id > 0 then return id end
+end
+
+local function esconderCanal()
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local f = _G["ChatFrame" .. i]
+        if f then
+            if ChatFrame_RemoveChannel then pcall(ChatFrame_RemoveChannel, f, CANAL) end
+            if ChatFrameUtil and ChatFrameUtil.RemoveChannel then pcall(ChatFrameUtil.RemoveChannel, f, CANAL) end
+        end
+    end
+end
+
+-- Esconde os avisos "entrou no canal" do canal do Guia.
+local function filtroAviso(_, _, ...)
+    for k = 1, select("#", ...) do
+        local v = select(k, ...)
+        if type(v) == "string" and v:find(CANAL, 1, true) then return true end
+    end
+    return false
+end
+if ChatFrame_AddMessageEventFilter then
+    for _, e in ipairs({ "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE" }) do
+        pcall(ChatFrame_AddMessageEventFilter, e, filtroAviso)
+    end
+end
+
+function L.EntrarCanal()
+    if not ns.Ligado("precos_todos") then return end
+    if not numeroCanal() then
+        if JoinTemporaryChannel then pcall(JoinTemporaryChannel, CANAL)
+        elseif JoinChannelByName then pcall(JoinChannelByName, CANAL) end
+    end
+    esconderCanal()
+    L.statusCanal.entrou = numeroCanal() ~= nil
+    return L.statusCanal.entrou
+end
+
 -- Manda em pedacos de ate 240 letras: "P:<faccao>:<hora>:id=preco,id=preco".
-local function enviar(lista, quando)
-    local canal = canalDoGrupo()
-    if not canal or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not ns.Ligado("precos_grupo") then return 0 end
+-- Vai para o grupo (se estiver em um) e para o canal escondido (se estiver nele).
+-- paraQuem: nome de um jogador (resposta direta, so para ele).
+local function enviar(lista, quando, paraQuem)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return 0 end
+    local destinos = {}
+    if paraQuem then
+        destinos[1] = { "WHISPER", paraQuem }
+    else
+        local g = ns.Ligado("precos_grupo") and canalDoGrupo()
+        if g then destinos[#destinos + 1] = { g } end
+        local n = ns.Ligado("precos_todos") and numeroCanal()
+        if n then destinos[#destinos + 1] = { "CHANNEL", n } end
+    end
+    if #destinos == 0 then return 0 end
     local cab = "P:" .. minhaFaccao() .. ":" .. quando .. ":"
     local msgs, atual = {}, {}
     local tam = #cab
@@ -247,16 +304,59 @@ local function enviar(lista, quando)
         tam = tam + #t + 1
     end
     if #atual > 0 then msgs[#msgs + 1] = cab .. table.concat(atual, ",") end
-    for k, m in ipairs(msgs) do
-        if C_Timer and k > 1 then
-            C_Timer.After((k - 1) * 0.4, function() pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, canal) end)
-        else
-            pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, canal)
+    local passo = 0
+    for _, d in ipairs(destinos) do
+        for _, m in ipairs(msgs) do
+            local function mandar() pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, d[1], d[2]) end
+            if C_Timer and passo > 0 then C_Timer.After(passo * 0.4, mandar) else mandar() end
+            passo = passo + 1
         end
     end
     return #msgs
 end
 L.EnviarPrecos = enviar
+
+-- Precos que voce viu no Leilao na ultima hora: { {id, preco}, ... } e a hora (a mais antiga, para nao parecer mais novo).
+local function meusRecentes()
+    local lista, maisVelho = {}, math.huge
+    for id, v in pairs(vivo) do
+        if v.respondeu and v.preco and GetTime() - v.quando <= 3600 then
+            lista[#lista + 1] = { id, v.preco }
+            maisVelho = math.min(maisVelho, v.quando)
+        end
+    end
+    if #lista == 0 then return nil end
+    return lista, agoraServidor() - math.floor(GetTime() - maisVelho)
+end
+
+-- Quem acabou de entrar no jogo pede os precos no canal. Quem viu o Leilao na ultima hora responde
+-- direto para ele, depois de uns segundos (no maximo 1 vez por minuto).
+local ultimaResposta = -999
+function L.PedirPrecos()
+    local n = ns.Ligado("precos_todos") and numeroCanal()
+    if not n or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false end
+    local ok, r = pcall(C_ChatInfo.SendAddonMessage, PREFIXO, "R:" .. minhaFaccao(), "CHANNEL", n)
+    L.statusCanal.resultado = ok and tostring(r) or "erro"
+    return true
+end
+
+local function responderPedido(quem)
+    if GetTime() - ultimaResposta < 60 then return end
+    local lista, quando = meusRecentes()
+    if not lista then return end
+    ultimaResposta = GetTime()
+    local function ir() enviar(lista, quando, quem) end
+    if C_Timer then C_Timer.After(1 + math.random() * 5, ir) else ir() end
+end
+
+-- Preco absurdo (10 vezes mais caro ou mais barato que a base do robo) e ignorado: protege de brincadeira.
+local function precoRazoavel(id, p)
+    local tab = ns.Dinheiro and ns.Dinheiro.PrecosProprios and ns.Dinheiro.PrecosProprios()
+    local base = tab and tab[id] and tab[id][1]
+    if not base or base <= 0 then return true end
+    return p <= base * 10 and p >= base / 10
+end
+L.PrecoRazoavel = precoRazoavel
 
 -- Preco visto agora: entra na fila e vai para o grupo junto com os outros (espera 3 s para juntar).
 local function compartilhar(id, preco)
@@ -278,30 +378,62 @@ function L.ReiniciarEnvio() paraMandar, mandarMarcado = {}, false end
 -- Alguem entrou no grupo: manda o que voce viu no Leilao na ultima hora (no maximo 1 vez por minuto).
 function L.MandarParaQuemChegou()
     if GetTime() - ultimoEnvioGeral < 60 then return end
-    local lista = {}
-    for id, v in pairs(vivo) do
-        if v.respondeu and v.preco and GetTime() - v.quando <= 3600 then lista[#lista + 1] = { id, v.preco } end
-    end
-    if #lista == 0 then return end
+    local lista, quando = meusRecentes()
+    if not lista then return end
     ultimoEnvioGeral = GetTime()
-    -- A hora e a de quando voce viu (a mais antiga da lista, para nao parecer mais novo do que e).
-    local maisVelho = math.huge
-    for _, v in pairs(vivo) do if v.respondeu and v.preco then maisVelho = math.min(maisVelho, v.quando) end end
-    enviar(lista, agoraServidor() - math.floor(GetTime() - maisVelho))
+    local canal = canalDoGrupo()
+    if not canal or not ns.Ligado("precos_grupo") then return end
+    -- So para o grupo: no canal escondido quem entra pede sozinho.
+    local cab = "P:" .. minhaFaccao() .. ":" .. quando .. ":"
+    local partes = {}
+    for _, par in ipairs(lista) do partes[#partes + 1] = par[1] .. "=" .. par[2] end
+    local k, atual = 0, {}
+    local function soltar()
+        if #atual == 0 then return end
+        local m = cab .. table.concat(atual, ",")
+        local function mandar() pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, canal) end
+        if C_Timer and k > 0 then C_Timer.After(k * 0.4, mandar) else mandar() end
+        k, atual = k + 1, {}
+    end
+    local tam = #cab
+    for _, t in ipairs(partes) do
+        if tam + #t + 1 > 240 then soltar(); tam = #cab end
+        atual[#atual + 1] = t
+        tam = tam + #t + 1
+    end
+    soltar()
 end
 
 -- Mensagem de um amigo do grupo. Fica com o preco so se for mais novo que o que voce ja tem.
-function L.ReceberPrecos(prefixo, msg, _, remetente)
+function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
     if prefixo ~= PREFIXO or type(msg) ~= "string" then return end
     if type(issecretvalue) == "function" then
         local okS, s = pcall(issecretvalue, msg)
         if okS and s then return end
     end
-    local faccao, quando, corpo = msg:match("^P:(%a?%??):(%d+):(.+)$")
-    if not corpo or not ns.Ligado("precos_grupo") then return end
-    local nome = type(remetente) == "string" and remetente:match("^([^%-]+)") or "?"
+    -- O nome pode vir com o reino junto ("Nome-Reino" ou "Nome Reino"): fica so com o nome.
+    local nome = type(remetente) == "string" and remetente:match("^([^%-%s]+)") or "?"
     local eu = UnitName and UnitName("player")
-    if nome == eu then return end
+    local doCanal = distribuicao == "CHANNEL" or distribuicao == "WHISPER"
+    if doCanal and nome ~= eu then L.statusCanal.ouvidos[nome] = true end
+    if doCanal and not ns.Ligado("precos_todos") then return end
+    if not doCanal and not ns.Ligado("precos_grupo") then return end
+    -- Pedido de quem acabou de entrar
+    local fPedido = msg:match("^R:(%a?%??)$")
+    if fPedido then
+        if nome == eu then
+            if distribuicao == "CHANNEL" then L.statusCanal.eco = true end   -- o canal funciona
+        elseif fPedido == minhaFaccao() then
+            responderPedido(remetente)
+        end
+        return
+    end
+    local faccao, quando, corpo = msg:match("^P:(%a?%??):(%d+):(.+)$")
+    if not corpo then return end
+    if nome == eu then
+        if distribuicao == "CHANNEL" then L.statusCanal.eco = true end   -- o canal funciona
+        return
+    end
     if faccao ~= minhaFaccao() then return end    -- Leilao de outra faccao tem outros precos
     quando = tonumber(quando)
     if not quando or quando > agoraServidor() + 300 then return end
@@ -311,11 +443,12 @@ function L.ReceberPrecos(prefixo, msg, _, remetente)
     for id, p in corpo:gmatch("(%d+)=(%d+)") do
         id, p = tonumber(id), tonumber(p)
         local velho = g[id]
-        if id and p and p > 0 and (not velho or (velho.t or 0) < quando) then
+        if id and p and p > 0 and (not velho or (velho.t or 0) < quando) and precoRazoavel(id, p) then
             g[id] = { p = p, t = quando, de = nome }
             novos = novos + 1
         end
     end
+    if doCanal then L.statusCanal.recebidos = L.statusCanal.recebidos + novos end
     if novos > 0 then
         chegouPreco()
         atualizarDepois()
@@ -1613,6 +1746,14 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
     if evento == "PLAYER_LOGIN" then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIXO) end
         pcall(L.LimparGrupo)
+        -- Os canais do jogo so ficam prontos uns segundos depois do login.
+        if C_Timer then
+            C_Timer.After(12, function()
+                if pcall(L.EntrarCanal) and L.statusCanal.entrou then
+                    C_Timer.After(3, function() pcall(L.PedirPrecos) end)
+                end
+            end)
+        end
         return
     end
     if evento == "OWNED_AUCTIONS_UPDATED" then

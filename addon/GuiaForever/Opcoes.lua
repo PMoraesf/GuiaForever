@@ -38,6 +38,7 @@ O.GRUPOS = {
         { chave = "mercado_auto", nome = "Abrir o Mercado com o Leilão", tambem = "mercado", dica = "O Mercado abre sozinho ao lado do Leilão." },
         { chave = "leilao", nome = "Anunciar com um clique", tambem = { "inventario", "mercado" }, dica = "Clicar num item do Mercado anuncia logo abaixo do menor preço." },
         { chave = "precos_grupo", nome = "Trocar preços com o grupo", dica = "Quando você ou um amigo do grupo com o Guia abre o Leilão, os preços vistos vão para todos. Cada um fica com o mais novo." },
+        { chave = "precos_todos", nome = "Trocar preços com todos do Guia", dica = "Um canal escondido junta todo mundo do seu reino que tem o Guia, mesmo fora do grupo. Quem abre o Leilão manda os preços para todos. Quem entra no jogo recebe os mais novos." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato." },
         { chave = "banco", nome = "GUARDE NO BANCO", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
     } },

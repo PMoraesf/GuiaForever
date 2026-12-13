@@ -1297,7 +1297,7 @@ function It.ReceberDisputa(prefixo, msg, _, remetente)
     if prefixo ~= PREFIXO or type(msg) ~= "string" or secreto(msg) then return end
     local id, v = msg:match("^D:(%d+):(%u)$")
     if not id then return end
-    local nome = type(remetente) == "string" and remetente:match("^([^%-]+)") or remetente
+    local nome = type(remetente) == "string" and remetente:match("^([^%-%s]+)") or remetente
     if not nome then return end
     id = tonumber(id)
     respostas[id] = respostas[id] or {}
