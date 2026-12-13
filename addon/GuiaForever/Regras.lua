@@ -192,7 +192,20 @@ function R.Gerar(e)
 
     -- Talentos.
     local t = e.talentos
-    if t and t.livres and t.livres > 0 and nivel >= D.primeiroNivelTalento then
+    local estilo, nomeEstilo = "padrao", "Gelo"
+    if ns.EstiloAtual then estilo, nomeEstilo = ns.EstiloAtual("MAGE") end
+    if t and t.livres and t.livres > 0 and nivel >= D.primeiroNivelTalento and estilo ~= "padrao" then
+        -- Mago que escolheu outro estilo: segue o caminho desse estilo.
+        local nome, rank, max
+        if ns.GuiaClasse and ns.GuiaClasse.ProximoTalento then nome, rank, max = ns.GuiaClasse.ProximoTalento() end
+        local mais = t.livres > 1 and (" Você tem " .. t.livres .. " pontos livres.") or ""
+        if nome then
+            add("talento", 85, "Coloque o ponto de talento em " .. nome .. (max and max > 1 and (" (fica " .. rank .. "/" .. max .. ")") or "")
+                .. ". Aperte N para abrir os talentos." .. mais)
+        else
+            add("talento", 85, "Você tem ponto de talento livre. Aperte N e coloque no ramo " .. (nomeEstilo or "") .. ".")
+        end
+    elseif t and t.livres and t.livres > 0 and nivel >= D.primeiroNivelTalento then
         local prox = R.ProximoTalento(e)
         if prox then
             local conta = ""

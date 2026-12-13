@@ -171,6 +171,10 @@ function Din.Leilao(itemID, link)
     -- Preco visto agora no Leilao (o Guia pesquisa ao abrir): vale mais que qualquer arquivo.
     local visto = ns.Leilao and ns.Leilao.Visto and ns.Leilao.Visto(itemID)
     if visto then return math.floor(visto * CORTE), nil, true, visto end
+    -- Preco que um amigo do grupo viu no Leilao, se for mais novo que o arquivo.
+    local doGrupo, quandoGrupo = nil, nil
+    if ns.Leilao and ns.Leilao.DoGrupo then doGrupo, quandoGrupo = ns.Leilao.DoGrupo(itemID) end
+    if doGrupo and quandoGrupo > math.max(meu or 0, dele or 0) then return math.floor(doGrupo * CORTE), nil, true, doGrupo end
     if x and (not dele or (meu or 0) >= dele or not N) then
         preco, anuncios = x[1], x[2]
     elseif N then
@@ -519,6 +523,8 @@ end
 
 -- Plano de uma profissao no nivel dado. Devolve tabela com subir (lista) e lucro (lista).
 local cachePlano = {}
+-- Chegou preco novo (do Leilao aberto ou de um amigo): o plano e refeito na proxima vez.
+function Din.LimparPlano() cachePlano = {} end
 function Din.PlanoProfissao(linha, nivel, max)
     local chave = tostring(linha) .. ":" .. tostring(nivel) .. ":" .. tostring(max)
     local agora = GetTime and GetTime() or 0

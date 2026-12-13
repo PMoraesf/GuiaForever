@@ -222,7 +222,7 @@ end
 -- Rota: lista de IDs de magia na ordem (ns.ROTAS[classe]). Devolve o nome e a posicao do proximo.
 function G.ProximoTalento()
     local _, classe = UnitClass("player")
-    local rota = ns.ROTAS and ns.ROTAS[classe]
+    local rota = (ns.RotaAtual and ns.RotaAtual(classe)) or (ns.ROTAS and ns.ROTAS[classe])
     if not rota then return nil end
     local config, tree = arvore()
     if not config or not tree then return nil end
@@ -239,6 +239,12 @@ function G.ProximoTalento()
             end
         end
     end
+    -- Conferencia: talentos do caminho que nao existem na sua arvore (o servidor mudou os talentos).
+    local faltam = {}
+    for _, magia in ipairs(rota) do
+        if not porMagia[magia] and not faltam[magia] then faltam[magia] = true; faltam[#faltam + 1] = magia end
+    end
+    G.faltandoNaArvore = #faltam
     local contagem = {}
     for _, magia in ipairs(rota) do
         contagem[magia] = (contagem[magia] or 0) + 1

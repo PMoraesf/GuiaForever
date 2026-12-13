@@ -37,6 +37,8 @@ O.GRUPOS = {
         { chave = "mercado", nome = "Mercado", dica = "Painel com o que vender, o que fabricar e o que guardar. Abre com /guia mercado." },
         { chave = "mercado_auto", nome = "Abrir o Mercado com o Leilão", tambem = "mercado", dica = "O Mercado abre sozinho ao lado do Leilão." },
         { chave = "leilao", nome = "Anunciar com um clique", tambem = { "inventario", "mercado" }, dica = "Clicar num item do Mercado anuncia logo abaixo do menor preço." },
+        { chave = "precos_grupo", nome = "Trocar preços com o grupo", dica = "Quando você ou um amigo do grupo com o Guia abre o Leilão, os preços vistos vão para todos. Cada um fica com o mais novo." },
+        { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato." },
         { chave = "banco", nome = "GUARDE NO BANCO", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
     } },
     { chave = "avisos", nome = "Avisos", texto = "Quando um material seu sobe de preço.", coluna = 2, itens = {
@@ -262,7 +264,7 @@ end
 -- Janela de opcoes: duas colunas de grupos
 ------------------------------------------------------------------------
 local LARGURA, COL = 640, 300
-local janela, linhas, rodape, botaoRecarregar
+local janela, linhas, rodape, botaoRecarregar, linhaEstilo
 local ehMago = function() return ns.ehMago or (select(2, UnitClass("player")) == "MAGE") end
 
 local function quadradinho(b, E, tam)
@@ -306,6 +308,13 @@ local function repintar()
             local depende = not valor(GRUPO_DE[c]) or dependenciaDesligada(b.item) ~= nil
             pintar(b, (bloqueado or depende) and "apagado" or (valor(c) and "ligado" or "desligado"))
         end
+    end
+    if linhaEstilo then
+        local nomeEstilo
+        if ns.EstiloAtual then nomeEstilo = select(2, ns.EstiloAtual()) end
+        local varios = ns.EstilosDaClasse and #ns.EstilosDaClasse() > 1
+        linhaEstilo.nome:SetText("Estilo: |cffffd100" .. (nomeEstilo or "padrão") .. "|r" .. (varios and "  |cff8a857c(clique para trocar)|r" or ""))
+        linhaEstilo:SetAlpha(ns.Ligado("guia_talentos") and 1 or 0.4)
     end
     local precisa = O.PrecisaRecarregar()
     rodape.aviso:SetShown(precisa)
@@ -411,6 +420,49 @@ local function criar()
             b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
             linhas[#linhas + 1] = b
             yCol[c] = yCol[c] - 21
+            if it.chave == "guia_talentos" then
+                -- Estilo de talento da classe: clique troca (Gelo, Fogo...). Fica por personagem.
+                local e = CreateFrame("Button", nil, janela)
+                e:SetSize(COL, 18)
+                e:SetPoint("TOPLEFT", x, yCol[c])
+                local hl = e:CreateTexture(nil, "HIGHLIGHT")
+                hl:SetAllPoints()
+                E.cor(hl, 1, 0.85, 0.4, 0.06)
+                e.nome = E.texto(e, "GameFontDisableSmall", COL - 50)
+                e.nome:SetPoint("LEFT", 46, 0)
+                e:SetScript("OnClick", function()
+                    if not ns.ProximoEstilo then return end
+                    local novo = ns.ProximoEstilo()
+                    repintar()
+                    if novo and DEFAULT_CHAT_FRAME then
+                        DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia Forever:|r talentos no estilo " .. novo .. ". O próximo ponto já segue esse caminho.")
+                    end
+                    if ns.GuiaClasse and ns.GuiaClasse.Pedir then ns.GuiaClasse.Pedir(0.2) end
+                    pcall(O.Aplicar)
+                end)
+                e:SetScript("OnEnter", function(self)
+                    if not GameTooltip then return end
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:AddLine("Estilo de talento")
+                    local nomes = {}
+                    for _, par in ipairs(ns.EstilosDaClasse and ns.EstilosDaClasse() or {}) do nomes[#nomes + 1] = par[2] end
+                    GameTooltip:AddLine("O Guia sugere os pontos de talento pelo caminho deste estilo. Cada caminho vem de um guia de subir de nível do WoW Forever.", 1, 1, 1, true)
+                    if #nomes > 1 then
+                        GameTooltip:AddLine("Estilos da sua classe: " .. table.concat(nomes, ", ") .. ".", 1, 0.82, 0.35, true)
+                    else
+                        GameTooltip:AddLine("A sua classe ainda tem um estilo só.", 1, 0.82, 0.35, true)
+                    end
+                    local faltam = ns.GuiaClasse and ns.GuiaClasse.faltandoNaArvore
+                    if faltam and faltam > 0 then
+                        GameTooltip:AddLine(faltam .. (faltam == 1 and " talento" or " talentos") .. " deste caminho não existem mais na sua árvore: o servidor mudou. O Guia pula esses.", 1, 0.4, 0.3, true)
+                    end
+                    GameTooltip:AddLine("Os pontos que você já colocou não mudam. Para trocar tudo, reinicie os talentos no instrutor.", 0.7, 0.7, 0.7, true)
+                    GameTooltip:Show()
+                end)
+                e:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+                linhaEstilo = e
+                yCol[c] = yCol[c] - 19
+            end
         end
         yCol[c] = yCol[c] - 12
     end
