@@ -19,6 +19,9 @@ local FUNDO_BAIXO = { 0.04, 0.045, 0.07, 0.94 }
 local quadro, titulo, nivelTxt, linhaOuro, iconeBox, icone, principal, divisor
 local sec = {}
 local atual = nil   -- recomendacao principal mostrada agora
+local quantas = 0   -- quantas dicas a caixinha mostra agora
+local mini, miniIcone, miniNum   -- caixinha minimizada: um botao quadrado
+local MINI = 36
 
 local function db()
     MagoGuiaDB = MagoGuiaDB or {}
@@ -188,6 +191,100 @@ local function ajustarAltura()
 end
 
 ------------------------------------------------------------------------
+-- Caixinha minimizada: um botao quadrado com o icone da dica de agora.
+-- Clique abre a caixinha de novo; arrastar move o botao.
+------------------------------------------------------------------------
+local function atualizarMini()
+    if not mini then return end
+    miniIcone:SetTexture(texturaDe(atual) or ICONES.dica_geral)
+    if quantas > 0 then miniNum:SetText(tostring(quantas)); miniNum:Show() else miniNum:Hide() end
+end
+
+local function posicionarMini()
+    mini:ClearAllPoints()
+    local pos = db().posMini
+    if pos and pcall(mini.SetPoint, mini, pos[1], UIParent, pos[2], pos[3], pos[4]) then return end
+    mini:ClearAllPoints()
+    -- Sem lugar salvo: no canto de cima, a direita, de onde a caixinha estava.
+    local okD, direita = pcall(quadro.GetRight, quadro)
+    local okT, topo = pcall(quadro.GetTop, quadro)
+    if okD and okT and type(direita) == "number" and type(topo) == "number" then
+        mini:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", direita, topo)
+    else
+        mini:SetPoint("CENTER", UIParent, "CENTER", PADRAO[3] + LARGURA / 2 - MINI / 2, PADRAO[4] + 30)
+    end
+end
+
+local function criarMini()
+    if mini then return mini end
+    local b = CreateFrame("Button", "GuiaForeverMini", UIParent)
+    mini = b
+    b:SetSize(MINI, MINI)
+    b:SetFrameStrata("MEDIUM")
+    b:SetClampedToScreen(true)
+    b:SetMovable(true)
+    b:EnableMouse(true)
+    b:RegisterForDrag("LeftButton")
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+    local fundo = b:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints(b)
+    cor(fundo, FUNDO_BAIXO[1], FUNDO_BAIXO[2], FUNDO_BAIXO[3], 0.96)
+    miniIcone = b:CreateTexture(nil, "ARTWORK")
+    miniIcone:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
+    miniIcone:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
+    miniIcone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    moldura(b, OURO[1], OURO[2], OURO[3], 0.9)
+    local brilho = b:CreateTexture(nil, "HIGHLIGHT")
+    brilho:SetAllPoints(miniIcone)
+    cor(brilho, 1, 1, 1, 0.18)
+    miniNum = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    miniNum:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
+    b:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    b:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.arrastou = GetTime and GetTime() or 0
+        local ponto, _, relativo, x, y = self:GetPoint(1)
+        if type(ponto) == "string" and type(x) == "number" and type(y) == "number" then
+            db().posMini = { ponto, relativo or ponto, x, y }
+        end
+    end)
+    b:SetScript("OnClick", function(self)
+        -- Soltar o botao depois de arrastar nao abre a caixinha.
+        if self.arrastou and GetTime and (GetTime() - self.arrastou) < 0.3 then return end
+        J.Abrir()
+    end)
+    b:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine(titulo and titulo:GetText() or "Guia Forever")
+        if atual and atual.texto then GameTooltip:AddLine(atual.texto, 1, 1, 1, true) end
+        GameTooltip:AddLine("Clique para abrir. Arraste para mover.", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:Hide()
+    return b
+end
+
+function J.Minimizar()
+    if not quadro then return end
+    if GameTooltip then GameTooltip:Hide() end
+    criarMini()
+    posicionarMini()
+    quadro:Hide()
+    db().escondida = true
+    atualizarMini()
+    mini:Show()
+end
+
+function J.Abrir()
+    if not quadro then return end
+    if mini then mini:Hide() end
+    quadro:Show()
+    db().escondida = nil
+end
+
+------------------------------------------------------------------------
 -- Criacao
 ------------------------------------------------------------------------
 -- Titulo conforme a classe e o genero: "GUIA DO CAÇADOR", "GUIA DA CAÇADORA", "GUIA DA MAGA"...
@@ -249,8 +346,8 @@ function J.Criar()
         xis:SetTextColor(OURO[1] + 0.15, OURO[2] + 0.15, OURO[3] + 0.1)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine("Fechar")
-            GameTooltip:AddLine("Para abrir de novo, digite /guia.", 1, 1, 1)
+            GameTooltip:AddLine("Minimizar")
+            GameTooltip:AddLine("Vira um botãozinho. Clique nele para abrir.", 1, 1, 1)
             GameTooltip:Show()
         end
     end)
@@ -258,14 +355,7 @@ function J.Criar()
         xis:SetTextColor(0.55, 0.56, 0.62)
         if GameTooltip then GameTooltip:Hide() end
     end)
-    fechar:SetScript("OnClick", function()
-        f:Hide()
-        db().escondida = true
-        if not db().avisouFechar then
-            db().avisouFechar = true
-            print("|cffd1a85aGuia Forever:|r caixinha fechada. Para abrir de novo, digite /guia.")
-        end
-    end)
+    fechar:SetScript("OnClick", function() J.Minimizar() end)
 
     nivelTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     nivelTxt:SetPoint("RIGHT", fechar, "LEFT", -6, 0)
@@ -329,7 +419,7 @@ function J.Criar()
         GameTooltip:AddLine(titulo and titulo:GetText() or "Guia")
         GameTooltip:AddLine("Arraste com o botão esquerdo para mover.", 1, 1, 1)
         GameTooltip:AddLine("Botão direito: esconder esta dica até o próximo nível.", 1, 1, 1)
-        GameTooltip:AddLine("O X fecha. Para abrir de novo: /guia.", 1, 1, 1)
+        GameTooltip:AddLine("O X minimiza num botãozinho.", 1, 1, 1)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function()
@@ -340,7 +430,7 @@ function J.Criar()
     for i = 1, 2 do sec[i].ic:Hide(); sec[i].fs:Hide() end
     ajustarAltura()
     aplicarPosicao()
-    if db().escondida then f:Hide() else f:Show() end
+    if db().escondida then J.Minimizar() else f:Show() end
     return f
 end
 
@@ -355,6 +445,8 @@ function J.Mostrar(recs)
     if not quadro then return end
     recs = recs or {}
     atual = recs[1]
+    quantas = #recs
+    atualizarMini()
 
     local okN, n = pcall(UnitLevel, "player")
     if okN and type(n) == "number" then nivelTxt:SetText("Nível " .. n) else nivelTxt:SetText("") end
@@ -396,21 +488,20 @@ end
 function J.Alternar()
     if not quadro then return end
     if quadro:IsShown() then
-        quadro:Hide()
-        db().escondida = true
+        J.Minimizar()
         return false
     end
-    quadro:Show()
-    db().escondida = nil
+    J.Abrir()
     return true
 end
 
 function J.Resetar()
     db().pos = nil
+    db().posMini = nil
     db().escondida = nil
     if not quadro then return end
     aplicarPosicao()
-    quadro:Show()
+    J.Abrir()
 end
 
 ------------------------------------------------------------------------

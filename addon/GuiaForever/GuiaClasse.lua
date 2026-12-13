@@ -247,7 +247,6 @@ local ev, agendado
 local function atualizar()
     agendado = false
     if InCombatLockdown and InCombatLockdown() then return end
-    if MagoGuiaDB and MagoGuiaDB.escondida then return end
     local ok, recs = pcall(G.Gerar)
     if ok and ns.Janela then pcall(ns.Janela.Mostrar, recs)
     elseif not ok then ns.ultimoErro = tostring(recs) end

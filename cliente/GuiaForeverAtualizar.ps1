@@ -100,10 +100,16 @@ function Atualizar-Addon($cfg) {
         $alvo = Join-Path $cfg.wow 'Interface\AddOns\GuiaForever'
         # Se a pessoa apagou o addon, respeita: nao instala de novo.
         if (-not (Test-Path -LiteralPath $alvo)) { return }
-        # Com o WoW aberto, espera: trocar arquivos no meio do jogo mistura versoes.
-        if (Get-Process -Name 'Wow*' -ErrorAction SilentlyContinue) { return }
-        # Duas fases: copia tudo como .novo e so depois troca (se algo falhar, nada fica pela metade).
         $arquivos = @(Get-ChildItem -LiteralPath $origem -File)
+        # Com o WoW aberto: se a versao nova tem os MESMOS arquivos (so o conteudo mudou), troca agora
+        # e a pessoa recebe no proximo /reload. Se entrou ou saiu arquivo, o WoW so ve isso abrindo
+        # o jogo de novo: ai espera o jogo fechar.
+        if (Get-Process -Name 'Wow*' -ErrorAction SilentlyContinue) {
+            $nomesNovos = @($arquivos | ForEach-Object Name | Sort-Object)
+            $nomesAtuais = @(Get-ChildItem -LiteralPath $alvo -File | Where-Object { $_.Name -ne 'PrecosBlizzard.lua' -and $_.Name -notlike '*.novo' } | ForEach-Object Name | Sort-Object)
+            if (($nomesNovos -join '|') -ne ($nomesAtuais -join '|')) { return }
+        }
+        # Duas fases: copia tudo como .novo e so depois troca (se algo falhar, nada fica pela metade).
         foreach ($f in $arquivos) { Copy-Item -Force -LiteralPath $f.FullName -Destination (Join-Path $alvo ($f.Name + '.novo')) }
         foreach ($f in $arquivos) { Move-Item -Force -LiteralPath (Join-Path $alvo ($f.Name + '.novo')) -Destination (Join-Path $alvo $f.Name) }
         # Arquivos que sairam do addon (menos os precos, que sao gerados aqui).

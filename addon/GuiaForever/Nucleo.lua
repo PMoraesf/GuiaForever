@@ -33,7 +33,7 @@ local function atualizarAgora()
         pendenteCombate = true
         return
     end
-    if MagoGuiaDB and MagoGuiaDB.escondida then return end   -- caixa escondida: nao gasta leitura
+    -- Minimizada, a caixinha segue lendo: o botaozinho mostra o icone da dica de agora.
     local marcas = sujo
     sujo = {}
     local ok, erro = pcall(function()
@@ -528,9 +528,9 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         if msg == "" then
             if Janela.Alternar() then
                 ns.GuiaClasse.Pedir(0.05)
-                dizer("Caixa visível. Digite /guia de novo para esconder.")
+                dizer("Caixa aberta. Digite /guia de novo para minimizar.")
             else
-                dizer("Caixa escondida. Digite /guia para mostrar.")
+                dizer("Caixa minimizada. Clique no botãozinho ou digite /guia para abrir.")
             end
         elseif msg == "reset" then
             Janela.Resetar()
@@ -546,10 +546,10 @@ SlashCmdList["MAGOGUIA"] = function(msg)
     end
     if msg == "" then
         if Janela.Alternar() then
-            dizer("Caixa visível. Digite /guia de novo para esconder.")
+            dizer("Caixa aberta. Digite /guia de novo para minimizar.")
             pedir("tudo", 0.05)
         else
-            dizer("Caixa escondida. Digite /guia para mostrar.")
+            dizer("Caixa minimizada. Clique no botãozinho ou digite /guia para abrir.")
         end
     elseif msg == "reset" then
         MagoGuiaCharDB = MagoGuiaCharDB or {}
