@@ -16,16 +16,21 @@ O.GRUPOS = {
         { chave = "guia_instrutor", nome = "Instrutor", dica = "Avisa quando há habilidade nova para aprender." },
         { chave = "guia_montaria", nome = "Montaria", dica = "Avisa quando dá para comprar a montaria e quanto ouro falta." },
         { chave = "guia_profissoes", nome = "Profissões", dica = "Sugere profissões e o que fabricar para subir." },
-        { chave = "guia_equipar", nome = "Equipamento", mago = true, dica = "Avisa quando um item da bolsa é melhor que o seu." },
-        { chave = "guia_cuidados", nome = "Mana, água e proteções", mago = true, dica = "Avisa mana baixa, falta de água e comida e proteções desligadas." },
+        { chave = "guia_equipar", nome = "Equipamento", dica = "Avisa quando um item da bolsa é melhor que o seu, pelos atributos da sua classe." },
+        { chave = "guia_cuidados", nome = "Mana, comida e proteções", dica = "Avisa mana baixa, falta de comida e bebida e proteções da sua classe desligadas." },
         { chave = "guia_vendas", nome = "Lembretes de venda", dica = "Lembra de vender quando a bolsa enche ou o Leilão abre." },
     } },
     { chave = "dicas", nome = "Dicas nos itens", texto = "O que fazer com cada item, ao passar o mouse.", coluna = 1, itens = {
         { chave = "dicas_itens", nome = "Dica ao passar o mouse", dica = "Uma linha na dica do item: vender, leiloar, desencantar ou guardar." },
         { chave = "dica_borda", nome = "Borda colorida", dica = "Pinta a borda da dica com a cor da decisão." },
+        { chave = "dica_onde", nome = "Onde está meu item", dica = "Na dica do item: quantos você tem na bolsa, no banco e nos outros personagens." },
     } },
     { chave = "inventario", nome = "Mexer nos meus itens", texto = "Desligado, o Guia nunca vende nem anuncia nada.", coluna = 1, itens = {
-        { chave = "vender", nome = "Botão Vender no NPC", dica = "Na janela do NPC, um botão vende com um clique o que não serve." },
+        { chave = "vender", nome = "Botão de moedas no NPC", dica = "Na janela do NPC, um botão vende com um clique o que não serve." },
+        { chave = "venda_auto", nome = "Vender lixo sozinho no NPC", dica = "Ao abrir um NPC, vende sozinho os itens cinza e os que você marcou como lixo." },
+        { chave = "lixo_alt", nome = "Alt + clique marca lixo", dica = "Alt + clique num item da bolsa marca como lixo (X vermelho no ícone). De novo, desmarca." },
+        { chave = "venda_auto_guia", nome = "Vender sozinho o resto também", padrao = false, tambem = "venda_auto",
+          dica = "Vende sozinho também o que o Guia manda vender no NPC. Começa desligado, por segurança." },
     } },
     { chave = "dinheiro", nome = "Leilão e dinheiro", texto = "Preços, Mercado e venda no Leilão.", coluna = 2, itens = {
         { chave = "mercado", nome = "Mercado", dica = "Painel com o que vender, o que fabricar e o que guardar. Abre com /guia mercado." },
@@ -50,7 +55,7 @@ O.REC = {
     culinaria = { "guia_profissoes" }, fabricar = { "guia_profissoes" }, subir_prof = { "guia_profissoes" }, grau_prof = { "guia_profissoes" },
     equipar = { "guia_equipar" }, bolsa = { "guia_equipar" },
     mana = { "guia_cuidados" }, armadura = { "guia_cuidados" }, intelecto = { "guia_cuidados" }, varinha = { "guia_cuidados" },
-    agua = { "guia_cuidados" }, comida = { "guia_cuidados" },
+    agua = { "guia_cuidados" }, comida = { "guia_cuidados" }, protecao = { "guia_cuidados" }, protecao2 = { "guia_cuidados" },
     vender = { "guia_vendas", "vender" }, leilao = { "guia_vendas", "mercado" }, desencantar = { "guia_vendas" },
     sem_precos = { "guia_vendas" },
 }
@@ -73,12 +78,21 @@ local function funcoes()
         if f.leilao == false then f.mercado_auto = false end
         f.recordes = nil
     end
+    -- 1.7: quem desligou o botao de vender nao quer venda nenhuma, nem sozinha.
+    if (MagoGuiaDB.funcoesVer or 0) < 3 then
+        MagoGuiaDB.funcoesVer = 3
+        if f.vender == false and f.venda_auto == nil then f.venda_auto = false end
+    end
     return f
 end
 
 local function valor(chave)
     local v = funcoes()[chave]
-    if v == nil then return true end
+    if v == nil then
+        local it = ITEM[chave]
+        if it and it.padrao ~= nil then return it.padrao end
+        return true
+    end
     return v
 end
 
@@ -166,6 +180,7 @@ function O.Aplicar()
         if not ns.Ligado("mercado") then pcall(ns.Leilao.Fechar) else pcall(ns.Leilao.Atualizar) end
     end
     if ns.Recordes and ns.Recordes.Esconder and not ns.Ligado("alta_painel") then pcall(ns.Recordes.Esconder) end
+    if ns.Itens and ns.Itens.PedirPintura then pcall(ns.Itens.PedirPintura) end
 end
 
 ------------------------------------------------------------------------

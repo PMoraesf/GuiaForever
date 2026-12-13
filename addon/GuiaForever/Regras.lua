@@ -301,22 +301,23 @@ function R.Gerar(e)
     if it then
         if #it.equipar > 0 then
             local x = it.equipar[1]
-            local texto = "Equipe " .. x.nome .. ": " .. string.sub(x.texto or "", 9) .. " Clique com o botão direito nele na bolsa."
+            local texto = "Equipe " .. x.nome .. ((x.texto and x.texto ~= "") and (" (" .. x.texto .. ")") or "") .. ": é melhor que o seu. Clique com o botão direito nele na bolsa."
             if #it.equipar > 1 then texto = texto .. " Há mais " .. (#it.equipar - 1) .. " para equipar." end
             add("equipar", 88, texto, true, x.textura)
         end
         if #it.bolsas > 0 then
             add("bolsa", 87, "Equipe a bolsa " .. it.bolsas[1].nome .. ": clique com o botão direito nela. Mais espaço para itens.", true, it.bolsas[1].textura)
         end
-        local nv = #it.vender
+        local nv, valorNPC = #it.vender, it.valorVenda
+        if ns.Itens.ResumoVenda then nv, valorNPC = ns.Itens.ResumoVenda(it) end
         if nv > 0 then
             local qtos = nv .. (nv == 1 and " item" or " itens")
             if e.comerciante then
-                add("vender", 99, "NPC aberto: clique em \"Vender o que não serve\" ao lado da janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(it.valorVenda) .. ").", true)
+                add("vender", 99, "NPC aberto: clique nas moedas douradas do Guia, embaixo na janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(valorNPC) .. ").", true)
             elseif it.livres <= 3 then
-                add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " com o botão do Guia.")
+                add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " com as moedas douradas do Guia.")
             else
-                add("vender", 25, "No próximo NPC, venda " .. qtos .. " (" .. ns.Itens.Moedas(it.valorVenda) .. "). Passe o mouse num item para ver o que fazer com ele.")
+                add("vender", 25, "No próximo NPC, venda " .. qtos .. " (" .. ns.Itens.Moedas(valorNPC) .. "). Passe o mouse num item para ver o que fazer com ele.")
             end
         end
         local function nomesDe(lista) local t = {} for _, x in ipairs(lista) do t[#t + 1] = x.nome end return t end

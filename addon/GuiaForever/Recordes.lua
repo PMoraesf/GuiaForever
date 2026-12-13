@@ -23,13 +23,17 @@ end
 ------------------------------------------------------------------------
 -- Posse: o que voce tem de material basico
 ------------------------------------------------------------------------
-local function lerBolsas(primeira, ultima, saida)
+-- "tudo" (opcional): conta todos os itens, de qualquer tipo, para a dica "onde esta meu item".
+local function lerBolsas(primeira, ultima, saida, tudo)
     local cc = C_Container
     if not cc then return end
     for bolsa = primeira, ultima do
         local okN, n = pcall(cc.GetContainerNumSlots, bolsa)
         for espaco = 1, (okN and type(n) == "number") and n or 0 do
             local ok, info = pcall(cc.GetContainerItemInfo, bolsa, espaco)
+            if ok and type(info) == "table" and info.itemID and tudo then
+                tudo[info.itemID] = (tudo[info.itemID] or 0) + (info.stackCount or 1)
+            end
             if ok and type(info) == "table" and info.itemID then
                 local okI, _, _, _, _, _, classe = pcall(C_Item.GetItemInfoInstant, info.itemID)
                 if okI and classe == CLASSE_MATERIAL then
@@ -49,17 +53,20 @@ local function guardarPosse(comBanco)
     local okF, faccao = pcall(UnitFactionGroup, "player")
     if okF and faccao then MagoGuiaDB.faccao = faccao end
     local eu = MagoGuiaDB.posse[quem()] or {}
-    local bolsa = {}
-    lerBolsas(0, 4, bolsa)
-    if NUM_BAG_SLOTS and NUM_BAG_SLOTS > 4 then lerBolsas(5, NUM_BAG_SLOTS, bolsa) end
+    local bolsa, tudoBolsa = {}, {}
+    lerBolsas(0, 4, bolsa, tudoBolsa)
+    if NUM_BAG_SLOTS and NUM_BAG_SLOTS > 4 then lerBolsas(5, NUM_BAG_SLOTS, bolsa, tudoBolsa) end
     eu.bolsa = bolsa
+    eu.tudoBolsa = tudoBolsa
     if comBanco then
-        local banco = {}
-        lerBolsas(-1, -1, banco)
+        local banco, tudoBanco = {}, {}
+        lerBolsas(-1, -1, banco, tudoBanco)
         local primeira = (NUM_BAG_SLOTS or 4) + 1
-        lerBolsas(primeira, primeira + (NUM_BANKBAGSLOTS or 7) - 1, banco)
+        lerBolsas(primeira, primeira + (NUM_BANKBAGSLOTS or 7) - 1, banco, tudoBanco)
         eu.banco = banco
+        eu.tudoBanco = tudoBanco
     end
+    eu.nome = UnitName and UnitName("player") or nil
     -- Junta bolsa e banco em "itens", que e o que o programa de precos le.
     local itens = {}
     for _, origem in ipairs({ eu.bolsa or {}, eu.banco or {} }) do
@@ -74,6 +81,42 @@ local function guardarPosse(comBanco)
     MagoGuiaDB.posse[quem()] = eu
 end
 R.GuardarPosse = guardarPosse
+
+-- Onde esta um item: { total, partes = { "15 na bolsa", "20 no banco", "5 com Fulano" } }.
+-- O personagem de agora usa a contagem ao vivo do jogo; os outros, o que foi guardado da ultima vez.
+function R.Onde(id)
+    if not id then return nil end
+    local naBolsa, comBanco = 0, 0
+    if C_Item and C_Item.GetItemCount then
+        local ok1, a = pcall(C_Item.GetItemCount, id, false)
+        local ok2, b = pcall(C_Item.GetItemCount, id, true)
+        naBolsa = (ok1 and type(a) == "number") and a or 0
+        comBanco = (ok2 and type(b) == "number") and b or naBolsa
+    end
+    local noBanco = math.max(0, comBanco - naBolsa)
+    local eu = quem()
+    -- O jogo pode nao saber do banco antes de abri-lo nesta sessao: usa o que foi guardado.
+    local meu = MagoGuiaDB and MagoGuiaDB.posse and MagoGuiaDB.posse[eu]
+    if noBanco == 0 and meu and meu.tudoBanco then noBanco = meu.tudoBanco[id] or 0 end
+    local outros = {}
+    for chave, p in pairs((MagoGuiaDB and MagoGuiaDB.posse) or {}) do
+        if chave ~= eu then
+            local n = ((p.tudoBolsa or {})[id] or 0) + ((p.tudoBanco or {})[id] or 0)
+            if n > 0 then outros[#outros + 1] = { nome = p.nome or chave:match("^(.-)%-") or chave, n = n } end
+        end
+    end
+    table.sort(outros, function(a, b) return a.n > b.n end)
+    local total = naBolsa + noBanco
+    for _, o in ipairs(outros) do total = total + o.n end
+    local partes = {}
+    if naBolsa > 0 then partes[#partes + 1] = naBolsa .. " na bolsa" end
+    if noBanco > 0 then partes[#partes + 1] = noBanco .. " no banco" end
+    for k, o in ipairs(outros) do
+        if k > 3 then partes[#partes + 1] = "e mais " .. (#outros - 3) .. (#outros - 3 == 1 and " personagem" or " personagens") break end
+        partes[#partes + 1] = o.n .. " com " .. o.nome
+    end
+    return { total = total, partes = partes, fora = noBanco > 0 or #outros > 0 }
+end
 
 -- Quantos de um item voce tem em todos os personagens (bolsa + banco).
 function R.Tenho(id)

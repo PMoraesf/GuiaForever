@@ -1,5 +1,5 @@
 -- Guia Forever: itens. Diz o que equipar, o que vender e o que guardar.
--- Le as bolsas e o que esta vestido, compara pelos atributos que importam para o Mago Gelido upando,
+-- Le as bolsas e o que esta vestido, compara pelos atributos que importam para a SUA classe upando,
 -- marca cada item na dica do jogo e poe um botao no comerciante para vender o que nao serve.
 local ADDON, ns = ...
 local D = ns.D
@@ -8,18 +8,134 @@ local It = {}
 ns.Itens = It
 
 ------------------------------------------------------------------------
--- Pesos por ponto de atributo (Mago Gelido subindo de nivel).
--- Dano magico vale mais; Intelecto e Vigor seguram a luta; Espirito recupera mana.
+-- Pesos por ponto de atributo, por classe (subindo de nivel).
+-- Quem bate com arma: Forca/Agilidade e o dano da arma. Quem lanca magia: poder magico, Intelecto e Espirito.
 ------------------------------------------------------------------------
-local PESOS = {
-    ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1.0, ITEM_MOD_SPELL_POWER_SHORT = 1.0, ITEM_MOD_FROST_DAMAGE_DONE_SHORT = 1.0,
-    ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = 0.15, ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = 0.15,
-    ITEM_MOD_INTELLECT_SHORT = 0.5, ITEM_MOD_STAMINA_SHORT = 0.35, ITEM_MOD_SPIRIT_SHORT = 0.25,
-    ITEM_MOD_MANA_REGENERATION_SHORT = 0.6,
-    ITEM_MOD_CRIT_SPELL_RATING_SHORT = 0.6, ITEM_MOD_SPELL_CRIT_RATING_SHORT = 0.6, ITEM_MOD_CRIT_RATING_SHORT = 0.6,
-    ITEM_MOD_HIT_SPELL_RATING_SHORT = 1.0, ITEM_MOD_HIT_RATING_SHORT = 1.0, ITEM_MOD_HASTE_RATING_SHORT = 0.8,
-    RESISTANCE0_NAME = 0.02,
+local CRIT_HIT = function(t, crit, acerto, fisico, magico)
+    if fisico then
+        t.ITEM_MOD_CRIT_MELEE_RATING_SHORT = crit; t.ITEM_MOD_HIT_MELEE_RATING_SHORT = acerto
+        t.ITEM_MOD_CRIT_RANGED_RATING_SHORT = crit; t.ITEM_MOD_HIT_RANGED_RATING_SHORT = acerto
+    end
+    if magico then
+        t.ITEM_MOD_CRIT_SPELL_RATING_SHORT = crit; t.ITEM_MOD_SPELL_CRIT_RATING_SHORT = crit
+        t.ITEM_MOD_HIT_SPELL_RATING_SHORT = acerto
+    end
+    t.ITEM_MOD_CRIT_RATING_SHORT = crit; t.ITEM_MOD_HIT_RATING_SHORT = acerto
+    t.ITEM_MOD_HASTE_RATING_SHORT = t.ITEM_MOD_HASTE_RATING_SHORT or crit
+    t.RESISTANCE0_NAME = t.RESISTANCE0_NAME or 0.02
+    return t
+end
+local PESOS_CLASSE = {
+    MAGE = CRIT_HIT({
+        ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1.0, ITEM_MOD_SPELL_POWER_SHORT = 1.0, ITEM_MOD_FROST_DAMAGE_DONE_SHORT = 1.0,
+        ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = 0.15, ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = 0.15,
+        ITEM_MOD_INTELLECT_SHORT = 0.5, ITEM_MOD_STAMINA_SHORT = 0.35, ITEM_MOD_SPIRIT_SHORT = 0.25,
+        ITEM_MOD_MANA_REGENERATION_SHORT = 0.6, ITEM_MOD_HASTE_RATING_SHORT = 0.8,
+    }, 0.6, 1.0, false, true),
+    WARLOCK = CRIT_HIT({
+        ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1.0, ITEM_MOD_SPELL_POWER_SHORT = 1.0, ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = 1.0,
+        ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = 0.3, ITEM_MOD_INTELLECT_SHORT = 0.4, ITEM_MOD_STAMINA_SHORT = 0.5,
+        ITEM_MOD_SPIRIT_SHORT = 0.3, ITEM_MOD_MANA_REGENERATION_SHORT = 0.5, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.1,
+    }, 0.6, 1.0, false, true),
+    PRIEST = CRIT_HIT({
+        ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1.0, ITEM_MOD_SPELL_POWER_SHORT = 1.0, ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = 0.6,
+        ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = 0.3, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 0.6, ITEM_MOD_HEALING_DONE_SHORT = 0.6,
+        ITEM_MOD_INTELLECT_SHORT = 0.6, ITEM_MOD_STAMINA_SHORT = 0.35, ITEM_MOD_SPIRIT_SHORT = 0.45,
+        ITEM_MOD_MANA_REGENERATION_SHORT = 0.7, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.1,
+    }, 0.5, 0.8, false, true),
+    WARRIOR = CRIT_HIT({
+        ITEM_MOD_STRENGTH_SHORT = 1.0, ITEM_MOD_AGILITY_SHORT = 0.5, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.45, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 3.0, RESISTANCE0_NAME = 0.03,
+    }, 0.8, 0.8, true, false),
+    DEATHKNIGHT = CRIT_HIT({
+        ITEM_MOD_STRENGTH_SHORT = 1.0, ITEM_MOD_AGILITY_SHORT = 0.3, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.45, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 3.0, RESISTANCE0_NAME = 0.03,
+    }, 0.8, 0.8, true, false),
+    PALADIN = CRIT_HIT({
+        ITEM_MOD_STRENGTH_SHORT = 1.0, ITEM_MOD_AGILITY_SHORT = 0.3, ITEM_MOD_INTELLECT_SHORT = 0.3,
+        ITEM_MOD_STAMINA_SHORT = 0.45, ITEM_MOD_SPIRIT_SHORT = 0.1, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 0.3, ITEM_MOD_SPELL_POWER_SHORT = 0.3, ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = 0.2,
+        ITEM_MOD_SPELL_HEALING_DONE_SHORT = 0.2, ITEM_MOD_HEALING_DONE_SHORT = 0.2,
+        ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 3.0, RESISTANCE0_NAME = 0.03,
+    }, 0.7, 0.7, true, false),
+    ROGUE = CRIT_HIT({
+        ITEM_MOD_AGILITY_SHORT = 1.0, ITEM_MOD_STRENGTH_SHORT = 0.45, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.35, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 3.0,
+    }, 0.8, 0.8, true, false),
+    HUNTER = CRIT_HIT({
+        ITEM_MOD_AGILITY_SHORT = 1.0, ITEM_MOD_ATTACK_POWER_SHORT = 0.4, ITEM_MOD_RANGED_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_INTELLECT_SHORT = 0.25, ITEM_MOD_STAMINA_SHORT = 0.35, ITEM_MOD_STRENGTH_SHORT = 0.05,
+        ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2.0,
+    }, 0.8, 0.8, true, false),
+    SHAMAN = CRIT_HIT({
+        ITEM_MOD_STRENGTH_SHORT = 0.7, ITEM_MOD_AGILITY_SHORT = 0.5, ITEM_MOD_INTELLECT_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.4, ITEM_MOD_SPIRIT_SHORT = 0.1, ITEM_MOD_ATTACK_POWER_SHORT = 0.4,
+        ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 0.5, ITEM_MOD_SPELL_POWER_SHORT = 0.5, ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = 0.4,
+        ITEM_MOD_MANA_REGENERATION_SHORT = 0.4, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2.5,
+    }, 0.6, 0.6, true, true),
+    DRUID = CRIT_HIT({
+        ITEM_MOD_AGILITY_SHORT = 0.7, ITEM_MOD_STRENGTH_SHORT = 0.6, ITEM_MOD_INTELLECT_SHORT = 0.4,
+        ITEM_MOD_STAMINA_SHORT = 0.4, ITEM_MOD_SPIRIT_SHORT = 0.25, ITEM_MOD_ATTACK_POWER_SHORT = 0.4,
+        ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 0.5, ITEM_MOD_SPELL_POWER_SHORT = 0.5, ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = 0.4,
+        ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = 0.3, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 0.3, ITEM_MOD_HEALING_DONE_SHORT = 0.3,
+        ITEM_MOD_MANA_REGENERATION_SHORT = 0.4, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.5,
+    }, 0.6, 0.6, true, true),
+    MONK = CRIT_HIT({
+        ITEM_MOD_AGILITY_SHORT = 1.0, ITEM_MOD_INTELLECT_SHORT = 0.5, ITEM_MOD_STRENGTH_SHORT = 0.2, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_SPELL_POWER_SHORT = 0.5, ITEM_MOD_SPIRIT_SHORT = 0.2, ITEM_MOD_STAMINA_SHORT = 0.4, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 2.5,
+    }, 0.7, 0.7, true, true),
+    DEMONHUNTER = CRIT_HIT({
+        ITEM_MOD_AGILITY_SHORT = 1.0, ITEM_MOD_STRENGTH_SHORT = 0.2, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.45, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 3.0,
+    }, 0.8, 0.8, true, false),
+    EVOKER = CRIT_HIT({
+        ITEM_MOD_INTELLECT_SHORT = 1.0, ITEM_MOD_SPELL_POWER_SHORT = 1.0, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1.0,
+        ITEM_MOD_STAMINA_SHORT = 0.4, ITEM_MOD_SPIRIT_SHORT = 0.25, ITEM_MOD_MANA_REGENERATION_SHORT = 0.5,
+        ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.1,
+    }, 0.6, 0.8, false, true),
 }
+
+-- O que cada classe pode usar.
+-- armas: subclasses de arma (0 machado 1M, 1 machado 2M, 2 arco, 3 arma de fogo, 4 maça 1M, 5 maça 2M, 6 arma de haste,
+--   7 espada 1M, 8 espada 2M, 10 cajado, 13 punho, 15 adaga, 16 arremesso, 18 besta, 19 varinha)
+-- arm: armadura mais pesada (1 tecido, 2 couro, 3 malha, 4 placa); cedo: a de antes do nivel 40; escudo; reliquia (7 tomo, 8 idolo, 9 totem)
+local USO_CLASSE = {
+    MAGE = { armas = { 7, 10, 15, 19 }, arm = 1 },
+    WARLOCK = { armas = { 7, 10, 15, 19 }, arm = 1 },
+    PRIEST = { armas = { 4, 10, 15, 19 }, arm = 1 },
+    ROGUE = { armas = { 2, 3, 4, 7, 13, 15, 16, 18 }, arm = 2 },
+    DRUID = { armas = { 4, 5, 10, 13, 15 }, arm = 2, reliquia = 8 },
+    HUNTER = { armas = { 0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18 }, arm = 3, cedo = 2 },
+    SHAMAN = { armas = { 0, 1, 4, 5, 10, 13, 15 }, arm = 3, cedo = 2, escudo = true, reliquia = 9 },
+    WARRIOR = { armas = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18 }, arm = 4, cedo = 3, escudo = true },
+    PALADIN = { armas = { 0, 1, 4, 5, 6, 7, 8 }, arm = 4, cedo = 3, escudo = true, reliquia = 7 },
+    DEATHKNIGHT = { armas = { 0, 1, 4, 5, 6, 7, 8 }, arm = 4 },
+    MONK = { armas = { 0, 4, 6, 7, 10, 13 }, arm = 2 },
+    DEMONHUNTER = { armas = { 0, 7, 9, 13, 15 }, arm = 2 },                -- 9 = glaives de guerra
+    EVOKER = { armas = { 0, 4, 7, 10, 13, 15 }, arm = 3 },
+}
+for _, u in pairs(USO_CLASSE) do
+    local t = {}
+    for _, a in ipairs(u.armas) do t[a] = true end
+    u.armas = t
+end
+local NOME_CLASSE = { MAGE = "Mago", WARLOCK = "Bruxo", PRIEST = "Sacerdote", ROGUE = "Ladino", DRUID = "Druida",
+    HUNTER = "Caçador", SHAMAN = "Xamã", WARRIOR = "Guerreiro", PALADIN = "Paladino", DEATHKNIGHT = "Cavaleiro da Morte",
+    MONK = "Monge", DEMONHUNTER = "Caçador de Demônios", EVOKER = "Evocador" }
+
+local classeGuardada
+local function minhaClasse()
+    if classeGuardada and not It.semCache then return classeGuardada end
+    local ok, _, arquivo = pcall(UnitClass, "player")
+    if ok and type(arquivo) == "string" then classeGuardada = arquivo; return arquivo end
+    return ns.ehMago and "MAGE" or nil
+end
+It.MinhaClasse = minhaClasse
+
+local function pesos()
+    return PESOS_CLASSE[minhaClasse() or ""] or PESOS_CLASSE.MAGE
+end
+
 local MARGEM = 0.3          -- diferenca minima para valer a troca
 
 -- equipLoc -> espaco(s) e nome em portugues
@@ -30,12 +146,11 @@ local LUGAR = {
     INVTYPE_HAND = { 10, "Mãos" }, INVTYPE_FINGER = { 11, "Dedo", 12 }, INVTYPE_TRINKET = { 13, "Berloque", 14 },
     INVTYPE_CLOAK = { 15, "Costas" }, INVTYPE_WEAPON = { 16, "Mão Principal" },
     INVTYPE_WEAPONMAINHAND = { 16, "Mão Principal" }, INVTYPE_2HWEAPON = { 16, "Duas Mãos" },
-    INVTYPE_HOLDABLE = { 17, "Mão Secundária" }, INVTYPE_RANGEDRIGHT = { 18, "Varinha" },
-    INVTYPE_RANGED = { 18, "À Distância" },
+    INVTYPE_HOLDABLE = { 17, "Mão Secundária" }, INVTYPE_RANGEDRIGHT = { 18, "À Distância" },
+    INVTYPE_RANGED = { 18, "À Distância" }, INVTYPE_THROWN = { 18, "À Distância" }, INVTYPE_RELIC = { 18, "Relíquia" },
+    INVTYPE_SHIELD = { 17, "Escudo" }, INVTYPE_WEAPONOFFHAND = { 17, "Mão Secundária" },
 }
 local ARMA, ARMADURA, BOLSA, MERCADORIA, RECEITA = 2, 4, 1, 7, 9
-local ARMAS_DO_MAGO = { [7] = true, [10] = true, [15] = true, [19] = true }  -- espada 1 mão, cajado, adaga, varinha
-local NOME_ARMA = { [7] = "espada", [10] = "cajado", [15] = "adaga", [19] = "varinha" }
 
 -- Mercadorias (classe 7) por subclasse
 local TECIDO, COURO, METAL, ERVA, ELEMENTAL, CARNE, ENCANTAR = 5, 6, 7, 9, 10, 8, 12
@@ -80,7 +195,7 @@ local function valor(link)
     local soma = 0
     if ok and type(stats) == "table" then
         for chave, v in pairs(stats) do
-            local p = PESOS[chave]
+            local p = pesos()[chave]
             if p and type(v) == "number" then soma = soma + p * v end
         end
     end
@@ -107,16 +222,76 @@ local function lugarVestido(espaco)
     return i and i.lugar
 end
 
--- O Mago pode usar? true, false ou nil (cosmetico / nao se aplica).
-local function magoUsa(i)
-    if i.classe == ARMA then return ARMAS_DO_MAGO[i.sub] == true end
-    if i.classe == ARMADURA then
-        if i.lugar == "INVTYPE_BODY" or i.lugar == "INVTYPE_TABARD" then return nil end
-        if i.lugar == "INVTYPE_CLOAK" then return true end
-        return i.sub == 0 or i.sub == 1    -- diversos (aneis, colar, berloque, segurar) ou tecido
+-- Conhece a magia (as proficiencias de armadura sao magias passivas)?
+local function conheceMagia(id)
+    if type(IsPlayerSpell) == "function" then
+        local ok, v = pcall(IsPlayerSpell, id)
+        if ok then return v and true or false end
+    end
+    if type(IsSpellKnown) == "function" then
+        local ok, v = pcall(IsSpellKnown, id)
+        if ok then return v and true or false end
     end
     return nil
 end
+local MAGIA_ARMADURA = { [3] = 8737, [4] = 750 }   -- Malha, Placa
+
+-- Armadura mais pesada que a classe veste AGORA (malha e placa chegam no nivel 40 para algumas).
+local function armaduraAgora(u)
+    if not u.cedo then return u.arm end
+    if conheceMagia(MAGIA_ARMADURA[u.arm]) then return u.arm end
+    local ok, n = pcall(UnitLevel, "player")
+    return (ok and type(n) == "number" and n >= 40) and u.arm or u.cedo
+end
+
+-- Pericia de arma (magia passiva aprendida no mestre de armas). false = a classe usa, mas voce ainda nao treinou.
+local PERICIA_ARMA = { [0] = 196, [1] = 197, [2] = 264, [3] = 266, [4] = 198, [5] = 199, [6] = 200, [7] = 201, [8] = 202,
+    [10] = 227, [13] = 15590, [15] = 1180, [16] = 2567, [18] = 5011, [19] = 5009 }
+local NOME_TIPO_ARMA = { [0] = "machado", [1] = "machado de duas mãos", [2] = "arco", [3] = "arma de fogo", [4] = "maça",
+    [5] = "maça de duas mãos", [6] = "arma de haste", [7] = "espada", [8] = "espada de duas mãos", [10] = "cajado",
+    [13] = "arma de punho", [15] = "adaga", [16] = "arma de arremesso", [18] = "besta", [19] = "varinha" }
+local function treinouArma(sub)
+    local magia = PERICIA_ARMA[sub]
+    if not magia then return true end
+    local sabe = conheceMagia(magia)
+    if sabe == nil then return true end
+    return sabe
+end
+
+-- Ferramentas de profissao que o jogo chama de arma: nunca vender nem comparar.
+local FERRAMENTA = { [2901] = true, [7005] = true, [5956] = true, [6219] = true, [10498] = true, [6218] = true,
+    [6339] = true, [11130] = true, [11145] = true, [16207] = true, [12709] = true, [9149] = true, [20815] = true,
+    [6256] = true, [6365] = true, [6366] = true, [6367] = true, [12225] = true, [19022] = true, [19970] = true }
+
+-- A sua classe pode usar? true, false, "depois" (armadura do nivel 40) ou nil (cosmetico / nao se aplica / classe sem tabela).
+local function classeUsa(i)
+    local u = USO_CLASSE[minhaClasse() or ""]
+    if not u then return nil end
+    if i.id and FERRAMENTA[i.id] then return nil end
+    if i.classe == ARMA then
+        if i.sub == 14 or i.sub == 20 then return nil end          -- diversos e vara de pescar
+        if i.lugar == "INVTYPE_WEAPONOFFHAND" then
+            local okD, duas = chamar(CanDualWield)
+            if okD and not duas then return false end
+        end
+        return u.armas[i.sub] == true
+    end
+    if i.classe == ARMADURA then
+        if i.lugar == "INVTYPE_BODY" or i.lugar == "INVTYPE_TABARD" then return nil end
+        if i.lugar == "INVTYPE_CLOAK" then return true end
+        if i.sub == 0 then return true end                      -- aneis, colar, berloque, segurar na mao
+        if i.sub == 6 then return u.escudo == true end          -- escudo
+        if i.sub >= 7 and i.sub <= 11 then return u.reliquia == i.sub end
+        if i.sub >= 1 and i.sub <= 4 then
+            if i.sub <= armaduraAgora(u) then return true end
+            if i.sub <= u.arm then return "depois" end
+            return false
+        end
+        return nil
+    end
+    return nil
+end
+It.ClasseUsa = classeUsa
 
 ------------------------------------------------------------------------
 -- Comparacao com o que esta vestido.
@@ -133,6 +308,24 @@ local function comparar(i, link)
         local a, b = valorVestido(16), valorVestido(17)
         if a == nil and b == nil then return true, nomeLugar, nil end
         atual, espacoAtual = (a or 0) + (b or 0), 16
+    elseif i.lugar == "INVTYPE_WEAPON" then
+        -- Arma de uma mao: com duas armas (Ladino, Guerreiro...) compara com a pior das maos; sem isso, so a principal.
+        local okD, duas = chamar(CanDualWield)
+        local dois = lugarVestido(16) == "INVTYPE_2HWEAPON"
+        local a = valorVestido(16)
+        if okD and duas and not dois then
+            local segunda = vestido(17)
+            local iSeg = segunda and info(segunda)
+            local b = (iSeg and iSeg.classe == ARMA) and valorVestido(17) or nil
+            if a == nil then return true, "Mão Principal", nil end
+            if b == nil and not segunda then return true, "Mão Secundária", nil end
+            if b and b < a then atual, espacoAtual, nomeLugar = b, 17, "Mão Secundária" else atual, espacoAtual = a, 16 end
+        else
+            atual, espacoAtual = a, 16
+        end
+    elseif i.lugar == "INVTYPE_SHIELD" or i.lugar == "INVTYPE_WEAPONOFFHAND" then
+        if lugarVestido(16) == "INVTYPE_2HWEAPON" then return false, nomeLugar, nil, "só se usar arma de uma mão" end
+        atual, espacoAtual = valorVestido(17), 17
     elseif i.lugar == "INVTYPE_HOLDABLE" then
         if lugarVestido(16) == "INVTYPE_2HWEAPON" then return false, nomeLugar, nil, "só se usar arma de uma mão" end
         atual, espacoAtual = valorVestido(17), 17
@@ -150,6 +343,91 @@ local function comparar(i, link)
 end
 
 ------------------------------------------------------------------------
+-- Lixo marcado por voce (Alt + clique): vale para o item em todos os personagens.
+------------------------------------------------------------------------
+local function lixoDB()
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.lixo = MagoGuiaDB.lixo or {}
+    return MagoGuiaDB.lixo
+end
+
+function It.EhLixo(id)
+    return id ~= nil and lixoDB()[id] == true
+end
+
+function It.AlternarLixo(id)
+    if not id then return nil end
+    local db = lixoDB()
+    if db[id] then db[id] = nil else db[id] = true end
+    return db[id] == true
+end
+
+------------------------------------------------------------------------
+-- Material da sua profissao: nunca vai para o NPC nem para as moedas.
+------------------------------------------------------------------------
+local NOME_PROF = { [164] = "Ferraria", [165] = "Couraria", [171] = "Alquimia", [197] = "Alfaiataria", [202] = "Engenharia",
+    [333] = "Encantamento", [755] = "Joalheria", [773] = "Escrivania", [185] = "Culinária", [129] = "Primeiros Socorros" }
+-- Tipo de material -> profissoes que fabricam com ele.
+local QUEM_USA = {
+    [1] = { 202 },                                   -- pecas
+    [4] = { 755 },                                   -- joalheria
+    [TECIDO] = { 197, 129 },                         -- Primeiros Socorros faz atadura com pano
+    [COURO] = { 165 },
+    [METAL] = { 164, 202, 755 },                     -- metal e pedra
+    [CARNE] = { 185 },
+    [ERVA] = { 171, 773 },
+    [ELEMENTAL] = { 164, 165, 171, 197, 202, 333, 755 },
+    [ENCANTAR] = { 333 },
+    [16] = { 773 },                                  -- escrivania
+}
+
+local cacheProfs, cacheQuando = nil, -100
+local function minhasProfs()
+    local agora = (GetTime and GetTime()) or 0
+    if cacheProfs and agora - cacheQuando < 5 then return cacheProfs end
+    local t = {}
+    if type(GetProfessions) == "function" then
+        local r = { pcall(GetProfessions) }
+        if r[1] then
+            for k = 2, 8 do
+                if r[k] then
+                    local ok, _, _, _, _, _, _, linha = chamar(GetProfessionInfo, r[k])
+                    if ok and type(linha) == "number" then t[linha] = true end
+                end
+            end
+        end
+    end
+    -- Plano B: o leitor de profissoes do Guia (linhas de pericia do estilo classico, por ID ou por nome).
+    if not next(t) and ns.Det and ns.Det.LerProfissoes then
+        local ok, p = pcall(ns.Det.LerProfissoes)
+        if ok and type(p) == "table" then
+            for linha in pairs(p.ids or {}) do t[linha] = true end
+            local norm = ns.Det.norm or string.lower
+            for linha, nome in pairs(NOME_PROF) do
+                if (p.nomes or {})[norm(nome)] then t[linha] = true end
+            end
+        end
+    end
+    -- Mago ainda sem profissao: guarda pano e material de encantamento (o caminho do Guia).
+    if ns.ehMago and not next(t) then t[197] = true; t[333] = true end
+    cacheProfs, cacheQuando = t, agora
+    return t
+end
+It.LimparProfs = function() cacheProfs = nil end
+
+-- Nome da sua profissao que usa este material, ou nil.
+function It.ProfissaoQueUsa(i)
+    if not i or i.classe ~= MERCADORIA then return nil end
+    local lista = QUEM_USA[i.sub]
+    if not lista then return nil end
+    local tenho = minhasProfs()
+    for _, linha in ipairs(lista) do
+        if tenho[linha] then return NOME_PROF[linha] end
+    end
+    return nil
+end
+
+------------------------------------------------------------------------
 -- Classificacao de um item (para a dica e para as bolsas).
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.
 ------------------------------------------------------------------------
@@ -158,6 +436,12 @@ function It.Classificar(link, nivel)
     if not i then return nil end
     nivel = nivel or 1
     local semValor = (i.preco or 0) <= 0
+
+    -- Voce marcou como lixo: manda direto para o NPC (antes de qualquer outra conta).
+    if It.EhLixo(i.id) and ns.Ligado and ns.Ligado("lixo_alt") then
+        if semValor then return "LIXO", "|cff8a857cNPC não compra|r", i end
+        return "LIXO", (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco) or "") .. "  |cff8a857c(Alt + clique desmarca)|r", i
+    end
 
     local Din = ns.Dinheiro
     local function onde(motivo)
@@ -175,24 +459,33 @@ function It.Classificar(link, nivel)
         return "VENDER", (Din and Din.Moedas(i.preco) or ""), i
     end
 
-    -- Outras classes: so conselho de dinheiro para materiais (equipamento depende da classe e da build).
-    if ns.ehMago == false then
-        if i.classe == MERCADORIA then return onde(nil) end
-        return nil, nil, i
-    end
+    -- Material da sua profissao: guarde (vale para todas as classes).
+    local prof = It.ProfissaoQueUsa(i)
+    if prof then return "GUARDAR", prof, i end
 
-    local usa = magoUsa(i)
+    local usa = classeUsa(i)
     if usa == false then
         local tipo = (i.classe == ARMA) and "esta arma." or "esta armadura."
-        local okC, classe = chamar(UnitClass, "player")
-        return onde(((okC and classe) or "Mago") .. " não usa " .. tipo)
+        return onde((NOME_CLASSE[minhaClasse() or ""] or "Sua classe") .. " não usa " .. tipo)
+    end
+    if usa == "depois" then
+        -- Malha/placa antes do nivel 40: perto do 40, guarda se for melhor; antes disso, vende.
+        local pesada = (i.sub == 4) and "placa" or "malha"
+        if nivel >= 36 then
+            local melhor, nomeLugar = comparar(i, link)
+            if melhor then return "FUTURO", nomeLugar .. ", " .. pesada .. " no nível 40", i end
+        end
+        return onde("Você só veste " .. pesada .. " no nível 40.")
     end
     if usa == true then
         local melhor, nomeLugar, atual, obs = comparar(i, link)
-        if obs then return nil, nil, i end
+        if obs or not nomeLugar then return nil, nil, i end
         if melhor then
             if (i.nivelReq or 0) > nivel then
                 return "FUTURO", nomeLugar .. ", nível " .. i.nivelReq, i
+            end
+            if i.classe == ARMA and not treinouArma(i.sub) then
+                return "FUTURO", "aprenda " .. (NOME_TIPO_ARMA[i.sub] or "esta arma") .. " no mestre de armas", i
             end
             return "EQUIPAR", nomeLugar, i
         end
@@ -202,14 +495,10 @@ function It.Classificar(link, nivel)
     if i.classe == BOLSA then
         return nil, nil, i
     end
-    if i.classe == MERCADORIA then
-        if i.sub == TECIDO then return "GUARDAR", "Alfaiataria", i end
-        if i.sub == ENCANTAR then return "GUARDAR", "Encantamento", i end
-        if i.sub == CARNE then return "GUARDAR", "Culinária", i end
-        if i.sub == COURO or i.sub == ERVA or i.sub == METAL or i.sub == ELEMENTAL then
-            return onde("Você não usa.")
-        end
+    if i.classe == MERCADORIA and QUEM_USA[i.sub] then
+        return onde("Você não usa.")
     end
+    if i.classe == MERCADORIA then return onde(nil) end
     return nil, nil, i
 end
 
@@ -271,7 +560,8 @@ function It.Analisar(nivel)
                     r.equipar[#r.equipar + 1] = item
                 elseif codigo == "FUTURO" then
                     r.futuro[#r.futuro + 1] = item
-                elseif codigo == "VENDER" and not semValor then
+                elseif (codigo == "VENDER" or codigo == "LIXO") and not semValor then
+                    item.lixo = codigo == "LIXO"
                     r.vender[#r.vender + 1] = item
                     r.valorVenda = r.valorVenda + (i.preco or 0) * (qtd or 1)
                 elseif codigo == "LEILAO" then
@@ -303,10 +593,11 @@ local COR_DECISAO = {
     FUTURO = { 0.80, 0.80, 0.85 },       -- prata: guardar
     GUARDAR = { 0.80, 0.80, 0.85 },
     BANCO = { 0.35, 0.85, 0.85 },        -- turquesa: guarde no banco e espere o preco voltar
+    LIXO = { 0.90, 0.35, 0.25 },         -- vermelho-tijolo: voce marcou como lixo
 }
 local ROTULO = { VENDER = "VENDA NO NPC", LEILAO = "VENDA NO LEILÃO", DESENCANTAR = "DESENCANTE", EQUIPAR = "EQUIPAR",
-    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO" }
-local function hex(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
+    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO", LIXO = "LIXO" }
+local function hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255)) end
 local CORES = {}
 for k, c in pairs(COR_DECISAO) do CORES[k] = hex(c) .. ROTULO[k] .. "|r" end
 
@@ -374,10 +665,19 @@ local function naDica(tooltip, data)
     local okN, nivel = chamar(UnitLevel, "player")
     local ok, codigo, texto = pcall(It.Classificar, link, okN and nivel or 1)
     if not ok or not codigo then return end
-    -- Para outras classes, so as dicas de dinheiro (equipar e guardar sao pensadas para o Mago).
-    if not ns.ehMago and (codigo == "EQUIPAR" or codigo == "FUTURO" or codigo == "GUARDAR") then return end
     tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (CORES[codigo] or codigo) .. "  " .. texto, 1, 1, 1, true)
     if COR_DECISAO[codigo] and ns.Ligado("dica_borda") then pintarBorda(tooltip, COR_DECISAO[codigo]) end
+end
+
+-- Linha "onde esta": so aparece se voce tem o item em outro lugar alem da bolsa de agora.
+local function linhaOnde(tooltip, data)
+    if not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) then return end
+    if not (ns.Ligado and ns.Ligado("dica_onde")) or not (ns.Recordes and ns.Recordes.Onde) then return end
+    local id = data and data.id
+    if not id or secreto(id) or type(id) ~= "number" then return end
+    local ok, o = pcall(ns.Recordes.Onde, id)
+    if not ok or not o or not o.fora or #o.partes == 0 then return end
+    tooltip:AddLine("|cff8a857cVocê tem " .. o.total .. ": " .. table.concat(o.partes, ", ") .. "|r", 1, 1, 1, true)
 end
 
 function It.InstalarDica()
@@ -385,6 +685,7 @@ function It.InstalarDica()
     if TooltipDataProcessor and type(TooltipDataProcessor.AddTooltipPostCall) == "function"
         and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
         local ok = pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, naDica)
+        pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, linhaOnde)
         It.dicaInstalada = ok
     end
 end
@@ -411,32 +712,66 @@ local function moedas(cobre)
 end
 It.Moedas = moedas
 
+-- NPC aberto de verdade: o evento do jogo E a janela na tela (vender longe do NPC usaria/equiparia o item).
+local npcAberto = false
+do
+    local ev = CreateFrame and CreateFrame("Frame")
+    if ev then
+        pcall(ev.RegisterEvent, ev, "MERCHANT_SHOW")
+        pcall(ev.RegisterEvent, ev, "MERCHANT_CLOSED")
+        ev:SetScript("OnEvent", function(_, evento) npcAberto = evento == "MERCHANT_SHOW" end)
+    end
+end
+function It.MarcarNPC(aberto) npcAberto = aberto and true or false end
+
 local function comercianteAberto()
-    return MerchantFrame and MerchantFrame.IsShown and MerchantFrame:IsShown()
+    return npcAberto and MerchantFrame and MerchantFrame.IsShown and MerchantFrame:IsShown() and true or false
+end
+
+-- Quantos itens o clique vende de verdade (mesma regra do venderTudo).
+local function podeVender(item)
+    if item.lixo or item.qualidade == 0 then return true end
+    local temPrecos = ns.Dinheiro and ns.Dinheiro.TemPrecos and ns.Dinheiro.TemPrecos()
+    return temPrecos and true or false
+end
+
+-- Venda sozinha: so o cinza e o que voce marcou (o resto so se a opcao estiver ligada).
+local function filaAuto(r)
+    local fila = {}
+    local tudo = ns.Ligado and ns.Ligado("venda_auto_guia")
+    for _, item in ipairs((r and r.vender) or {}) do
+        if item.lixo or item.qualidade == 0 or (tudo and podeVender(item)) then fila[#fila + 1] = item end
+    end
+    return fila
+end
+It.FilaAuto = filaAuto
+
+local function filaVenda(r)
+    local fila = {}
+    for _, item in ipairs((r and r.vender) or {}) do if podeVender(item) then fila[#fila + 1] = item end end
+    return fila
+end
+
+-- O que as moedas vendem de verdade: quantos e quanto rende (o texto do Guia usa o mesmo numero do botao).
+function It.ResumoVenda(r)
+    local fila = filaVenda(r or It.ultima)
+    local valor = 0
+    for _, item in ipairs(fila) do valor = valor + (item.lojaCada or 0) * (item.qtd or 1) end
+    return #fila, valor
 end
 
 function It.AtualizarBotao()
     if not botao then return end
-    local r = It.ultima
-    local n = r and #r.vender or 0
-    if n > 0 then
-        botao:SetText("Vender o que não serve (" .. n .. ")")
-        botao:Enable()
-    else
-        botao:SetText("Nada para vender")
-        botao:Disable()
-    end
+    local fila = filaVenda(It.ultima)
+    local n = #fila
+    botao.num:SetText(n > 0 and tostring(n) or "")
+    botao.icone:SetDesaturated(n == 0)
+    botao.icone:SetAlpha(n > 0 and 1 or 0.45)
+    botao.n = n
 end
 
-local function venderTudo()
-    if vendendo then return end
-    local okN, nivel = chamar(UnitLevel, "player")
-    local r = It.Analisar(okN and nivel or 1)
-    local fila = {}
-    -- Sem precos carregados, so vende item cinza (nada de valor vai embora por engano).
-    local temPrecos = ns.Dinheiro and ns.Dinheiro.TemPrecos and ns.Dinheiro.TemPrecos()
-    for _, item in ipairs(r.vender) do if temPrecos or item.qualidade == 0 then fila[#fila + 1] = item end end
-    if #fila == 0 then dizer("Nada para vender.") return end
+local function vender(fila, sozinho)
+    if vendendo or #fila == 0 then return end
     vendendo = true
     local vendidos, total = 0, 0
     local i = 0
@@ -444,12 +779,13 @@ local function venderTudo()
         i = i + 1
         local item = fila[i]
         local emCombate = InCombatLockdown and InCombatLockdown()
-        if not item or emCombate or not comercianteAberto() or (ns.Ligado and not ns.Ligado("vender")) then
+        if not item or emCombate or not comercianteAberto() or (ns.Ligado and not ns.Ligado(sozinho and "venda_auto" or "vender")) then
             vendendo = false
             if vendidos > 0 then
-                dizer("Vendi " .. vendidos .. (vendidos == 1 and " item" or " itens") .. " por " .. moedas(total) .. ". Se vendeu algo errado, recompre na aba Recomprar do NPC.")
+                dizer((sozinho and "Vendi sozinho " or "Vendi ") .. vendidos .. (vendidos == 1 and " item" or " itens") .. " por " .. moedas(total) .. ". Errou? A aba Recomprar do NPC devolve.")
             end
             if ns.Pedir then ns.Pedir("bolsas", 0.3) end
+            if C_Timer then C_Timer.After(0.4, function() It.Recontar() end) end
             return
         end
         local link = lerEspaco(item.bolsa, item.espaco)
@@ -459,43 +795,252 @@ local function venderTudo()
             vendidos = vendidos + 1
             total = total + ((inf and inf.preco) or 0) * (item.qtd or 1)
         end
-        C_Timer.After(0.2, passo)
+        if C_Timer then C_Timer.After(0.2, passo) else passo() end
     end
     passo()
 end
 
+local function venderTudo()
+    if vendendo then return end
+    local okN, nivel = chamar(UnitLevel, "player")
+    local r = It.Analisar(okN and nivel or 1)
+    -- Sem precos carregados, so vende item cinza e lixo marcado (nada de valor vai embora por engano).
+    local fila = filaVenda(r)
+    It.AtualizarBotao()
+    if #fila == 0 then dizer("Nada para vender agora.") return end
+    vender(fila, false)
+end
+
+-- Ao abrir o NPC: vende sozinho o cinza e o lixo marcado.
+function It.VenderSozinho()
+    if vendendo or not (ns.Ligado and ns.Ligado("venda_auto")) or not comercianteAberto() then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    local okN, nivel = chamar(UnitLevel, "player")
+    local r = It.Analisar(okN and nivel or 1)
+    vender(filaAuto(r), true)
+end
+
+-- Reconta o botao depois que a bolsa muda com o NPC aberto (vendeu, comprou, recomprou).
+function It.Recontar()
+    if not (botao and botao:IsShown() and comercianteAberto()) or vendendo then return end
+    local okN, nivel = chamar(UnitLevel, "player")
+    It.Analisar(okN and nivel or 1)
+    It.AtualizarBotao()
+end
+
+local ICONE_VENDER = "Interface\\Icons\\INV_Misc_Coin_02"
+
+-- Quadradinho com icone de moedas, do tamanho do botao "Vender lixo" do jogo e ao lado dele.
+local function posicionar(b)
+    b:ClearAllPoints()
+    local lixo = _G.MerchantSellAllJunkButton
+    if lixo and lixo.IsShown and lixo:IsShown() then
+        local okW, w = pcall(lixo.GetWidth, lixo)
+        local tam = (okW and type(w) == "number" and w > 10) and w or 32
+        b:SetSize(tam, tam)
+        b:SetPoint("RIGHT", lixo, "LEFT", -6, 0)
+        pcall(b.SetFrameLevel, b, (lixo:GetFrameLevel() or 1) + 1)
+    else
+        b:SetSize(32, 32)
+        local reparo = _G.MerchantRepairItemButton
+        if reparo and reparo.IsShown and reparo:IsShown() then
+            b:SetPoint("RIGHT", reparo, "LEFT", -6, 0)
+        else
+            b:SetPoint("BOTTOMLEFT", MerchantFrame, "BOTTOMLEFT", 16, 34)
+        end
+    end
+    -- Na aba Recomprar o jogo esconde o botao de lixo: o Guia some junto.
+    local aba = MerchantFrame and MerchantFrame.selectedTab
+    b:SetShown(aba ~= 2)
+end
+It.Posicionar = function() if botao and ns.Ligado and ns.Ligado("vender") and comercianteAberto() then posicionar(botao) end end
+
 function It.MostrarBotao()
     if not MerchantFrame then return end
     if not botao then
-        local ok, b = pcall(CreateFrame, "Button", "MagoGuiaVender", MerchantFrame, "UIPanelButtonTemplate")
+        local ok, b = pcall(CreateFrame, "Button", "MagoGuiaVender", MerchantFrame)
         if not ok or not b then return end
         botao = b
-        b:SetSize(200, 24)
-        b:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", 6, -28)
+        b.icone = b:CreateTexture(nil, "ARTWORK")
+        b.icone:SetAllPoints()
+        b.icone:SetTexture(ICONE_VENDER)
+        b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local borda = CreateFrame("Frame", nil, b)
+        borda:SetPoint("TOPLEFT", -1, 1)
+        borda:SetPoint("BOTTOMRIGHT", 1, -1)
+        local E = ns.Janela and ns.Janela.estilo
+        if E then E.moldura(borda, 0.86, 0.66, 0.24, 1) end
+        local brilho = b:CreateTexture(nil, "HIGHLIGHT")
+        brilho:SetAllPoints()
+        brilho:SetColorTexture(1, 1, 1, 0.18)
+        b.num = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+        b.num:SetPoint("BOTTOMRIGHT", -2, 2)
         b:SetScript("OnClick", venderTudo)
         b:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Guia Forever")
-            local r = It.ultima
-            if r and #r.vender > 0 then
-                GameTooltip:AddLine("Vai vender (" .. moedas(r.valorVenda) .. "):", 1, 1, 1)
-                for k, item in ipairs(r.vender) do
-                    if k > 15 then GameTooltip:AddLine("e mais " .. (#r.vender - 15) .. "...", 0.7, 0.7, 0.7) break end
+            local fila = filaVenda(It.ultima)
+            if #fila > 0 then
+                local valor = 0
+                for _, item in ipairs(fila) do valor = valor + (item.lojaCada or 0) * (item.qtd or 1) end
+                GameTooltip:AddLine("Vender o que não serve")
+                GameTooltip:AddLine(#fila .. (#fila == 1 and " item, " or " itens, ") .. moedas(valor), 1, 1, 1)
+                for k, item in ipairs(fila) do
+                    if k > 15 then GameTooltip:AddLine("e mais " .. (#fila - 15) .. "...", 0.7, 0.7, 0.7) break end
                     GameTooltip:AddLine(item.link .. ((item.qtd or 1) > 1 and (" x" .. item.qtd) or ""), 1, 1, 1)
                 end
                 GameTooltip:AddLine("Errou? A aba Recomprar devolve.", 0.6, 0.6, 0.6)
             else
-                GameTooltip:AddLine("Nada marcado para vender.", 1, 1, 1)
+                GameTooltip:AddLine("Nada para vender")
+                GameTooltip:AddLine("O Guia não achou nada que só sirva para o NPC.", 1, 1, 1, true)
             end
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        local ev = CreateFrame("Frame")
+        pcall(ev.RegisterEvent, ev, "BAG_UPDATE_DELAYED")
+        local agendado = false
+        ev:SetScript("OnEvent", function()
+            if agendado or not C_Timer then return end
+            agendado = true
+            C_Timer.After(0.3, function() agendado = false; It.Recontar() end)
+        end)
     end
     local okN, nivel = chamar(UnitLevel, "player")
     It.Analisar(okN and nivel or 1)
     It.AtualizarBotao()
-    botao:Show()
+    if ns.Ligado("vender") then posicionar(botao) else botao:Hide() end
+end
+
+------------------------------------------------------------------------
+-- Alt + clique na bolsa marca/desmarca lixo, e um X vermelho no icone mostra o que esta marcado.
+------------------------------------------------------------------------
+local MARCA_LIXO = "Interface\\RaidFrame\\ReadyCheck-NotReady"
+
+local function botoesDaBolsa()
+    local lista = {}
+    local function deQuadro(q)
+        if not (q and q.IsShown and q:IsShown()) then return end
+        if type(q.EnumerateValidItems) == "function" then
+            local ok = pcall(function() for _, b in q:EnumerateValidItems() do lista[#lista + 1] = b end end)
+            if ok then return end
+        end
+        local nome = q.GetName and q:GetName()
+        for k = 1, 40 do
+            local b = nome and _G[nome .. "Item" .. k]
+            if b then lista[#lista + 1] = b end
+        end
+    end
+    deQuadro(_G.ContainerFrameCombinedBags)
+    for k = 1, (NUM_CONTAINER_FRAMES or 13) do deQuadro(_G["ContainerFrame" .. k]) end
+    return lista
+end
+
+local function lugarDoBotao(b)
+    if not (b and type(b.GetBagID) == "function") then return nil end
+    local okB, bolsa = pcall(b.GetBagID, b)
+    local okE, espaco = pcall(b.GetID, b)
+    if okB and okE and type(bolsa) == "number" and type(espaco) == "number" then return bolsa, espaco end
+    return nil
+end
+
+function It.PintarMarcas()
+    local ligado = ns.Ligado and ns.Ligado("lixo_alt")
+    for _, b in ipairs(botoesDaBolsa()) do
+        local bolsa, espaco = lugarDoBotao(b)
+        local id
+        if ligado and bolsa and C_Container then
+            local ok, d = pcall(C_Container.GetContainerItemInfo, bolsa, espaco)
+            id = ok and type(d) == "table" and d.itemID or nil
+        end
+        local marcado = id and It.EhLixo(id)
+        if marcado and not b.guiaLixo then
+            b.guiaLixo = b:CreateTexture(nil, "OVERLAY", nil, 7)
+            b.guiaLixo:SetSize(14, 14)
+            b.guiaLixo:SetPoint("TOPLEFT", 1, -1)
+            b.guiaLixo:SetTexture(MARCA_LIXO)
+        end
+        if b.guiaLixo then b.guiaLixo:SetShown(marcado and true or false) end
+    end
+end
+
+local pintarAgendado = false
+local function pedirPintura()
+    if pintarAgendado or not C_Timer then return end
+    pintarAgendado = true
+    C_Timer.After(0.1, function() pintarAgendado = false; pcall(It.PintarMarcas) end)
+end
+It.PedirPintura = pedirPintura
+
+-- Onde o Alt + clique aconteceu: a bolsa e o espaco.
+local function lugarDoClique(itemLocation)
+    if type(itemLocation) == "table" and itemLocation.IsBagAndSlot then
+        local ok, eh = pcall(itemLocation.IsBagAndSlot, itemLocation)
+        if ok and eh then
+            local okL, b, e = pcall(itemLocation.GetBagAndSlot, itemLocation)
+            if okL then return b, e end
+        end
+    end
+    local foco
+    if type(GetMouseFoci) == "function" then
+        local ok, t = pcall(GetMouseFoci)
+        foco = ok and type(t) == "table" and t[1] or nil
+    elseif type(GetMouseFocus) == "function" then
+        local ok, f = pcall(GetMouseFocus)
+        foco = ok and f or nil
+    end
+    -- So vale um botao que esteja mesmo dentro de uma janela de bolsa.
+    if foco and type(foco.GetBagID) == "function" then
+        local pai = foco.GetParent and foco:GetParent()
+        local ok = pai == _G.ContainerFrameCombinedBags
+        for k = 1, (NUM_CONTAINER_FRAMES or 13) do ok = ok or pai == _G["ContainerFrame" .. k] end
+        if ok then return lugarDoBotao(foco) end
+    end
+    return nil
+end
+
+local function idDoLink(link)
+    if type(link) ~= "string" or secreto(link) then return nil end
+    return tonumber(link:match("item:(%d+)"))
+end
+
+function It.CliqueModificado(link, itemLocation)
+    if not (ns.Ligado and ns.Ligado("lixo_alt")) then return end
+    if not (IsAltKeyDown and IsAltKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then return end
+    local idClique = idDoLink(link)
+    if not idClique then return end
+    local bolsa, espaco = lugarDoClique(itemLocation)
+    if not bolsa or bolsa < 0 or bolsa > (NUM_BAG_SLOTS or 4) then return end
+    local ok, d = pcall(C_Container.GetContainerItemInfo, bolsa, espaco)
+    if not ok or type(d) ~= "table" or not d.itemID then return end
+    if d.itemID ~= idClique then return end   -- o espaco tem que ter o mesmo item do clique
+    local marcado = It.AlternarLixo(d.itemID)
+    local link = d.hyperlink or ("item " .. d.itemID)
+    if marcado then
+        local quando = (ns.Ligado and ns.Ligado("venda_auto")) and "Vende sozinho no próximo NPC." or "Vai junto nas moedas douradas do NPC."
+        dizer(link .. " marcado como lixo. " .. quando .. " Alt + clique de novo desmarca.")
+    else
+        dizer(link .. " desmarcado. Não é mais lixo.")
+    end
+    pedirPintura()
+    if comercianteAberto() then It.Recontar() end
+end
+
+function It.InstalarLixo()
+    if It.lixoInstalado then return end
+    It.lixoInstalado = true
+    if type(hooksecurefunc) == "function" and type(MerchantFrame_Update) == "function" then
+        pcall(hooksecurefunc, "MerchantFrame_Update", function() pcall(It.Posicionar) end)
+    end
+    if type(hooksecurefunc) == "function" and type(HandleModifiedItemClick) == "function" then
+        pcall(hooksecurefunc, "HandleModifiedItemClick", function(...) pcall(It.CliqueModificado, ...) end)
+    end
+    local ev = CreateFrame("Frame")
+    for _, nome in ipairs({ "BAG_UPDATE_DELAYED", "BAG_OPEN", "PLAYER_ENTERING_WORLD" }) do pcall(ev.RegisterEvent, ev, nome) end
+    ev:SetScript("OnEvent", pedirPintura)
+    local function aoMostrar(q) if q and q.HookScript then pcall(q.HookScript, q, "OnShow", pedirPintura) end end
+    aoMostrar(_G.ContainerFrameCombinedBags)
+    for k = 1, (NUM_CONTAINER_FRAMES or 13) do aoMostrar(_G["ContainerFrame" .. k]) end
 end
 
 function It.EsconderBotao()

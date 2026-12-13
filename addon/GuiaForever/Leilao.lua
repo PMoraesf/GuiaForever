@@ -551,7 +551,7 @@ local function criar()
     fechar:SetScript("OnClick", function() painel:Hide() end)
 
     abas = {}
-    local nomes = { { "bolsa", "Bolsa" }, { "prof", "Profissões" }, { "mat", "Materiais" } }
+    local nomes = { { "bolsa", "Vender" }, { "prof", "Subir profissão" }, { "mat", "Meus materiais" } }
     local larg = math.floor((LARGURA - 2 * MARGEM) / #nomes)
     for k, par in ipairs(nomes) do
         local b = botaoAba(painel, E, par[2], larg - 6, function() aba = par[1]; L.Atualizar() end)
@@ -805,6 +805,9 @@ end
 ------------------------------------------------------------------------
 -- Aba Profissoes
 ------------------------------------------------------------------------
+-- O que a cor da receita quer dizer, em palavras.
+local CHANCE_TEXTO = { laranja = "ganha ponto sempre", amarela = "quase sempre ganha ponto", verde = "às vezes ganha ponto" }
+
 local function dicaReceita(x)
     local Din = ns.Dinheiro
     local t = {}
@@ -813,6 +816,7 @@ local function dicaReceita(x)
             .. moedas((m.cada or 0) * m.n) .. "|r" .. (m.tem > 0 and (VERDE .. "  você tem " .. m.tem .. "|r") or "")
     end
     t[#t + 1] = " "
+    if x.cor and CHANCE_TEXTO[x.cor] then t[#t + 1] = (CORES_RECEITA[x.cor] or "") .. "Hoje esta receita " .. CHANCE_TEXTO[x.cor] .. ".|r" end
     t[#t + 1] = "Custo dos materiais: " .. moedas(x.custo)
     if x.revenda > 0 then t[#t + 1] = "Revenda: " .. moedas(x.revenda) .. (x.vendeLeilao and " no Leilão" or " no NPC") end
     if x.aprender > 0 then t[#t + 1] = AMARELO .. "Aprenda no instrutor: " .. moedas(x.aprender) .. "|r" end
@@ -824,8 +828,9 @@ local function resumoMats(x)
     local Din = ns.Dinheiro
     local m = x.mats and x.mats[1]
     if not m then return "" end
-    local t = m.n .. " " .. (Din.NomeItem(m.id) or "?")
-    if #x.mats > 1 then t = t .. " +" .. (#x.mats - 1) end
+    local t = "usa " .. m.n .. " " .. (Din.NomeItem(m.id) or "?")
+    local resto = #x.mats - 1
+    if resto == 1 then t = t .. " e mais 1 material" elseif resto > 1 then t = t .. " e mais " .. resto .. " materiais" end
     return t
 end
 
@@ -872,89 +877,114 @@ local function abaProf()
     local g = plano.proximoGrau
     if nivel == 0 then
         secao("PRIMEIRO PASSO")
-        linha({ icone = ICONE_PROF[profEscolhida], nome = "Aprenda " .. nome, sub = "com o instrutor de " .. nome .. " em Ventobravo",
+        linha({ icone = ICONE_PROF[profEscolhida], nome = "Aprenda " .. nome, sub = "com o instrutor de " .. nome .. " na cidade",
             titulo = nome, dica = { "Depois de aprender, esta aba mostra o caminho certo para o seu nível." } })
     elseif g and nivel >= g.skill then
-        secao("PRÓXIMO GRAU")
-        linha({ icone = ICONE_PROF[profEscolhida], nome = "Aprenda o próximo grau", sub = "no instrutor  ·  limite sobe para " .. g.cap,
+        secao("VOLTE AO INSTRUTOR", CINZA .. "você chegou no limite|r")
+        linha({ icone = ICONE_PROF[profEscolhida], nome = "Aprenda o próximo grau de " .. nome, sub = "assim você pode subir até " .. g.cap,
             valor = g.cost and moedas(g.cost) or "", titulo = nome })
     end
 
-    secao("PARA SUBIR", CINZA .. "mais barato primeiro|r")
-    if #plano.subir == 0 then linha({ nome = CINZA .. "Nenhuma receita com preço conhecido|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
+    secao("FAÇA PARA SUBIR", CINZA .. "a mais barata primeiro|r")
+    if #plano.subir == 0 then linha({ nome = CINZA .. "Ainda não sei o preço dos materiais|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
     for k = 1, math.min(3, #plano.subir) do
         local x = plano.subir[k]
+        local jaPode = (x.pode or 0) > 0
         linha({
             icone = iconeItem(x.r.item), itemID = x.r.item,
-            nome = (CORES_RECEITA[x.cor] or "") .. "●|r " .. x.nome,
-            sub = "até o nível " .. x.ate .. "  ·  " .. resumoMats(x),
-            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "grátis|r"),
-            valor2 = "por ponto",
+            nome = (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
+            sub = (jaPode and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
+            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "sem custo|r"),
+            valor2 = x.porPonto > 0 and "por ponto" or "a venda paga",
             dica = dicaReceita(x),
         })
     end
 
-    secao("PARA LUCRAR", CINZA .. "vender no Leilão|r")
-    if #plano.lucro == 0 then linha({ nome = CINZA .. "Nada dá lucro neste nível agora|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
+    secao("FAÇA PARA GANHAR DINHEIRO", CINZA .. "e venda no Leilão|r")
+    if #plano.lucro == 0 then linha({ nome = CINZA .. "Nada dá lucro no seu nível agora|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
     for k = 1, math.min(3, #plano.lucro) do
         local x = plano.lucro[k]
         linha({
             icone = iconeItem(x.r.item), itemID = x.r.item,
             nome = x.nome,
-            sub = resumoMats(x) .. ((x.pode or 0) > 0 and (VERDE .. "  ·  dá para " .. x.pode .. "|r") or ""),
+            sub = ((x.pode or 0) > 0 and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
             valor = VERDE .. "+" .. moedas(x.lucro) .. "|r",
-            valor2 = "lucro cada",
+            valor2 = "de lucro cada",
             dica = dicaReceita(x),
         })
     end
     if g and nivel < g.skill and nivel > 0 then
-        textoFinal(CINZA .. "No nível " .. g.skill .. " aprenda o próximo grau" .. (g.cost and (" (" .. moedas(g.cost) .. ")") or "") .. ".|r")
+        textoFinal(CINZA .. "Quando chegar a " .. g.skill .. " em " .. nome .. ", volte ao instrutor para aprender o próximo grau"
+            .. (g.cost and (" (" .. moedas(g.cost) .. ")") or "") .. ".|r")
     end
 end
 
 ------------------------------------------------------------------------
 -- Aba Materiais
 ------------------------------------------------------------------------
-local USO = { [197] = "Alfaiataria", [333] = "Encantamento", [185] = "Culinária" }
-
+-- Materiais que estao na sua bolsa agora: guarde o que a sua profissao usa, venda o resto.
 local function abaMat()
     local Din = ns.Dinheiro
-    local niveis = Din.NiveisProfissoes()
-    local guardar, vender = {}, {}
-    for _, m in ipairs(Din.MATERIAIS) do
-        local nome = Din.NomeItem(m.id)
-        if nome then
-            local liq, anuncios, confiavel = Din.Leilao(m.id)
-            local loja = Din.LojaPaga(m.id)
-            local tem = Din.Quantos(m.id)
-            local temProf = m.uso and niveis[m.uso] and (niveis[m.uso].nivel or 0) > 0
-            local d = { icone = iconeItem(m.id), itemID = m.id,
-                nome = nome .. (tem > 0 and (VERDE .. "  x" .. tem .. "|r") or ""),
-                valor = liq and moedas(liq) or (CINZA .. "sem preço|r"),
-                valor2 = liq and ((anuncios or "?") .. " à venda") or "",
-                apagado = tem == 0, tem = tem, preco = liq or 0 }
-            if m.uso and (temProf or m.uso ~= 185) then
-                d.sub = AMARELO .. "guarde|r  ·  usa em " .. USO[m.uso]
-                guardar[#guardar + 1] = d
-            elseif liq and confiavel and liq > loja then
-                d.sub = DOURADO .. "Leilão|r  ·  NPC paga " .. moedas(loja)
-                vender[#vender + 1] = d
-            else
-                d.sub = VERDE_LOJA .. "NPC|r  ·  paga " .. moedas(loja)
-                vender[#vender + 1] = d
+    local cc = C_Container
+    local juntos, ordem = {}, {}
+    for bolsa = 0, (NUM_BAG_SLOTS or 4) do
+        local okN, n = pcall(cc.GetContainerNumSlots, bolsa)
+        for espaco = 1, (okN and type(n) == "number") and n or 0 do
+            local ok, d = pcall(cc.GetContainerItemInfo, bolsa, espaco)
+            if ok and type(d) == "table" and d.itemID then
+                local okI, _, _, _, _, _, _, _, _, _, _, _, classe, sub = pcall(C_Item.GetItemInfo, d.itemID)
+                if okI and classe == 7 then
+                    local x = juntos[d.itemID]
+                    if not x then
+                        x = { id = d.itemID, sub = sub, qtd = 0 }
+                        juntos[d.itemID] = x
+                        ordem[#ordem + 1] = x
+                    end
+                    x.qtd = x.qtd + (d.stackCount or 1)
+                end
             end
         end
     end
-    local function ordem(a, b)
-        if (a.tem > 0) ~= (b.tem > 0) then return a.tem > 0 end
-        return a.preco > b.preco
+    local guardar, vender = {}, {}
+    for _, m in ipairs(ordem) do
+        local nome = Din.NomeItem(m.id) or "?"
+        local liq, _, confiavel = Din.Leilao(m.id)
+        local loja = Din.LojaPaga(m.id)
+        local prof = ns.Itens and ns.Itens.ProfissaoQueUsa and ns.Itens.ProfissaoQueUsa({ classe = 7, sub = m.sub })
+        local d = { icone = iconeItem(m.id), itemID = m.id, nome = nome .. VERDE .. "  x" .. m.qtd .. "|r", tem = m.qtd }
+        if prof then
+            d.sub = AMARELO .. "guarde|r  ·  sua " .. prof .. " usa"
+            d.valor = liq and moedas(liq * m.qtd) or ""
+            d.valor2 = liq and "valem no Leilão" or ""
+            d.preco = (liq or loja) * m.qtd
+            guardar[#guardar + 1] = d
+        elseif liq and confiavel and liq > loja then
+            d.sub = DOURADO .. "venda no Leilão|r  ·  o NPC paga só " .. moedas(loja * m.qtd)
+            d.valor = VERDE .. moedas(liq * m.qtd) .. "|r"
+            d.preco = liq * m.qtd
+            vender[#vender + 1] = d
+        else
+            d.sub = VERDE_LOJA .. "venda no NPC|r  ·  " .. (liq and "no Leilão vale menos" or "ninguém vende no Leilão")
+            d.valor = VERDE_LOJA .. moedas(loja * m.qtd) .. "|r"
+            d.preco = loja * m.qtd
+            vender[#vender + 1] = d
+        end
     end
-    table.sort(guardar, ordem)
-    table.sort(vender, ordem)
-    secao("VENDA", CINZA .. "o que você coleta e não usa|r")
-    for k = 1, math.min(6, #vender) do linha(vender[k]) end
-    secao("GUARDE", CINZA .. "material das suas profissões|r")
-    for k = 1, math.min(7, #guardar) do linha(guardar[k]) end
+    if #guardar == 0 and #vender == 0 then
+        textoFinal(CINZA .. "Nenhum material na bolsa agora. Quando você pegar couro, pano, erva ou minério, ele aparece aqui dizendo se vale guardar ou vender.|r")
+        return
+    end
+    local function porValor(a, b) return a.preco > b.preco end
+    table.sort(guardar, porValor)
+    table.sort(vender, porValor)
+    if #guardar > 0 then
+        secao("GUARDE", CINZA .. "a sua profissão usa|r")
+        for k = 1, math.min(6, #guardar) do linha(guardar[k]) end
+    end
+    if #vender > 0 then
+        secao("PODE VENDER", CINZA .. "nenhuma profissão sua usa|r")
+        for k = 1, math.min(#guardar > 0 and 6 or 12, #vender) do linha(vender[k]) end
+    end
 end
 
 function L.Atualizar()

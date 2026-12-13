@@ -687,7 +687,9 @@ end
 ------------------------------------------------------------------------
 -- Profissoes
 ------------------------------------------------------------------------
-local function lerProfissoes()
+local lerProfissoes
+function Det.LerProfissoes() return lerProfissoes() end
+lerProfissoes = function()
     local p = { lido = false, primarias = nil, tem = {}, nomes = {}, ids = {}, linhas = false, fontes = {} }
 
     if type(GetProfessions) == "function" then

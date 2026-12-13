@@ -164,7 +164,7 @@ local function iniciar()
 
     -- Funcoes de mercado valem para qualquer classe.
     -- A dica fica sempre instalada; ela mesma confere a opcao a cada item (liga e desliga na hora).
-    if ns.Itens then pcall(ns.Itens.InstalarDica) end
+    if ns.Itens then pcall(ns.Itens.InstalarDica); pcall(ns.Itens.InstalarLixo) end
     registrar("MERCHANT_SHOW")
     ns.ehMago = Det.Classe() == "MAGE"
     if not ns.Ligado("guia") then
@@ -208,7 +208,11 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         return
     end
     if evento == "MERCHANT_SHOW" and not ativo then
-        if ns.Itens and ns.Ligado("vender") and not Det.EmCombate() then pcall(ns.Itens.MostrarBotao) end
+        if ns.Itens and ns.Itens.MarcarNPC then ns.Itens.MarcarNPC(true) end
+        if ns.Itens and not Det.EmCombate() then
+            if ns.Ligado("vender") then pcall(ns.Itens.MostrarBotao) end
+            if ns.Ligado("venda_auto") and C_Timer then C_Timer.After(0.3, function() pcall(ns.Itens.VenderSozinho) end) end
+        end
         return
     end
     if not ativo then return end
@@ -250,7 +254,11 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         end
         return
     elseif evento == "MERCHANT_SHOW" then
-        if ns.Itens and ns.Ligado("vender") and not Det.EmCombate() then pcall(ns.Itens.MostrarBotao) end
+        if ns.Itens and ns.Itens.MarcarNPC then ns.Itens.MarcarNPC(true) end
+        if ns.Itens and not Det.EmCombate() then
+            if ns.Ligado("vender") then pcall(ns.Itens.MostrarBotao) end
+            if ns.Ligado("venda_auto") and C_Timer then C_Timer.After(0.3, function() pcall(ns.Itens.VenderSozinho) end) end
+        end
     elseif evento == "GET_ITEM_INFO_RECEIVED" then
         -- So relê se alguma analise ficou esperando dados de item.
         if not (ns.Itens and ns.Itens.carregando) then return end

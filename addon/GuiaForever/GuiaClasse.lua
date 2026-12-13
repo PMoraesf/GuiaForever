@@ -1,4 +1,5 @@
 -- Guia Forever: guia para QUALQUER classe (o Mago tem o guia completo dele).
+-- Equipamento, comida/bebida, protecoes e profissoes seguem a classe e as profissoes detectadas.
 -- Identifica a classe sozinho e aprende as magias dela lendo a janela do instrutor uma vez:
 -- nome, nivel e preco de cada magia, inclusive as dos proximos niveis.
 local ADDON, ns = ...
@@ -32,6 +33,101 @@ end
 local function nivel()
     local ok, n = chamar(UnitLevel, "player")
     return (ok and type(n) == "number") and n or 1
+end
+
+local function arquivoClasse()
+    local ok, _, arquivo = chamar(UnitClass, "player")
+    return ok and arquivo or nil
+end
+
+-- Classes que usam mana (Druida, Xama, Paladino e Cacador tambem).
+local USA_MANA = { PRIEST = true, MAGE = true, WARLOCK = true, DRUID = true, SHAMAN = true, PALADIN = true, HUNTER = true, EVOKER = true }
+G.UsaMana = function() return USA_MANA[arquivoClasse() or ""] == true end
+
+-- Protecoes de cada classe (ID do grau 1; o nome vale para todos os graus).
+-- ids: o que recomendar, do melhor para o mais simples; aceita: qualquer um destes ativo ja conta.
+local PROTECOES = {
+    PRIEST = { { ids = { 1243 }, extra = " em você e nos amigos" }, { ids = { 588 } } },
+    DRUID = { { ids = { 1126 }, extra = " em você e nos amigos" }, { ids = { 467 } } },
+    WARLOCK = { { ids = { 706, 687 } } },
+    SHAMAN = { { ids = { 324 } } },
+    PALADIN = { { ids = { 465, 7294, 19746 }, aceita = { 465, 7294, 19746, 20218, 19876, 19888, 19891 } } },
+    HUNTER = { { ids = { 13165, 13163 }, aceita = { 13165, 13163, 5118, 13159, 13161, 20043 } } },
+}
+
+local function conhece(id)
+    for _, f in ipairs({ IsPlayerSpell, IsSpellKnown }) do
+        if type(f) == "function" then
+            local ok, v = pcall(f, id)
+            if ok then return v and true or false end
+        end
+    end
+    return false
+end
+
+-- Lista de { texto, icone } das protecoes que a classe conhece e estao desligadas.
+function G.ProtecoesFaltando()
+    local lista = {}
+    local Det = ns.Det
+    if not (Det and Det.TemAura and Det.NomeMagia) then return lista end
+    -- Morto, fantasma ou montado: nao da para lancar agora.
+    local okM, morto = chamar(UnitIsDeadOrGhost, "player")
+    if okM and morto then return lista end
+    local okMo, montado = chamar(IsMounted)
+    if okMo and montado then return lista end
+    -- Druida em forma de animal tambem nao lanca.
+    local okF, forma = chamar(GetShapeshiftForm)
+    if okF and type(forma) == "number" and forma > 0 and arquivoClasse() == "DRUID" then return lista end
+    for _, p in ipairs(PROTECOES[arquivoClasse() or ""] or {}) do
+        local usar
+        for _, id in ipairs(p.ids) do if conhece(id) then usar = id break end end
+        if usar then
+            local ids, nomes = {}, {}
+            for _, id in ipairs(p.aceita or p.ids) do
+                ids[#ids + 1] = id
+                local n = Det.NomeMagia(id)
+                if n then nomes[#nomes + 1] = n end
+            end
+            local tem = Det.TemAura(ids, nomes)
+            if tem == false then
+                local icone
+                if C_Spell and C_Spell.GetSpellTexture then
+                    local ok, t = pcall(C_Spell.GetSpellTexture, usar)
+                    if ok then icone = t end
+                end
+                lista[#lista + 1] = { texto = "Ative " .. (Det.NomeMagia(usar) or "sua proteção") .. (p.extra or "") .. ".", icone = icone }
+            end
+        end
+    end
+    return lista
+end
+
+-- Comida e bebida na bolsa (qualquer item que, ao usar, faz comer ou beber).
+function G.ComidaBebida()
+    local comida, bebida, lido = 0, 0, false
+    local cc = C_Container
+    if not (cc and C_Item and C_Item.GetItemSpell) then return nil end
+    for bolsa = 0, (NUM_BAG_SLOTS or 4) do
+        local okN, n = pcall(cc.GetContainerNumSlots, bolsa)
+        if okN then lido = true end
+        for espaco = 1, (okN and type(n) == "number") and n or 0 do
+            local ok, d = pcall(cc.GetContainerItemInfo, bolsa, espaco)
+            if ok and type(d) == "table" and d.itemID then
+                local okI, _, _, _, _, _, _, _, _, _, _, _, classe, sub = pcall(C_Item.GetItemInfo, d.itemID)
+                -- Consumivel que faz comer ou beber (atadura e pocao ficam de fora).
+                if okI and classe == 0 and sub ~= 1 and sub ~= 7 then
+                    local okS, magia = pcall(C_Item.GetItemSpell, d.itemID)
+                    local m = okS and type(magia) == "string" and magia:lower() or ""
+                    local qtd = d.stackCount or 1
+                    if m:find("beb", 1, true) or m:find("drink", 1, true) then bebida = bebida + qtd
+                    elseif m:find("comi", 1, true) or m:find("food", 1, true) or m:find("refei", 1, true) then comida = comida + qtd
+                    elseif m == "" and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, d.itemID) end
+                end
+            end
+        end
+    end
+    if not lido then return nil end
+    return comida, bebida
 end
 
 local function juntar(lista, max)
@@ -210,19 +306,51 @@ function G.Gerar()
         end
     end
 
+    -- Protecoes da classe (so fora de combate; a atualizacao nem roda em combate).
+    local okP, falta = pcall(G.ProtecoesFaltando)
+    if okP then
+        for k, p in ipairs(falta) do
+            if k > 2 then break end
+            add(k == 1 and "protecao" or "protecao2", 92 - k, p.texto, true, p.icone)
+        end
+    end
+
+    -- Comida e bebida (a partir do nivel 5, quando a luta comeca a cansar).
+    if n >= 5 then
+        local okC, comida, bebida = pcall(G.ComidaBebida)
+        if okC and comida then
+            if G.UsaMana() and bebida < 5 then
+                add("agua", 55, "Pouca bebida na bolsa (" .. bebida .. "). Compre água no taverneiro: ela recupera a mana.")
+            end
+            if comida < 5 then
+                add("comida", 50, "Pouca comida na bolsa (" .. comida .. "). Compre no taverneiro ou cozinhe: ela recupera a vida.")
+            end
+        end
+    end
+
     -- Dinheiro: vender, leiloar, desencantar
     if ns.Itens then
         local ok, it = pcall(ns.Itens.Analisar, n)
         if ok and type(it) == "table" then
-            local qtos = #it.vender
+            if #it.equipar > 0 then
+                local x = it.equipar[1]
+                local texto = "Equipe " .. x.nome .. ((x.texto and x.texto ~= "") and (" (" .. x.texto .. ")") or "") .. ": é melhor que o seu. Clique com o botão direito nele na bolsa."
+                if #it.equipar > 1 then texto = texto .. " Há mais " .. (#it.equipar - 1) .. " para equipar." end
+                add("equipar", 88, texto, true, x.textura)
+            end
+            if #it.bolsas > 0 then
+                add("bolsa", 87, "Equipe a bolsa " .. it.bolsas[1].nome .. ": clique com o botão direito nela. Mais espaço para itens.", true, it.bolsas[1].textura)
+            end
+            local qtos, valorNPC = #it.vender, it.valorVenda
+            if ns.Itens.ResumoVenda then qtos, valorNPC = ns.Itens.ResumoVenda(it) end
             if qtos > 0 then
                 local comerciante = MerchantFrame and MerchantFrame:IsShown()
                 if comerciante then
-                    add("vender", 99, "NPC aberto: clique em \"Vender o que não serve\" ao lado da janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(it.valorVenda) .. ").", true)
+                    add("vender", 99, "NPC aberto: clique nas moedas douradas do Guia, embaixo na janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(valorNPC) .. ").", true)
                 elseif it.livres <= 3 then
                     add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " itens.")
                 else
-                    add("vender", 25, "No próximo NPC, venda " .. qtos .. " itens (" .. ns.Itens.Moedas(it.valorVenda) .. ").")
+                    add("vender", 25, "No próximo NPC, venda " .. qtos .. " itens (" .. ns.Itens.Moedas(valorNPC) .. ").")
                 end
             end
             if #it.leilao > 0 then
@@ -271,7 +399,29 @@ function G.Ligar()
         "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED" }) do
         pcall(ev.RegisterEvent, ev, nome)
     end
-    ev:SetScript("OnEvent", function(_, evento)
+    -- Aviso de mana baixa na caixinha (so para quem usa mana; em combate fica escondido).
+    if G.UsaMana() then
+        pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_DISABLED")
+        pcall(ev.RegisterUnitEvent, ev, "UNIT_POWER_UPDATE", "player")
+    end
+    pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
+    ev:SetScript("OnEvent", function(_, evento, unidade)
+        local J = ns.Janela
+        if evento == "UNIT_POWER_UPDATE" then
+            if J and J.AtualizarMana and not (InCombatLockdown and InCombatLockdown()) then pcall(J.AtualizarMana, false) end
+            return
+        elseif evento == "PLAYER_REGEN_DISABLED" then
+            pcall(ev.UnregisterEvent, ev, "UNIT_POWER_UPDATE")
+            if J and J.AtualizarMana then pcall(J.AtualizarMana, true) end
+            return
+        elseif evento == "PLAYER_REGEN_ENABLED" and G.UsaMana() then
+            pcall(ev.RegisterUnitEvent, ev, "UNIT_POWER_UPDATE", "player")
+            if J and J.AtualizarMana then pcall(J.AtualizarMana, false) end
+        elseif evento == "UNIT_AURA" then
+            if unidade ~= "player" or (InCombatLockdown and InCombatLockdown()) then return end
+            G.Pedir(1)
+            return
+        end
         if evento == "TRAINER_SHOW" or evento == "TRAINER_UPDATE" then
             pcall(G.LerInstrutor)
         end
