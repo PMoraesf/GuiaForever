@@ -33,6 +33,8 @@ O.GRUPOS = {
         { chave = "aparencias", nome = "Guardar aparências novas", dica = "Item com aparência que falta na sua coleção não é vendido sozinho. Vista uma vez para ela ficar salva, e depois venda se quiser." },
         { chave = "venda_auto_guia", nome = "Vender sozinho o resto também", padrao = false, tambem = "venda_auto",
           dica = "Vende sozinho também o que o Guia manda vender no NPC. Começa desligado, por segurança." },
+        { chave = "organizar_auto", nome = "Organizar a bolsa ao abrir", padrao = false,
+          dica = "Ao abrir a bolsa, ela se organiza sozinha (o mesmo botão de organizar do jogo). Não organiza no NPC, banco, Leilão, correio ou em combate." },
     } },
     { chave = "dinheiro", nome = "Leilão e dinheiro", texto = "Preços, Mercado e venda no Leilão.", coluna = 2, itens = {
         { chave = "mercado", nome = "Mercado", dica = "Painel com o que vender, o que fabricar e o que guardar. Abre com /guia mercado." },
@@ -42,6 +44,7 @@ O.GRUPOS = {
         { chave = "precos_todos", nome = "Trocar preços com todos do Guia", dica = "Um canal escondido junta todo mundo do seu reino que tem o Guia, mesmo fora do grupo. Quem abre o Leilão manda os preços para todos. Quem entra no jogo recebe os mais novos." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato." },
         { chave = "banco", nome = "GUARDE NO BANCO", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
+        { chave = "fiscal", nome = "Fiscal das vendas", dica = "Anota o que o Guia vende no NPC e depois compara com o Leilão: mostra se a decisão compensou. Veja com /guia fiscal." },
     } },
     { chave = "avisos", nome = "Avisos", texto = "Quando um material seu sobe de preço.", coluna = 2, itens = {
         { chave = "alta_aviso", nome = "Aviso no meio da tela", dica = "Aparece ao entrar, no /reload ou ao abrir o Leilão." },

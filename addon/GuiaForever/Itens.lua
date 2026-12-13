@@ -382,7 +382,12 @@ end
 -- Material da sua profissao: nunca vai para o NPC nem para as moedas.
 ------------------------------------------------------------------------
 local NOME_PROF = { [164] = "Ferraria", [165] = "Couraria", [171] = "Alquimia", [197] = "Alfaiataria", [202] = "Engenharia",
-    [333] = "Encantamento", [755] = "Joalheria", [773] = "Escrivania", [185] = "Culinária", [129] = "Primeiros Socorros" }
+    [333] = "Encantamento", [755] = "Joalheria", [773] = "Escrivania", [185] = "Culinária", [129] = "Primeiros Socorros",
+    [356] = "Pesca" }
+-- Receita (classe 9) -> profissao que aprende.
+-- (0 = livro e outros tipos sem profissao: o Guia so mostra o preco, nunca manda vender.)
+local PROF_DA_RECEITA = { [1] = 165, [2] = 197, [3] = 202, [4] = 164, [5] = 185, [6] = 171, [7] = 129, [8] = 333,
+    [9] = 356, [10] = 755, [11] = 773 }
 -- Tipo de material -> profissoes que fabricam com ele.
 local QUEM_USA = {
     [1] = { 202 },                                   -- pecas
@@ -448,6 +453,21 @@ end
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.
 ------------------------------------------------------------------------
 local classificarBase, so_preco
+
+-- Receita/molde que o personagem ja aprendeu? (o jogo escreve "Ja conhecido" na dica)
+local function receitaConhecida(link)
+    local ti = C_TooltipInfo
+    local conhecido = ITEM_SPELL_KNOWN
+    if not ti or type(ti.GetHyperlink) ~= "function" or type(conhecido) ~= "string" or type(link) ~= "string" then return false end
+    local ok, d = pcall(ti.GetHyperlink, link)
+    if not ok or type(d) ~= "table" or type(d.lines) ~= "table" then return false end
+    for _, l in ipairs(d.lines) do
+        local t = l and l.leftText
+        if type(t) == "string" and not secreto(t) and t == conhecido then return true end
+    end
+    return false
+end
+It.ReceitaConhecida = receitaConhecida
 
 -- Aparencia (Transmog) que este personagem pode guardar na colecao e ainda nao tem.
 -- Sem colecao no jogo, ou sem a informacao, devolve false (o Guia segue como antes).
@@ -545,6 +565,19 @@ classificarBase = function(link, nivel)
     -- Material da sua profissao: guarde (vale para todas as classes).
     local prof = It.ProfissaoQueUsa(i)
     if prof then return "GUARDAR", prof, i end
+
+    -- Molde/receita: da sua profissao e ainda nao aprendido = guarde e aprenda; senao, Leilao ou NPC.
+    if i.classe == RECEITA then
+        local linha = PROF_DA_RECEITA[i.sub]
+        local tenho = minhasProfs()
+        -- Livro/tipo desconhecido, ou o Guia nao conseguiu ler suas profissoes: so o preco (nunca vende).
+        if not linha or not next(tenho) then return so_preco(i, link) end
+        if tenho[linha] and not receitaConhecida(link) then
+            return "GUARDAR", "aprenda (" .. (NOME_PROF[linha] or "sua profissão") .. ")", i
+        end
+        if tenho[linha] then return onde("Você já sabe.") end
+        return onde(nil)
+    end
 
     local usa = classeUsa(i)
     if usa == false then
@@ -879,6 +912,88 @@ function It.AtualizarBotao()
     botao.n = n
 end
 
+------------------------------------------------------------------------
+-- Fiscal das vendas: anota cada venda do Guia no NPC e depois compara com o Leilao.
+-- Guarda 30 dias (no maximo 400 vendas). Nao mexe em nada: so anota e mostra em /guia fiscal.
+------------------------------------------------------------------------
+local FISCAL_DIAS, FISCAL_MAX = 30, 400
+local function agoraF() return (GetServerTime and GetServerTime()) or (time and time()) or 0 end
+
+-- Preco liquido (ja sem a taxa do Leilao) em que o Guia confia; nil se nao sabe.
+local function leilaoConfiavel(id)
+    local Din = ns.Dinheiro
+    if not (Din and type(Din.Leilao) == "function") then return nil end
+    local ok, liq, _, confiavel = pcall(Din.Leilao, id)
+    if ok and confiavel and type(liq) == "number" and liq > 0 then return liq end
+    return nil
+end
+
+function It.AnotarVenda(id, nome, qtd, npcCada, lixo)
+    if not id or not (ns.Ligado and ns.Ligado("fiscal")) or type(MagoGuiaDB) ~= "table" then return end
+    local l = MagoGuiaDB.fiscal
+    if type(l) ~= "table" then l = {}; MagoGuiaDB.fiscal = l end
+    local agora = agoraF()
+    l[#l + 1] = { id = id, n = nome, q = qtd or 1, npc = npcCada or 0, lei = leilaoConfiavel(id), t = agora, lixo = lixo or nil }
+    local corte = agora - FISCAL_DIAS * 86400
+    while #l > 0 and ((l[1].t or 0) < corte or #l > FISCAL_MAX) do table.remove(l, 1) end
+end
+
+-- Linhas do relatorio. "Errou" = hoje o Leilao paga pelo menos 20% (e 5 cobre) a mais que o NPC pagou.
+function It.RelatorioFiscal()
+    local l = (type(MagoGuiaDB) == "table" and MagoGuiaDB.fiscal) or {}
+    if #l == 0 then return { "Fiscal: nenhuma venda do Guia anotada ainda. Ela começa a contar a partir de agora." } end
+    local itens, ordem = {}, {}
+    local total, npcTotal = 0, 0
+    for _, v in ipairs(l) do
+        local x = itens[v.id]
+        if not x then x = { id = v.id, n = v.n, q = 0, npc = 0, naHora = 0, lixo = v.lixo }; itens[v.id] = x; ordem[#ordem + 1] = x end
+        x.q = x.q + (v.q or 1)
+        x.npc = x.npc + (v.npc or 0) * (v.q or 1)
+        if v.lei and v.lei > (v.npc or 0) then x.naHora = x.naHora + (v.lei - (v.npc or 0)) * (v.q or 1) end
+        total = total + (v.q or 1); npcTotal = npcTotal + (v.npc or 0) * (v.q or 1)
+    end
+    local comPreco, acertos, leilaoTotal, erros = 0, 0, 0, {}
+    for _, x in ipairs(ordem) do
+        local hoje = leilaoConfiavel(x.id)
+        if hoje then
+            comPreco = comPreco + 1
+            local cada = x.npc / math.max(x.q, 1)
+            leilaoTotal = leilaoTotal + hoje * x.q
+            if hoje >= cada * 1.2 and hoje - cada >= 5 then
+                x.perda = (hoje - cada) * x.q; x.hoje = hoje; x.cada = cada
+                erros[#erros + 1] = x
+            else
+                acertos = acertos + 1
+            end
+        end
+    end
+    table.sort(erros, function(a, b) return a.perda > b.perda end)
+    local t = {}
+    t[#t + 1] = "Fiscal (últimos " .. FISCAL_DIAS .. " dias): o Guia vendeu " .. total .. (total == 1 and " item" or " itens") .. " no NPC por " .. moedas(math.floor(npcTotal)) .. "."
+    if comPreco == 0 then
+        t[#t + 1] = "Ainda sem preço do Leilão para comparar. Abra o Leilão ou espere os preços chegarem."
+        return t
+    end
+    t[#t + 1] = "Acertou em " .. acertos .. " de " .. comPreco .. " itens com preço no Leilão hoje."
+    if #erros == 0 then
+        t[#t + 1] = "Nenhuma venda teria rendido bem mais no Leilão. Decisões compensaram."
+        return t
+    end
+    local perdaTotal = 0
+    for _, x in ipairs(erros) do perdaTotal = perdaTotal + x.perda end
+    t[#t + 1] = "No Leilão de hoje (já sem a taxa), estas renderiam " .. moedas(math.floor(perdaTotal)) .. " a mais:"
+    for k = 1, math.min(5, #erros) do
+        local x = erros[k]
+        local nome = x.n
+        if not nome and C_Item and C_Item.GetItemInfo then local ok, nm = pcall(C_Item.GetItemInfo, x.id); if ok then nome = nm end end
+        t[#t + 1] = "  " .. (nome or ("item " .. x.id)) .. " x" .. x.q .. ": NPC " .. moedas(math.floor(x.cada)) .. ", Leilão hoje " .. moedas(x.hoje)
+            .. " (+" .. moedas(math.floor(x.perda)) .. ")" .. (x.lixo and "  (você marcou como lixo)" or "")
+            .. (x.naHora > 0 and "  (já valia mais no Leilão na hora)" or "")
+    end
+    if #erros > 5 then t[#t + 1] = "  e mais " .. (#erros - 5) .. "." end
+    return t
+end
+
 local function vender(fila, sozinho)
     if vendendo or #fila == 0 then return end
     vendendo = true
@@ -903,6 +1018,7 @@ local function vender(fila, sozinho)
             pcall(C_Container.UseContainerItem, item.bolsa, item.espaco)
             vendidos = vendidos + 1
             total = total + ((inf and inf.preco) or 0) * (item.qtd or 1)
+            if inf then pcall(It.AnotarVenda, inf.id, inf.nome, item.qtd or 1, inf.preco or 0, item.lixo) end
         end
         if C_Timer then C_Timer.After(0.2, passo) else passo() end
     end
@@ -1135,6 +1251,28 @@ function It.CliqueModificado(link, itemLocation)
     if comercianteAberto() then It.Recontar() end
 end
 
+-- Organizar a bolsa sozinha ao abrir (opcao, comeca desligada).
+-- Nunca com NPC, banco, Leilao, correio ou troca abertos: a venda do Guia usa o lugar de cada item,
+-- e mexer na bolsa nessa hora poderia vender o item errado. Nem em combate.
+local JANELAS_SEM_ORGANIZAR = { "MerchantFrame", "BankFrame", "AuctionHouseFrame", "AuctionFrame", "MailFrame",
+    "TradeFrame", "GuildBankFrame", "SendMailFrame" }
+local ultimaOrganizada = -100
+function It.OrganizarAoAbrir()
+    if not (ns.Ligado and ns.Ligado("organizar_auto")) then return false end
+    if npcAberto then return false end
+    if type(InCombatLockdown) == "function" and InCombatLockdown() then return false end
+    for _, nome in ipairs(JANELAS_SEM_ORGANIZAR) do
+        local q = _G[nome]
+        if q and q.IsShown and q:IsShown() then return false end
+    end
+    local agora = (GetTime and GetTime()) or 0
+    if agora - ultimaOrganizada < 3 then return false end
+    local organizar = (C_Container and C_Container.SortBags) or _G.SortBags
+    if type(organizar) ~= "function" then return false end
+    ultimaOrganizada = agora
+    return (pcall(organizar))
+end
+
 function It.InstalarLixo()
     if It.lixoInstalado then return end
     It.lixoInstalado = true
@@ -1150,6 +1288,11 @@ function It.InstalarLixo()
     local function aoMostrar(q) if q and q.HookScript then pcall(q.HookScript, q, "OnShow", pedirPintura) end end
     aoMostrar(_G.ContainerFrameCombinedBags)
     for k = 1, (NUM_CONTAINER_FRAMES or 13) do aoMostrar(_G["ContainerFrame" .. k]) end
+    -- Bolsa aberta (a juntada ou a mochila): organiza, se a opcao estiver ligada.
+    local function aoAbrir() pcall(It.OrganizarAoAbrir) end
+    for _, q in ipairs({ _G.ContainerFrameCombinedBags, _G.ContainerFrame1 }) do
+        if q and q.HookScript then pcall(q.HookScript, q, "OnShow", aoAbrir) end
+    end
 end
 
 function It.EsconderBotao()
@@ -1221,16 +1364,13 @@ local function membros()
 end
 It.Membros = membros
 
--- Receita (classe 9) -> profissao que aprende.
-local PROF_DA_RECEITA = { [1] = 165, [2] = 197, [3] = 202, [4] = 164, [5] = 185, [6] = 171, [7] = 129, [8] = 333,
-    [10] = 755, [11] = 773 }
 
 -- Que profissao do jogador aproveita este item (material ou receita)? nome ou nil.
 local function profissaoDoItem(i)
     if i.classe == MERCADORIA then return It.ProfissaoQueUsa(i) end
     if i.classe == RECEITA then
         local linha = PROF_DA_RECEITA[i.sub]
-        if linha and minhasProfs()[linha] then return NOME_PROF[linha] end
+        if linha and minhasProfs()[linha] and not receitaConhecida(i.link) then return NOME_PROF[linha] end
     end
     return nil
 end

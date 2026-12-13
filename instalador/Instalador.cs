@@ -175,6 +175,19 @@ static class Instalacao {
         return "";
     }
 
+    // Mesma regra do atualizador: "Wow", "WowClassic"... mas nao o WowVoiceProxy.
+    public static bool JogoAberto() {
+        foreach (Process p in Process.GetProcesses()) {
+            try {
+                string n = p.ProcessName;
+                if (!n.StartsWith("Wow", StringComparison.OrdinalIgnoreCase)) continue;
+                string m = n.ToLowerInvariant();
+                if (!m.Contains("voice") && !m.Contains("proxy") && !m.Contains("helper")) return true;
+            } catch { }
+        }
+        return false;
+    }
+
     static void ApagarPasta(string p) { if (Directory.Exists(p)) Directory.Delete(p, true); }
 
     // Escreve um arquivo que pode estar preso por um instante (programa que acabou de fechar).
@@ -243,6 +256,9 @@ static class Instalacao {
     public static void Instalar(Pacote pacote, string pasta, string app, bool real, bool auto, Action<string, double> etapa) {
         string addons = Path.Combine(pasta, @"Interface\AddOns");
 
+        // 0. Para o atualizador antes de mexer na pasta do addon (ele pode estar baixando precos nela).
+        if (real) PararAtualizadores();
+
         // 1. Addon: substitui os arquivos, mantendo os precos ja baixados.
         etapa("Copiando o addon para o jogo…", 0.2);
         Directory.CreateDirectory(addons);
@@ -254,13 +270,23 @@ static class Instalacao {
         ApagarPasta(novo);
         pacote.ExtrairAddon(novo);
         HashSet<string> antes = NomesDoAddon(alvo), depois = NomesDoAddon(novo);
-        if (!File.Exists(Path.Combine(novo, "PrecosBlizzard.lua"))) depois.Add("PrecosBlizzard.lua");
+        // Os precos ja estao no .toc: se o arquivo faltava, um /reload carrega o novo (nao conta).
+        antes.Remove("PrecosBlizzard.lua"); depois.Remove("PrecosBlizzard.lua");
         SoReload = antes.Count > 0 && antes.SetEquals(depois);
         string precosNovo = Path.Combine(novo, "PrecosBlizzard.lua");
         if (guardado != null) File.WriteAllBytes(precosNovo, guardado);
-        else if (!File.Exists(precosNovo)) File.WriteAllText(precosNovo, "-- Sem precos ainda.", Encoding.ASCII);
-        ApagarPasta(alvo);
-        Directory.Move(novo, alvo);
+        else {
+            if (!File.Exists(precosNovo)) File.WriteAllText(precosNovo, "-- Sem precos ainda.", Encoding.ASCII);
+            // Sem precos na pasta: esquece a marca da ultima foto baixada, para o atualizador baixar de novo agora.
+            try { File.Delete(Path.Combine(app, "precos-tempo.txt")); } catch { }
+        }
+        // Troca segura: a pasta antiga vai para o lado e so e apagada depois que a nova entrou.
+        string antiga = alvo + ".antigo";
+        ApagarPasta(antiga);
+        if (Directory.Exists(alvo)) Directory.Move(alvo, antiga);
+        try { Directory.Move(novo, alvo); }
+        catch { if (Directory.Exists(antiga) && !Directory.Exists(alvo)) Directory.Move(antiga, alvo); throw; }
+        try { ApagarPasta(antiga); } catch { }
         // Quem tinha o nome antigo (MagoGuia): leva os precos e as configuracoes e remove a versao velha.
         string velho = Path.Combine(addons, "MagoGuia");
         if (Directory.Exists(velho)) {
@@ -280,7 +306,6 @@ static class Instalacao {
         // 2. Programa de atualizacao e configuracao.
         etapa("Preparando as atualizações automáticas…", 0.45);
         Directory.CreateDirectory(app);
-        if (real) PararAtualizadores();
         foreach (string velhoArq in new string[] { "GuiaForeverAtualizar.ps1", "Desinstalar.ps1", "rodar-escondido.vbs", "rodar-sempre.vbs" }) {
             try { File.Delete(Path.Combine(app, velhoArq)); } catch { }
         }
@@ -738,12 +763,12 @@ class Tela : Form {
                 alvo = 1.0;
                 DateTime fim = DateTime.Now.AddSeconds(2);
                 while (progresso < 0.999 && DateTime.Now < fim) Thread.Sleep(15);
-                wowAberto = Process.GetProcessesByName("Wow").Length > 0;
+                wowAberto = Instalacao.JogoAberto();
                 BeginInvoke((MethodInvoker)delegate { MudarEstado("pronto"); });
             } catch (Exception ex) {
                 Programa.GravarErro(ex);
                 bool deArquivo = ex is IOException || ex is UnauthorizedAccessException;
-                bool wow = Process.GetProcessesByName("Wow").Length > 0;
+                bool wow = Instalacao.JogoAberto();
                 string msg;
                 if (deArquivo && passo == 1 && wow) msg = "O WoW está aberto e segurando os arquivos. Feche o WoW e clique em Tentar de novo.";
                 else if (deArquivo) msg = "O Windows não deixou gravar os arquivos. Feche o WoW, se estiver aberto, e clique em Tentar de novo.";

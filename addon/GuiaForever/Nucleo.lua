@@ -498,6 +498,7 @@ local function ajuda()
     dizer("/guia opcoes  escolhe o que o Guia faz (ou clique na engrenagem da caixa)")
     dizer("/guia recordes  mostra seus materiais em alta no Leilão")
     dizer("/guia mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
+    dizer("/guia fiscal  mostra se as vendas no NPC compensaram, comparando com o Leilão")
     dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
     dizer("/guia reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
 end
@@ -544,6 +545,14 @@ SlashCmdList["MAGOGUIA"] = function(msg)
                 .. ". Preços recebidos: " .. s.recebidos .. ".")
         end
         if C_Timer then C_Timer.After(2, mostrar) else mostrar() end
+        return
+    end
+    if msg == "fiscal" then
+        if not ns.Ligado("fiscal") then dizer("O fiscal das vendas está desligado nas opções.") return end
+        if ns.Itens and ns.Itens.RelatorioFiscal then
+            local ok, linhas = pcall(ns.Itens.RelatorioFiscal)
+            if ok and linhas then for _, l in ipairs(linhas) do dizer(l) end end
+        end
         return
     end
     if msg == "ajuda" or msg == "help" or msg == "?" then

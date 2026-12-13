@@ -1,7 +1,7 @@
 // Guia Forever - Atualizador.
 // Um programa so, sem PowerShell e sem janela. Com -Repetir liga junto com o Windows e:
 //   - confere uma vez ao ligar (precos prontos antes de abrir o jogo);
-//   - com o WoW aberto, confere ao abrir e a cada 15 minutos;
+//   - com o WoW aberto, confere 3 minutos depois de abrir (o jogo ja carregou) e a cada 15 minutos;
 //   - confere uma vez quando o WoW fecha (aplica versao que esperava o jogo fechar);
 //   - com o WoW fechado, so olha a cada minuto se o jogo abriu (sem internet).
 // O que ele faz:
@@ -69,12 +69,14 @@ static class Atualizador {
             try { minha = unico.WaitOne(0); } catch (AbandonedMutexException) { minha = true; }
             if (!minha) return 0;
             Rodar();
-            DateTime ultima = DateTime.UtcNow;
+            DateTime ultima = DateTime.UtcNow, abertoDesde = DateTime.UtcNow;
             bool estavaAberto = JogoAberto();
             while (true) {
                 Thread.Sleep(TimeSpan.FromMinutes(1));
                 bool aberto = JogoAberto();
-                if (Conferir(aberto, estavaAberto, (DateTime.UtcNow - ultima).TotalMinutes)) {
+                if (aberto && !estavaAberto) abertoDesde = DateTime.UtcNow;
+                DateTime agora = DateTime.UtcNow;
+                if (Conferir(aberto, estavaAberto, (agora - ultima).TotalMinutes, (agora - abertoDesde).TotalMinutes)) {
                     Rodar();
                     ultima = DateTime.UtcNow;
                 }
@@ -165,26 +167,39 @@ static class Atualizador {
     }
 
     // Decide se confere o GitHub agora. Jogo fechado: so na hora que fecha. Aberto: ao abrir e a cada 15 min.
-    static bool Conferir(bool aberto, bool estavaAberto, double minutos) {
+    // minutos = desde a ultima conferida; aberto_ha = ha quanto tempo o jogo esta aberto.
+    // Ao abrir, espera 3 minutos: o jogo le os arquivos do addon logo no comeco, e trocar nessa hora
+    // poderia misturar arquivo velho com novo.
+    static bool Conferir(bool aberto, bool estavaAberto, double minutos, double abertoHa) {
         if (!aberto) return estavaAberto;
-        return !estavaAberto || minutos >= 15;
+        if (abertoHa < 3) return false;
+        return minutos >= 15 || minutos > abertoHa;   // primeira conferida desta vez que o jogo abriu
     }
 
     static int TesteRitmo(string arquivo) {
         bool ok =
-            !Conferir(false, false, 600) &&   // jogo fechado ha horas: nao confere
-             Conferir(true, false, 1) &&      // jogo acabou de abrir: confere
-            !Conferir(true, true, 5) &&       // aberto ha 5 min: espera
-             Conferir(true, true, 15) &&      // aberto, 15 min: confere
-             Conferir(false, true, 3);        // jogo acabou de fechar: confere
+            !Conferir(false, false, 600, 0) &&   // jogo fechado ha horas: nao confere
+            !Conferir(true, false, 60, 0) &&     // jogo acabou de abrir: espera carregar
+            !Conferir(true, true, 61, 2) &&      // aberto ha 2 min: ainda espera
+             Conferir(true, true, 63, 3) &&      // aberto ha 3 min: primeira conferida
+            !Conferir(true, true, 5, 8) &&       // conferiu ha 5 min: espera
+             Conferir(true, true, 15, 18) &&     // 15 min depois: confere de novo
+             Conferir(false, true, 3, 0);        // jogo acabou de fechar: confere
         File.WriteAllText(arquivo, ok ? "ok" : "falhou");
         return ok ? 0 : 1;
+    }
+
+    // "Wow", "WowClassic", "Wow-64"... mas nao programas de apoio como o WowVoiceProxy.
+    static bool EhOJogo(string nome) {
+        if (nome == null || !nome.StartsWith("Wow", StringComparison.OrdinalIgnoreCase)) return false;
+        string n = nome.ToLowerInvariant();
+        return !n.Contains("voice") && !n.Contains("proxy") && !n.Contains("helper");
     }
 
     static bool JogoAberto() {
         if (JOGO_TESTE != null) return JOGO_TESTE.Equals("aberto", StringComparison.OrdinalIgnoreCase);
         foreach (Process p in Process.GetProcesses()) {
-            try { if (p.ProcessName.StartsWith("Wow", StringComparison.OrdinalIgnoreCase)) return true; } catch { }
+            try { if (EhOJogo(p.ProcessName)) return true; } catch { }
         }
         return false;
     }
@@ -243,6 +258,9 @@ static class Atualizador {
         string alvo = Path.Combine(wow, @"Interface\AddOns\GuiaForever");
         // Se a pessoa apagou o addon, respeita: nao instala de novo.
         if (!Directory.Exists(alvo)) return;
+        // Esta versao ja foi baixada e espera o jogo fechar: nao baixa de novo a cada 15 minutos.
+        string pendente = Path.Combine(DIR, "pendente.txt");
+        if (JogoAberto() && LerMarca(pendente) == nova) return;
 
         string tmp = Path.Combine(Path.GetTempPath(), "GuiaForever-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(tmp);
@@ -270,7 +288,10 @@ static class Atualizador {
                     if (ArquivoDoAddon(n) && !n.Equals("PrecosBlizzard.lua", StringComparison.OrdinalIgnoreCase)) na.Add(n.ToLowerInvariant());
                 }
                 nn.Sort(StringComparer.Ordinal); na.Sort(StringComparer.Ordinal);
-                if (string.Join("|", nn) != string.Join("|", na)) return;
+                if (string.Join("|", nn) != string.Join("|", na)) {
+                    File.WriteAllText(pendente, nova, Encoding.ASCII);
+                    return;
+                }
             }
 
             // Duas fases: copia tudo como .novo e so depois troca (se algo falhar, nada fica pela metade).
@@ -288,6 +309,7 @@ static class Atualizador {
                 if (ArquivoDoAddon(n) && !ficam.Contains(n)) File.Delete(f);
             }
             File.WriteAllText(arqVersao, nova, Encoding.ASCII);
+            try { File.Delete(pendente); } catch { }
             Registrar("Addon atualizado: " + (atual == "" ? "0" : atual) + " -> " + nova + ".");
         } finally {
             try { Directory.Delete(tmp, true); } catch { }
