@@ -354,10 +354,17 @@ function R.Mostrar(forcar)
     janela.rodape:SetPoint("TOPLEFT", 12, y)
     local okH, h = pcall(janela.rodape.GetStringHeight, janela.rodape)
     janela:SetHeight(-y + ((okH and h) or 24) + 12)
+    -- Idade do preco mais novo: o arquivo do robo ou o que um amigo viu no Leilao (o que for mais novo).
     local P = _G.MagoGuiaPrecos
-    if P and P.tempo and GetServerTime then
-        local min = math.max(0, math.floor((GetServerTime() - P.tempo) / 60))
-        janela.idade:SetText(min < 60 and (min .. " min atrás") or (math.floor(min / 60) .. " h atrás"))
+    local quando, quem = P and P.tempo, nil
+    local L = ns.Leilao
+    local gt, gde
+    if L and L.GrupoMaisNovo then gt, gde = L.GrupoMaisNovo() end
+    if gt and gt > (quando or 0) then quando, quem = gt, gde end
+    if quando and GetServerTime then
+        local min = math.max(0, math.floor((GetServerTime() - quando) / 60))
+        janela.idade:SetText((min < 60 and (min .. " min atrás") or (math.floor(min / 60) .. " h atrás"))
+            .. (quem and (" (" .. quem .. ")") or ""))
     end
     janela:Show()
 end

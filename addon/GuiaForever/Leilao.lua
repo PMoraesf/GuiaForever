@@ -1600,9 +1600,10 @@ local function abaProf()
         linha({
             icone = iconeItem(x.r.item), itemID = x.r.item,
             nome = x.nome,
-            sub = ((x.pode or 0) > 0 and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
+            sub = ((x.parados and #x.parados > 0) and (VERDE .. "usa seu " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material") .. " parado|r  ·  ") or "")
+                .. ((x.pode or 0) > 0 and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
             valor = VERDE .. "+" .. moedas(x.lucro) .. "|r",
-            valor2 = "de lucro cada",
+            valor2 = x.margem and ("de lucro cada (+" .. x.margem .. "%)") or "de lucro cada",
             dica = dicaReceita(x),
         })
     end

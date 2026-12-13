@@ -12,6 +12,7 @@ local CINZA_DICA = "|cff8a857c"
 local CORTE = 0.95            -- o Leilao fica com 5%
 local OFERTA_MINIMA = 3       -- com menos anuncios que isso, o preco do Leilao nao e confiavel
 local LUCRO_MINIMO = 100      -- 1 de prata: abaixo disso nao vale o trabalho
+local MARGEM_MINIMA = 0.25    -- e pelo menos 25% acima do custo dos materiais
 local ENCANTAMENTO = 333
 
 local function chamar(f, ...)
@@ -309,7 +310,8 @@ function Din.LerProfissaoAberta()
             end
             if entrada.lucro and entrada.lucro >= LUCRO_MINIMO then
                 local leilao, _, confiavel = Din.Leilao(saida)
-                if leilao and confiavel then
+                local custo = leilao and (leilao - entrada.lucro)
+                if leilao and confiavel and (not custo or custo <= 0 or entrada.lucro >= custo * MARGEM_MINIMA) then
                     entrada.venda = leilao
                     lucro[#lucro + 1] = entrada
                 end
@@ -559,6 +561,28 @@ local function chanceECor(r, nivel)
     return chance, cor
 end
 
+-- A peca pronta tem boa saida? Com uma semana de giro: precisa vender (giro minimo).
+-- Sem giro (equipamento nao empilha, ou poucos dias de fotos): vale o numero de anuncios.
+function Din.BoaSaida(id)
+    local g = Din.Giro(id)
+    if g and g.dias >= DIAS_MINIMOS then return g.giro >= GIRO_MINIMO end
+    return true
+end
+
+-- Material seu parado: voce tem, e ele quase nao vende (estoque parado) ou no Leilao
+-- vale tanto quanto no NPC. Fabricar com ele transforma material encalhado em lucro.
+function Din.MaterialParado(id)
+    local R = ns.Recordes
+    local tem = math.max((R and R.Tenho and R.Tenho(id)) or 0, quantos(id) or 0)
+    if tem <= 0 then return false end
+    local g = Din.Giro(id)
+    if g and g.dias >= DIAS_MINIMOS and g.giro < GIRO_MINIMO then return true end
+    local liq, _, confiavel = Din.Leilao(id)
+    local npc = lojaPaga(id)
+    if npc > 0 and (not liq or not confiavel or liq <= npc) then return true end
+    return false
+end
+
 -- Plano de uma profissao no nivel dado. Devolve tabela com subir (lista) e lucro (lista).
 local cachePlano = {}
 -- Chegou preco novo (do Leilao aberto ou de um amigo): o plano e refeito na proxima vez.
@@ -612,9 +636,16 @@ function Din.CalcularPlano(linha, nivel, max)
                     x.ate = math.floor(((r.yellow or nivel) + (r.grey or nivel)) / 2)
                     plano.subir[#plano.subir + 1] = x
                 end
-                if leilaoV > 0 and anuncios and anuncios >= 3 then
+                if leilaoV > 0 and anuncios and anuncios >= 3 and Din.BoaSaida(r.item) then
                     x.lucro = leilaoV - custo
-                    if x.lucro >= LUCRO_MINIMO then plano.lucro[#plano.lucro + 1] = x end
+                    if x.lucro >= LUCRO_MINIMO and x.lucro >= custo * MARGEM_MINIMA then
+                        x.margem = custo > 0 and math.floor(x.lucro / custo * 100 + 0.5) or nil
+                        x.parados = {}
+                        for _, m in ipairs(lista) do
+                            if Din.MaterialParado(m.id) then x.parados[#x.parados + 1] = m.id end
+                        end
+                        plano.lucro[#plano.lucro + 1] = x
+                    end
                 end
             end
         end
@@ -624,7 +655,12 @@ function Din.CalcularPlano(linha, nivel, max)
         if pa ~= pb then return pa < pb end
         return (a.r.yellow or 0) > (b.r.yellow or 0)
     end)
-    table.sort(plano.lucro, function(a, b) return a.lucro > b.lucro end)
+    -- Primeiro as que usam material seu parado; depois o maior lucro.
+    table.sort(plano.lucro, function(a, b)
+        local pa, pb = #(a.parados or {}) > 0, #(b.parados or {}) > 0
+        if pa ~= pb then return pa end
+        return a.lucro > b.lucro
+    end)
 
     for _, g in ipairs(dados.ranks or {}) do
         if not plano.proximoGrau and g.cap and g.cap > (max or 75) and g.skill and nivel >= g.skill - 25 then
