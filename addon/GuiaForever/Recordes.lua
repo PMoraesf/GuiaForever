@@ -390,6 +390,14 @@ local function criarAviso()
     return f
 end
 
+-- Material que a sua profissao usa: o aviso recomenda vender do mesmo jeito, mas marca em vermelho.
+function R.MarcaProfissao(id)
+    local It = ns.Itens
+    local prof = It and It.ProfissaoDoItem and It.ProfissaoDoItem(id)
+    if prof then return "  |cffff4040(Item da profissão: " .. prof .. ")|r" end
+    return ""
+end
+
 function R.AvisarAltas(lista)
     MagoGuiaDB = MagoGuiaDB or {}
     local avisados = MagoGuiaDB.altaAvisada or {}
@@ -439,7 +447,7 @@ function R.AvisarAltas(lista)
         local detalhe = q.saiu and ("saiu da alta, agora " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. ")")
             or ("caiu para " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. "), ainda |cffffc740+"
                 .. math.floor((q.preco / q.base - 1) * 100 + 0.5) .. "%|r: venda agora")
-        aviso.texto:SetText(nomeQ .. "  ·  " .. detalhe .. (#quedas > 1 and ("  |cff9a9aa2e mais " .. (#quedas - 1) .. "|r") or ""))
+        aviso.texto:SetText(nomeQ .. "  ·  " .. detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and ("  |cff9a9aa2e mais " .. (#quedas - 1) .. "|r") or ""))
         aviso:Show()
         if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
         if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
@@ -451,7 +459,7 @@ function R.AvisarAltas(lista)
     local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
     local nome = (Din and Din.NomeItem(x.id)) or ("item " .. x.id)
     aviso.titulo:SetText(#novos == 1 and "EM ALTA NO LEILÃO" or (#novos .. " MATERIAIS SEUS EM ALTA"))
-    aviso.texto:SetText(nome .. " |cffffc740+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
+    aviso.texto:SetText(nome .. " |cffffc740+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. R.MarcaProfissao(x.id) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
     aviso:Show()
     if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
     if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end

@@ -448,6 +448,14 @@ function It.ProfissaoQueUsa(i)
     return nil
 end
 
+-- O mesmo, so pelo numero do item (para os avisos de alta e de queda).
+function It.ProfissaoDoItem(id)
+    if not id or not (C_Item and C_Item.GetItemInfoInstant) then return nil end
+    local ok, _, _, _, _, _, classe, sub = pcall(C_Item.GetItemInfoInstant, id)
+    if not ok or not classe then return nil end
+    return It.ProfissaoQueUsa({ classe = classe, sub = sub })
+end
+
 ------------------------------------------------------------------------
 -- Classificacao de um item (para a dica e para as bolsas).
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.

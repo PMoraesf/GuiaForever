@@ -9,13 +9,14 @@
 //   2. Baixa o arquivo de precos do Leilao (gerado pelo robo do Guia Forever).
 // O que ele NAO faz: nunca baixa nem roda programa, nunca troca a si mesmo, nao mexe fora
 // da pasta do addon e da propria pasta (%LOCALAPPDATA%\GuiaForever).
+// Baixa so arquivos de texto, um por um, direto para a memoria: nada de pacote .zip nem arquivo
+// na pasta temporaria (antivirus como o Kaspersky confundem isso com programa que instala virus).
 // Com -Desinstalar: remove o Guia (addon, atualizacao invisivel e configuracao), depois de perguntar.
 // Testes: -Pasta <pasta de configuracao> -Base <pasta que imita o GitHub>; -Sim responde a pergunta.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -35,7 +36,6 @@ static class Atualizador {
     static string DIR, LOG;
     static string JOGO_TESTE;   // testes: "aberto" ou "fechado" no lugar de olhar o jogo de verdade
     static string URL_RAW = "https://raw.githubusercontent.com/" + REPO;
-    static string URL_ZIP = "https://codeload.github.com/" + REPO + "/zip/refs/heads/main";
     static string URL_DADOS = "https://github.com/" + REPO + "/releases/download/dados";
 
     static int Main(string[] args) {
@@ -55,7 +55,6 @@ static class Atualizador {
         LOG = Path.Combine(DIR, "registro.txt");
         if (baseTeste != null) {
             URL_RAW = new Uri(Path.Combine(baseTeste, "raw")).AbsoluteUri;
-            URL_ZIP = new Uri(Path.Combine(baseTeste, "main.zip")).AbsoluteUri;
             URL_DADOS = new Uri(Path.Combine(baseTeste, "dados")).AbsoluteUri;
         }
         try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; } catch { }
@@ -114,19 +113,22 @@ static class Atualizador {
         } catch { }
     }
 
-    static void Baixar(string url, string destino) {
+    // Baixa para a memoria (nunca para a pasta temporaria).
+    static byte[] Bytes(string url) {
         if (url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             url += (url.Contains("?") ? "&" : "?") + "t=" + DateTime.UtcNow.Ticks;
         using (WebClient wc = new WebClient()) {
             wc.Headers.Add("User-Agent", "GuiaForever");
-            wc.DownloadFile(url, destino);
+            return wc.DownloadData(url);
         }
     }
 
     static string Texto(string url) {
-        string tmp = Path.GetTempFileName();
-        try { Baixar(url, tmp); return File.ReadAllText(tmp).Trim(); }
-        finally { try { File.Delete(tmp); } catch { } }
+        return LerTexto(Bytes(url)).Trim();
+    }
+
+    static string LerTexto(byte[] b) {
+        using (StreamReader r = new StreamReader(new MemoryStream(b), Encoding.UTF8, true)) return r.ReadToEnd();
     }
 
     static string LerMarca(string f) {
@@ -262,27 +264,32 @@ static class Atualizador {
         string pendente = Path.Combine(DIR, "pendente.txt");
         if (JogoAberto() && LerMarca(pendente) == nova) return;
 
-        string tmp = Path.Combine(Path.GetTempPath(), "GuiaForever-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-        Directory.CreateDirectory(tmp);
-        try {
-            string zip = Path.Combine(tmp, "novo.zip");
-            Baixar(URL_ZIP, zip);
-            string x = Path.Combine(tmp, "x");
-            ZipFile.ExtractToDirectory(zip, x);
-            string[] raizes = Directory.GetDirectories(x);
-            if (raizes.Length == 0) throw new Exception("Pacote do addon vazio.");
-            string origem = Path.Combine(raizes[0], @"addon\GuiaForever");
-            if (!File.Exists(Path.Combine(origem, "GuiaForever.toc"))) throw new Exception("Pacote do addon incompleto.");
-
-            // So arquivos de texto do addon (.lua e .toc). Nunca programa.
-            List<string> novos = new List<string>();
-            foreach (string f in Directory.GetFiles(origem)) if (ArquivoDoAddon(f)) novos.Add(f);
+        // A lista de arquivos vem do proprio .toc (so .lua com nome simples; nunca programa).
+        string urlAddon = URL_RAW + "/main/addon/GuiaForever/";
+        byte[] toc = Bytes(urlAddon + "GuiaForever.toc");
+        string tocTexto = LerTexto(toc);
+        // O GitHub pode demorar uns minutos para servir todos os arquivos novos: so troca quando o .toc ja e da versao nova.
+        if (!Regex.IsMatch(tocTexto, @"(?m)^##\s*Version:\s*" + Regex.Escape(nova) + @"\s*$")) {
+            Registrar("Versao " + nova + " ainda chegando no GitHub; tenta de novo depois.");
+            return;
+        }
+        Dictionary<string, byte[]> arquivos = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        arquivos["GuiaForever.toc"] = toc;
+        foreach (string linha in tocTexto.Split('\n')) {
+            string n = linha.Trim();
+            if (n.Length == 0 || n.StartsWith("#")) continue;
+            if (!Regex.IsMatch(n, @"^[A-Za-z0-9_]+\.lua$") || n.Equals("PrecosBlizzard.lua", StringComparison.OrdinalIgnoreCase)) continue;
+            arquivos[n] = Bytes(urlAddon + n);
+        }
+        if (arquivos.Count < 2) throw new Exception("Pacote do addon incompleto.");
+        {
+            List<string> novos = new List<string>(arquivos.Keys);
 
             // Com o jogo aberto: so troca se os nomes dos arquivos sao os mesmos (a pessoa recebe no /reload).
             // Se entrou ou saiu arquivo, o jogo so ve isso abrindo de novo: espera fechar.
             if (JogoAberto()) {
                 List<string> nn = new List<string>(), na = new List<string>();
-                foreach (string f in novos) nn.Add(Path.GetFileName(f).ToLowerInvariant());
+                foreach (string f in novos) nn.Add(f.ToLowerInvariant());
                 foreach (string f in Directory.GetFiles(alvo)) {
                     string n = Path.GetFileName(f);
                     if (ArquivoDoAddon(n) && !n.Equals("PrecosBlizzard.lua", StringComparison.OrdinalIgnoreCase)) na.Add(n.ToLowerInvariant());
@@ -295,14 +302,11 @@ static class Atualizador {
             }
 
             // Duas fases: copia tudo como .novo e so depois troca (se algo falhar, nada fica pela metade).
-            foreach (string f in novos) File.Copy(f, Path.Combine(alvo, Path.GetFileName(f) + ".novo"), true);
-            foreach (string f in novos) {
-                string n = Path.GetFileName(f);
-                Trocar(Path.Combine(alvo, n + ".novo"), Path.Combine(alvo, n));
-            }
+            foreach (string n in novos) File.WriteAllBytes(Path.Combine(alvo, n + ".novo"), arquivos[n]);
+            foreach (string n in novos) Trocar(Path.Combine(alvo, n + ".novo"), Path.Combine(alvo, n));
             // Arquivos do addon que sairam da versao nova (menos os precos, que sao gerados aqui).
             HashSet<string> ficam = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string f in novos) ficam.Add(Path.GetFileName(f));
+            foreach (string n in novos) ficam.Add(n);
             ficam.Add("PrecosBlizzard.lua");
             foreach (string f in Directory.GetFiles(alvo)) {
                 string n = Path.GetFileName(f);
@@ -311,8 +315,6 @@ static class Atualizador {
             File.WriteAllText(arqVersao, nova, Encoding.ASCII);
             try { File.Delete(pendente); } catch { }
             Registrar("Addon atualizado: " + (atual == "" ? "0" : atual) + " -> " + nova + ".");
-        } finally {
-            try { Directory.Delete(tmp, true); } catch { }
         }
     }
 
@@ -325,13 +327,12 @@ static class Atualizador {
         string tempo = Texto(URL_DADOS + "/tempo.txt");
         string assinatura = tempo + " " + faccao;
         if (File.Exists(destino) && LerMarca(marca) == assinatura) return false;
-        string tmp = destino + ".novo";
-        Baixar(URL_DADOS + "/precos-" + faccao + ".lua", tmp);
-        string lua = File.ReadAllText(tmp);
-        if (!lua.StartsWith("-- Precos") || lua.Length < 1000 || !lua.TrimEnd().EndsWith("}")) {
-            File.Delete(tmp);
+        byte[] dados = Bytes(URL_DADOS + "/precos-" + faccao + ".lua");
+        string lua = LerTexto(dados);
+        if (!lua.StartsWith("-- Precos") || lua.Length < 1000 || !lua.TrimEnd().EndsWith("}"))
             throw new Exception("Arquivo de precos invalido.");
-        }
+        string tmp = destino + ".novo";
+        File.WriteAllBytes(tmp, dados);
         Trocar(tmp, destino);
         Directory.CreateDirectory(DIR);
         File.WriteAllText(marca, assinatura, Encoding.ASCII);
