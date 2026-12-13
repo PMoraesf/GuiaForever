@@ -283,9 +283,9 @@ if ($Repetir) {
         if ($hashAgora -and $hashAgora -ne $hashInicio) {
             Registrar 'Atualizador novo: reiniciando o laco.'
             $unico.ReleaseMutex(); $unico.Dispose()
-            $exe = Join-Path $DIR 'GuiaForeverAtualizar.exe'
+            $exeLaco = Join-Path $DIR 'GuiaForeverAtualizar.exe'
             $extra = $(if ($TESTE) { ' -Pasta "' + $DIR + '"' } else { '' })
-            if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList ('-Repetir' + $extra) }
+            if (Test-Path -LiteralPath $exeLaco) { Start-Process -FilePath $exeLaco -ArgumentList ('-Repetir' + $extra) }
             else { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $PSCommandPath + '" -Repetir' + $extra) }
             exit 0
         }
