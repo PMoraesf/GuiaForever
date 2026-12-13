@@ -707,14 +707,15 @@ local function abaBolsa()
     local ordem = {
         { "LEILAO", DOURADO .. "VENDA NO LEILÃO|r", aberto and "clique no item para anunciar" or "quando passar no Leilão" },
         { "DESENCANTAR", LILAS .. "DESENCANTE|r", nil },
-        { "VENDER", VERDE_LOJA .. "VENDA NO COMERCIANTE|r", "qualquer vendedor serve" },
+        { "VENDER", VERDE_LOJA .. "VENDA NO NPC|r", nil },
     }
     local algum = false
+    local totalAgora = 0
     for _, o in ipairs(ordem) do
         local g = grupos[o[1]]
         if #g > 0 then
             algum = true
-            secao(o[2], CINZA .. moedas(soma(g)) .. (o[3] and ("  ·  " .. o[3]) or "") .. "|r")
+            secao(o[2], o[3] and (CINZA .. o[3] .. "|r") or "")
             for _, x in ipairs(g) do
                 local qtd = x.qtd or 1
                 local d = {
@@ -722,26 +723,27 @@ local function abaBolsa()
                     nome = x.nome .. (qtd > 1 and (CINZA .. "  x" .. qtd .. "|r") or ""),
                     valor = VERDE .. moedas(x.valorTotal) .. "|r",
                 }
+                local rende = x.valorTotal
                 if o[1] == "LEILAO" and aberto then
                     local preco = L.PrecoPara(x)
                     if preco and math.floor(preco * 0.95) <= (x.lojaCada or 0) then
-                        d.sub = AMARELO .. "agora paga menos que o NPC|r"
+                        d.sub = AMARELO .. "agora vale mais no NPC|r"
                         d.apagado = true
+                        rende = (x.lojaCada or 0) * qtd
+                        d.valor = VERDE_LOJA .. moedas(rende) .. "|r"
                     elseif preco then
-                        d.sub = "anunciar por " .. DOURADO .. moedas(preco) .. "|r" .. (qtd > 1 and " a unidade" or "")
-                        d.valor = VERDE .. moedas(math.floor(preco * qtd * 0.95)) .. "|r"
-                        d.valor2 = "você recebe"
+                        rende = math.floor(preco * qtd * 0.95)
+                        d.sub = CINZA .. "anuncia a " .. moedas(preco) .. (qtd > 1 and " cada" or "") .. "|r"
+                        d.valor = VERDE .. moedas(rende) .. "|r"
                     elseif L.Buscando(x) then
                         d.sub = CINZA .. "vendo o preço de agora...|r"
                     else
-                        d.sub = "clique para ver o preço de agora"
+                        d.sub = CINZA .. "clique para ver o preço|r"
                     end
-                elseif o[1] ~= "VENDER" then
-                    d.sub = "NPC paga " .. moedas((x.lojaCada or 0) * qtd)
-                    d.valor2 = "+" .. moedas(math.max(0, x.valorTotal - (x.lojaCada or 0) * qtd))
                 else
-                    d.sub = qtd > 1 and (moedas(x.lojaCada or 0) .. " cada") or ""
+                    d.sub = ""
                 end
+                totalAgora = totalAgora + rende
                 if o[1] == "LEILAO" then
                     d.dica = { aberto and "Clique para anunciar logo abaixo do menor preço que está no Leilão agora." or "Guarde até passar no Leilão." }
                     if aberto then d.clique = function() L.Anunciar(x) end end
@@ -760,7 +762,7 @@ local function abaBolsa()
         local primeiro = grupos.LEILAO[1]
         local preco = L.PrecoPara(primeiro)
         if preco then
-            botaoTodos:SetText("Anunciar " .. primeiro.nome .. " por " .. moedas(preco))
+            botaoTodos:SetText("Anunciar " .. primeiro.nome .. " a " .. moedas(preco))
         elseif L.Buscando(primeiro) then
             botaoTodos:SetText("Vendo o preço de agora...")
         else
@@ -774,8 +776,8 @@ local function abaBolsa()
     if aberto and #grupos.LEILAO > 0 and C_Timer then
         C_Timer.After(0.1, function() L.Pesquisar(grupos.LEILAO) end)
     end
-    if totalMelhor > totalLoja then
-        textoFinal("Seguindo o Guia você ganha " .. VERDE .. moedas(totalMelhor) .. "|r" .. CINZA .. ", em vez de " .. moedas(totalLoja) .. " vendendo tudo no NPC.|r")
+    if totalAgora > totalLoja then
+        textoFinal("Total: " .. VERDE .. moedas(totalAgora) .. "|r" .. CINZA .. "   (tudo no NPC: " .. moedas(totalLoja) .. ")|r")
     end
 end
 

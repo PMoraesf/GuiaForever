@@ -172,7 +172,7 @@ function It.Classificar(link, nivel)
 
     if i.qualidade == 0 then
         if semValor then return nil end
-        return "VENDER", (Din and ("por " .. Din.Moedas(i.preco) .. " a unidade. ") or "") .. "Item cinza só serve para vender.", i
+        return "VENDER", (Din and Din.Moedas(i.preco) or ""), i
     end
 
     -- Outras classes: so conselho de dinheiro para materiais (equipamento depende da classe e da build).
@@ -191,11 +191,10 @@ function It.Classificar(link, nivel)
         local melhor, nomeLugar, atual, obs = comparar(i, link)
         if obs then return nil, nil, i end
         if melhor then
-            local quem = atual and ("melhor que " .. atual) or "você está sem nada nesse lugar"
             if (i.nivelReq or 0) > nivel then
-                return "FUTURO", "Guarde: " .. quem .. " (" .. nomeLugar .. "). Use no nível " .. i.nivelReq .. ".", i
+                return "FUTURO", nomeLugar .. ", nível " .. i.nivelReq, i
             end
-            return "EQUIPAR", "Equipe: " .. quem .. " (" .. nomeLugar .. ").", i
+            return "EQUIPAR", nomeLugar, i
         end
         return onde("Pior que o seu (" .. nomeLugar .. ").")
     end
@@ -204,14 +203,9 @@ function It.Classificar(link, nivel)
         return nil, nil, i
     end
     if i.classe == MERCADORIA then
-        local vale = ""
-        if Din then
-            local leilao = Din.Leilao(i.id, link)
-            if leilao then vale = " Leilão paga ~" .. Din.Moedas(leilao) .. " a unidade." end
-        end
-        if i.sub == TECIDO then return "GUARDAR", "Tecido: guarde para Alfaiataria e ataduras." .. vale, i end
-        if i.sub == ENCANTAR then return "GUARDAR", "Material de Encantamento: guarde." .. vale, i end
-        if i.sub == CARNE then return "GUARDAR", "Para Culinária: guarde." .. vale, i end
+        if i.sub == TECIDO then return "GUARDAR", "Alfaiataria", i end
+        if i.sub == ENCANTAR then return "GUARDAR", "Encantamento", i end
+        if i.sub == CARNE then return "GUARDAR", "Culinária", i end
         if i.sub == COURO or i.sub == ERVA or i.sub == METAL or i.sub == ELEMENTAL then
             return onde("Você não usa.")
         end
@@ -257,7 +251,7 @@ function It.Analisar(nivel)
                 -- Item vinculado ao personagem nao pode ir ao Leilao: vai para o NPC.
                 if codigo == "LEILAO" and vinculado and i then
                     codigo = "VENDER"
-                    texto = "por " .. (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco or 0) or "?") .. " a unidade. Item vinculado não pode ir ao Leilão."
+                    texto = (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco or 0) or "?")
                 end
                 local item = { bolsa = bolsa, espaco = espaco, link = link, qtd = qtd,
                     nome = i and i.nome or "?", textura = i and i.textura, texto = texto,

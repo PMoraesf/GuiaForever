@@ -8,6 +8,7 @@ local D = ns.D
 local Din = {}
 ns.Dinheiro = Din
 
+local CINZA_DICA = "|cff8a857c"
 local CORTE = 0.95            -- o Leilao fica com 5%
 local OFERTA_MINIMA = 3       -- com menos anuncios que isso, o preco do Leilao nao e confiavel
 local LUCRO_MINIMO = 100      -- 1 de prata: abaixo disso nao vale o trabalho
@@ -191,30 +192,26 @@ end
 -- Devolve codigo (VENDER, LEILAO, DESENCANTAR) e texto com os valores.
 ------------------------------------------------------------------------
 function Din.OndeVender(i, link, motivo)
+    -- Dica de bater o olho: o que fazer e quanto rende por unidade. Nada de frase.
     local loja = i.preco or 0
     local leilao, anuncios, confiavel = Din.Leilao(i.id, link)
     local desenc = Din.Desencanto(i, link)
-    local fim = motivo and (" " .. motivo) or ""
+    local npc = CINZA_DICA .. "(NPC " .. Din.Moedas(loja) .. ")|r"
 
-    -- Comerciante so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
+    -- NPC so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
     local melhorLeilao = leilao and confiavel and leilao > loja
     if desenc and desenc > loja and (not melhorLeilao or desenc > leilao) and (desenc - loja) >= 50 then
-        return "DESENCANTAR", "rende ~" .. Din.Moedas(desenc) .. " a unidade (no NPC, " .. Din.Moedas(loja) .. ")." .. fim
+        return "DESENCANTAR", Din.Moedas(desenc) .. "  " .. npc
     end
     if melhorLeilao then
-        return "LEILAO", "por ~" .. Din.Moedas(leilao) .. " a unidade, já sem a taxa. No NPC, só " .. Din.Moedas(loja) .. "." .. fim
+        if loja <= 0 then return "LEILAO", Din.Moedas(leilao) end
+        return "LEILAO", Din.Moedas(leilao) .. "  " .. npc
     end
     if loja <= 0 then
-        if leilao then return "LEILAO", "por ~" .. Din.Moedas(leilao) .. " a unidade. O NPC não compra." .. fim end
+        if leilao then return "LEILAO", Din.Moedas(leilao) end
         return nil
     end
-    local extra = ""
-    if leilao and leilao > loja and not confiavel then
-        extra = " O Leilão tem poucos anúncios (" .. tostring(anuncios) .. "), o preço de lá não é confiável."
-    elseif leilao then
-        extra = (leilao < loja and " O Leilão paga menos: ~" or " O Leilão paga o mesmo: ~") .. Din.Moedas(leilao) .. "."
-    end
-    return "VENDER", "por " .. Din.Moedas(loja) .. " a unidade." .. extra .. fim
+    return "VENDER", Din.Moedas(loja)
 end
 
 ------------------------------------------------------------------------
