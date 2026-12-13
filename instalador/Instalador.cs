@@ -320,7 +320,7 @@ static class Instalacao {
             return;
         }
 
-        // 3. Atualizacao invisivel: liga junto com o Windows e repete a cada 15 minutos.
+        // 3. Atualizacao invisivel: liga junto com o Windows; so confere o GitHub com o WoW aberto (a cada 15 min).
         etapa("Ligando a atualização invisível…", 0.65);
         using (RegistryKey r = Registry.CurrentUser.CreateSubKey(RUN)) r.SetValue("GuiaForever", "\"" + atualizador + "\" -Repetir");
         ProcessStartInfo psi = new ProcessStartInfo(atualizador, "-Repetir");
@@ -622,7 +622,7 @@ class Tela : Form {
         using (Pen pm = new Pen(Cor("#D9B26A", 70), 1)) g.DrawPath(pm, mold);
     }
 
-    // Caixinha "Atualizar sozinho": marcada = atualiza o addon e os precos a cada 15 minutos.
+    // Caixinha "Atualizar sozinho": marcada = atualiza o addon e os precos enquanto o WoW esta aberto.
     void DesenharCaixa(Graphics g) {
         string texto = "Atualizar sozinho (addon e preços do Leilão)";
         SizeF tam = g.MeasureString(texto, F["peq"]);

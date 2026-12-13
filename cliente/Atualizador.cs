@@ -1,6 +1,9 @@
 // Guia Forever - Atualizador.
-// Um programa so, sem PowerShell e sem janela. Roda a cada 15 minutos pelo Agendador de Tarefas,
-// ou fica ligado com -Repetir (plano B: liga junto com o Windows).
+// Um programa so, sem PowerShell e sem janela. Com -Repetir liga junto com o Windows e:
+//   - confere uma vez ao ligar (precos prontos antes de abrir o jogo);
+//   - com o WoW aberto, confere ao abrir e a cada 15 minutos;
+//   - confere uma vez quando o WoW fecha (aplica versao que esperava o jogo fechar);
+//   - com o WoW fechado, so olha a cada minuto se o jogo abriu (sem internet).
 // O que ele faz:
 //   1. Se houver versao nova do addon no GitHub, troca os arquivos .lua e .toc do addon.
 //   2. Baixa o arquivo de precos do Leilao (gerado pelo robo do Guia Forever).
@@ -46,6 +49,7 @@ static class Atualizador {
             else if (a.Equals("-Pasta", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) pasta = args[++i];
             else if (a.Equals("-Base", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) baseTeste = args[++i];
             else if (a.Equals("-Jogo", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) JOGO_TESTE = args[++i];
+            else if (a.Equals("-TesteRitmo", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) return TesteRitmo(args[++i]);
         }
         DIR = pasta ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GuiaForever");
         LOG = Path.Combine(DIR, "registro.txt");
@@ -58,15 +62,23 @@ static class Atualizador {
         if (desinstalar) return Desinstalar(sim, pasta == null);
 
         if (!repetir) return Rodar() ? 0 : 1;
-        // Plano B: um so ligado por vez; repete a cada 15 minutos.
+        // Um so ligado por vez. Confere agora e depois segue o ritmo do jogo (ver Conferir).
         bool criado;
         using (Mutex unico = new Mutex(false, @"Local\GuiaForeverAtualizar", out criado)) {
             bool minha = false;
             try { minha = unico.WaitOne(0); } catch (AbandonedMutexException) { minha = true; }
             if (!minha) return 0;
+            Rodar();
+            DateTime ultima = DateTime.UtcNow;
+            bool estavaAberto = JogoAberto();
             while (true) {
-                Rodar();
-                Thread.Sleep(TimeSpan.FromMinutes(15));
+                Thread.Sleep(TimeSpan.FromMinutes(1));
+                bool aberto = JogoAberto();
+                if (Conferir(aberto, estavaAberto, (DateTime.UtcNow - ultima).TotalMinutes)) {
+                    Rodar();
+                    ultima = DateTime.UtcNow;
+                }
+                estavaAberto = aberto;
             }
         }
     }
@@ -150,6 +162,23 @@ static class Atualizador {
     static bool ArquivoDoAddon(string nome) {
         string ext = Path.GetExtension(nome).ToLowerInvariant();
         return ext == ".lua" || ext == ".toc";
+    }
+
+    // Decide se confere o GitHub agora. Jogo fechado: so na hora que fecha. Aberto: ao abrir e a cada 15 min.
+    static bool Conferir(bool aberto, bool estavaAberto, double minutos) {
+        if (!aberto) return estavaAberto;
+        return !estavaAberto || minutos >= 15;
+    }
+
+    static int TesteRitmo(string arquivo) {
+        bool ok =
+            !Conferir(false, false, 600) &&   // jogo fechado ha horas: nao confere
+             Conferir(true, false, 1) &&      // jogo acabou de abrir: confere
+            !Conferir(true, true, 5) &&       // aberto ha 5 min: espera
+             Conferir(true, true, 15) &&      // aberto, 15 min: confere
+             Conferir(false, true, 3);        // jogo acabou de fechar: confere
+        File.WriteAllText(arquivo, ok ? "ok" : "falhou");
+        return ok ? 0 : 1;
     }
 
     static bool JogoAberto() {
