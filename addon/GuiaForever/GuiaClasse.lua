@@ -181,9 +181,9 @@ function G.Gerar()
     -- Instrutor
     local pend, custo = G.Pendentes()
     if not pend then
-        if n >= 2 then add("instrutor_novas", 60, "Visite o instrutor de " .. classe .. " uma vez: o Guia lê a janela dele e passa a avisar cada magia nova.") end
+        if n >= 2 then add("instrutor_novas", 60, "Visite o instrutor de " .. classe .. " uma vez: o Guia lê a janela dele e passa a avisar cada habilidade nova.") end
     elseif #pend > 0 then
-        local texto = "Vá ao instrutor de " .. classe .. ". " .. (#pend == 1 and "Magia nova: " or "Magias novas: ") .. juntar(pend, 3) .. "."
+        local texto = "Vá ao instrutor de " .. classe .. ". " .. (#pend == 1 and "Habilidade nova: " or "Habilidades novas: ") .. juntar(pend, 3) .. "."
         if custo > 0 then
             texto = texto .. " Custa " .. moedas(custo) .. "."
             local okM, tenho = chamar(GetMoney)
@@ -194,7 +194,7 @@ function G.Gerar()
         add("instrutor_novas", 80, texto)
     else
         local prox = G.ProximoNivel()
-        if prox then add("prox_instrutor", 10, "Próxima magia nova no nível " .. prox .. ".", nil) end
+        if prox then add("prox_instrutor", 10, "Próxima habilidade nova no nível " .. prox .. ".", nil) end
     end
 
     -- Montaria
