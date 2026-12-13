@@ -447,7 +447,7 @@ end
 -- Classificacao de um item (para a dica e para as bolsas).
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.
 ------------------------------------------------------------------------
-local classificarBase
+local classificarBase, so_preco
 
 -- Aparencia (Transmog) que este personagem pode guardar na colecao e ainda nao tem.
 -- Sem colecao no jogo, ou sem a informacao, devolve false (o Guia segue como antes).
@@ -487,11 +487,31 @@ function It.Classificar(link, nivel, vinculado)
     if codigo and SAI_DA_BOLSA[codigo] and ns.Ligado and ns.Ligado("aparencias") and It.AparenciaNova(link) then
         return "GUARDAR", "|cffd8b4feaparência nova|r  |cff8a857c(vista uma vez para guardar na coleção)|r", i
     end
+    if vinculado and i and codigo == "PRECO" then return so_preco(i, link, true) end
     if vinculado and i and (codigo == "LEILAO" or codigo == "BANCO") then
         if (i.preco or 0) <= 0 then return nil, nil, i end
         return "VENDER", (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco) or "") .. "  |cff8a857c(vinculado: não vai ao Leilão)|r", i
     end
     return codigo, texto, i
+end
+
+-- Itens de usar (pocao, comida, pergaminho, receita, gema...): so mostra quanto vale.
+-- Nao recomenda vender e nunca entra na venda (PRECO nao e VENDER nem LIXO).
+so_preco = function(i, link, vinculado)
+    local Din = ns.Dinheiro
+    if not Din or type(Din.Moedas) ~= "function" then return nil, nil, i end
+    local loja = i.preco or 0
+    local leilao
+    if not vinculado and type(Din.Leilao) == "function" then
+        local ok, v = pcall(Din.Leilao, i.id, link)
+        if ok then leilao = v end
+    end
+    if leilao and leilao > 0 then
+        if loja > 0 then return "PRECO", Din.Moedas(leilao) .. "  |cff8a857c(NPC " .. Din.Moedas(loja) .. ")|r", i end
+        return "PRECO", Din.Moedas(leilao), i
+    end
+    if loja > 0 then return "PRECO", Din.Moedas(loja) .. "  |cff8a857c(NPC)|r", i end
+    return nil, nil, i
 end
 
 classificarBase = function(link, nivel)
@@ -562,7 +582,7 @@ classificarBase = function(link, nivel)
         return onde("Você não usa.")
     end
     if i.classe == MERCADORIA then return onde(nil) end
-    return nil, nil, i
+    return so_preco(i, link)
 end
 
 ------------------------------------------------------------------------
@@ -652,12 +672,14 @@ local COR_DECISAO = {
     GUARDAR = { 0.80, 0.80, 0.85 },
     BANCO = { 0.35, 0.85, 0.85 },        -- turquesa: guarde no banco e espere o preco voltar
     LIXO = { 0.90, 0.35, 0.25 },         -- vermelho-tijolo: voce marcou como lixo
+    PRECO = { 0.85, 0.80, 0.70 },        -- creme: so o valor, sem recomendar nada
 }
 local ROTULO = { VENDER = "VENDA NO NPC", LEILAO = "VENDA NO LEILÃO", DESENCANTAR = "DESENCANTE", EQUIPAR = "EQUIPAR",
-    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO", LIXO = "LIXO" }
+    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO", LIXO = "LIXO", PRECO = "PREÇO" }
 local function hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255)) end
 local CORES = {}
 for k, c in pairs(COR_DECISAO) do CORES[k] = hex(c) .. ROTULO[k] .. "|r" end
+COR_DECISAO.PRECO = nil   -- so o valor: a palavra tem cor, mas o contorno da dica fica como o jogo deixou
 
 -- Contorno colorido: guarda a cor original e devolve quando a dica e limpa.
 local corOriginal, ganchos = {}, {}
