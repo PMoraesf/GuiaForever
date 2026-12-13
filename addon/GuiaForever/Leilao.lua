@@ -15,7 +15,6 @@ local PRECO_ABAIXO = 0.98   -- sem ninguem vendendo agora: 2% abaixo do preco de
 local painel, linhas, secoes, resumo, botaoTodos, abas, subAbas, cabecalho
 local aba, profEscolhida = "bolsa", 197
 local itensAtuais = {}
-local esperando = false
 
 local function moedas(c)
     if ns.Dinheiro then return ns.Dinheiro.Moedas(c) end
@@ -50,44 +49,68 @@ local function duracao()
     return 1
 end
 
--- Pesquisa de agora: guarda o pedido e responde quando o jogo devolve o resultado (ou desiste em 3 s).
-local pesquisa      -- { item, loc, mercadoria, chave, resposta, quando }
-local confirmarBarato = {}   -- id -> momento do primeiro clique quando o preco de agora esta muito baixo
+-- Preco de agora no Leilao. O jogo so deixa anunciar dentro do clique da pessoa, entao a
+-- pesquisa acontece ANTES (assim que o Leilao abre) e o clique anuncia na hora.
+local VALIDADE = 120          -- segundos que um preco de agora continua valendo
+local vivo = {}               -- id -> { preco (menor por unidade, nil se ninguem vende), meu, quando, respondeu }
+local fila = {}               -- itens esperando pesquisa
+local pesquisa                -- { item, loc, mercadoria, chave, quando }
+local postando                -- { item, loc, preco, recebe, qtd, como }
+local confirmarBarato = {}    -- id -> momento do primeiro clique quando o preco de agora esta muito baixo
 
-local function postar(item, loc, mercadoria, preco)
-    local ah = C_AuctionHouse
-    local qtd = item.qtd or 1
-    local dur = duracao()
+local function leilaoAbertoAgora()
+    local ah = _G.AuctionHouseFrame
+    return ah and ah.IsShown and ah:IsShown() and true or false
+end
 
-    -- Deposito: se ele comer o lucro, nao anuncia.
-    local deposito
-    if mercadoria then
-        local ok, d = pcall(ah.CalculateCommodityDeposit, item.id, dur, qtd)
-        if ok then deposito = d end
-    else
-        local ok, d = pcall(ah.CalculateItemDeposit, loc, dur, qtd)
-        if ok then deposito = d end
-    end
-    local recebe = math.floor(preco * qtd * 0.95)
-    if deposito and deposito >= recebe - (item.lojaCada or 0) * qtd then
-        avisar(item.nome .. ": o depósito (" .. moedas(deposito) .. ") come o lucro. Venda no comerciante.")
-        return
-    end
+local function atualizarDepois()
+    if C_Timer then C_Timer.After(0.05, function() L.Atualizar() end) end
+end
 
-    local ok, precisaConfirmar
-    if mercadoria then
-        ok, precisaConfirmar = pcall(ah.PostCommodity, loc, dur, qtd, preco)
-    else
-        ok, precisaConfirmar = pcall(ah.PostItem, loc, dur, qtd, nil, preco)
+local function localDe(item)
+    local loc = ItemLocation and item.bolsa and ItemLocation:CreateFromBagAndSlot(item.bolsa, item.espaco)
+    if not loc then return nil end
+    local okE, existe = pcall(C_Item.DoesItemExist, loc)
+    if not (okE and existe) then return nil end
+    local okI, id = pcall(C_Item.GetItemID, loc)
+    if okI and item.id and id ~= item.id then return nil end
+    return loc
+end
+
+local function ehMercadoria(loc)
+    local okS, status = pcall(C_AuctionHouse.GetItemCommodityStatus, loc)
+    return (okS and Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Commodity) and true or false
+end
+
+function L.PrecoAgora(item)
+    local v = item and item.id and vivo[item.id]
+    if v and GetTime() - v.quando <= VALIDADE then return v end
+end
+
+function L.Buscando(item)
+    if not item then return false end
+    if pesquisa and pesquisa.item.id == item.id then return true end
+    for _, y in ipairs(fila) do if y.id == item.id then return true end end
+    return false
+end
+
+-- Preco de anuncio a partir do que o Leilao mostrou: (preco por unidade, explicacao).
+local function precoPara(item, v)
+    if v and v.preco then
+        if v.meu then return arredondar(v.preco), "igual ao seu anúncio mais barato" end
+        local passo = 1
+        local okC, cobre = pcall(C_AuctionHouse.SupportsCopperValues)
+        if not (okC and cobre) then passo = 100 end
+        return arredondar(v.preco - passo), "logo abaixo do menor preço de agora (" .. moedas(v.preco) .. ")"
     end
-    if not ok then avisar("o jogo recusou o anúncio de " .. item.nome .. ".") return end
-    if precisaConfirmar then
-        if mercadoria then pcall(ah.ConfirmPostCommodity, loc, dur, qtd, preco)
-        else pcall(ah.ConfirmPostItem, loc, dur, qtd, nil, preco) end
-    end
-    esperando = true
-    if C_Timer then C_Timer.After(1.2, function() esperando = false; L.Atualizar() end) else esperando = false end
-    return recebe, qtd
+    local ref = precoDoArquivo(item)
+    if not ref then return nil end
+    if v and v.respondeu then return ref, "ninguém está vendendo agora; usei o preço de mercado" end
+    return ref, "o Leilão não respondeu; usei o preço de mercado"
+end
+L.PrecoPara = function(item)
+    local v = L.PrecoAgora(item)
+    if v then return precoPara(item, v) end
 end
 
 -- Menor preco que esta no Leilao agora: (preco por unidade, se o menor anuncio e seu).
@@ -115,84 +138,60 @@ local function menorDeAgora(p)
     end
 end
 
-local function concluirPesquisa(viu)
+local proximaPesquisa
+
+local function terminarPesquisa(viu)
     local p = pesquisa
     if not p then return end
     pesquisa = nil
-    esperando = false
-    local item = p.item
-    local referencia = precoDoArquivo(item)
     local menor, meu
     if viu then menor, meu = menorDeAgora(p) end
-
-    local preco, como
-    if menor then
-        if meu then
-            preco, como = arredondar(menor), "igual ao seu anúncio mais barato"
-        else
-            local passo = 1
-            local okC, cobre = pcall(C_AuctionHouse.SupportsCopperValues)
-            if not (okC and cobre) then passo = 100 end
-            preco, como = arredondar(menor - passo), "logo abaixo do menor preço de agora (" .. moedas(menor) .. ")"
-        end
-        -- Alguem vendendo muito barato: pede um segundo clique antes de acompanhar.
-        local bruto = item.leilaoBruto
-        if bruto and bruto > 0 and preco < bruto * 0.6 then
-            local antes = confirmarBarato[item.id]
-            if not antes or (GetTime() - antes) > 15 then
-                confirmarBarato[item.id] = GetTime()
-                avisar(item.nome .. ": alguém está vendendo por " .. moedas(menor) .. ", bem abaixo do normal ("
-                    .. moedas(bruto) .. "). Clique de novo em até 15 s para anunciar assim mesmo, ou espere o preço voltar.")
-                return
-            end
-            confirmarBarato[item.id] = nil
-        end
-    elseif viu then
-        preco, como = referencia, "ninguém está vendendo agora; usei o preço de mercado"
-    else
-        preco, como = referencia, "o Leilão não respondeu a tempo; usei o preço de mercado"
-    end
-    if not preco then avisar("sem preço para " .. item.nome .. ".") return end
-
-    local okE, existe = pcall(C_Item.DoesItemExist, p.loc)
-    if not (okE and existe) then avisar("o item saiu do lugar. Feche e abra o Leilão.") return end
-    local recebe, qtd = postar(item, p.loc, p.mercadoria, preco)
-    if recebe then
-        avisar("anunciado " .. item.nome .. (qtd > 1 and (" x" .. qtd) or "") .. " por " .. moedas(preco) .. " cada, "
-            .. como .. ". Você recebe ~" .. moedas(recebe) .. " quando vender (o correio entrega).")
-    end
+    vivo[p.item.id] = { preco = menor, meu = meu, quando = GetTime(), respondeu = viu and true or false }
+    atualizarDepois()
+    if C_Timer then C_Timer.After(0.3, proximaPesquisa) end
 end
 
-function L.Anunciar(item)
+proximaPesquisa = function()
+    if pesquisa or not leilaoAbertoAgora() then return end
+    local item = table.remove(fila, 1)
+    while item and L.PrecoAgora(item) do item = table.remove(fila, 1) end
+    if not item then return end
+    local loc = localDe(item)
+    if not loc then return proximaPesquisa() end
     local ah = C_AuctionHouse
-    if not ah or not ah.PostItem then avisar("este jogo não deixa anunciar por aqui.") return end
-    if esperando or pesquisa then avisar("espere o anúncio anterior terminar.") return end
     local okR, pronto = pcall(ah.IsThrottledMessageSystemReady)
-    if okR and pronto == false then avisar("o Leilão está ocupado, clique de novo em 1 segundo.") return end
-
-    local loc = ItemLocation and ItemLocation:CreateFromBagAndSlot(item.bolsa, item.espaco)
-    local okE, existe = pcall(C_Item.DoesItemExist, loc)
-    if not loc or not (okE and existe) then avisar("o item saiu do lugar. Feche e abra o Leilão.") return end
-    local okI, id = pcall(C_Item.GetItemID, loc)
-    if okI and item.id and id ~= item.id then avisar("o item mudou de lugar. Feche e abra o Leilão.") return end
-
-    local okS, status = pcall(ah.GetItemCommodityStatus, loc)
-    local mercadoria = okS and Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Commodity
-
-    -- Pesquisa o preco de agora antes de anunciar.
+    if okR and pronto == false then
+        table.insert(fila, 1, item)
+        if C_Timer then C_Timer.After(0.5, proximaPesquisa) end
+        return
+    end
+    local mercadoria = ehMercadoria(loc)
     local chave
     if mercadoria then
         local ok, k = pcall(ah.MakeItemKey, item.id); if ok then chave = k end
     else
         local ok, k = pcall(ah.GetItemKeyFromItem, loc); if ok then chave = k end
     end
-    pesquisa = { item = item, loc = loc, mercadoria = mercadoria, chave = chave, quando = GetTime() }
-    esperando = true
     local ordem = { { sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0, reverseSort = false } }
-    local okP = chave and pcall(ah.SendSearchQuery, chave, ordem, true)
-    if not okP then concluirPesquisa(false) return end
+    local ok = chave and pcall(ah.SendSearchQuery, chave, ordem, true)
+    if not ok then
+        vivo[item.id] = { quando = GetTime(), respondeu = false }
+        atualizarDepois()
+        return proximaPesquisa()
+    end
+    pesquisa = { item = item, loc = loc, mercadoria = mercadoria, chave = chave, quando = GetTime() }
     local minha = pesquisa
-    if C_Timer then C_Timer.After(3, function() if pesquisa == minha then concluirPesquisa(false) end end) end
+    if C_Timer then C_Timer.After(3, function() if pesquisa == minha then terminarPesquisa(false) end end) end
+end
+
+-- Coloca itens na fila de pesquisa (os que ainda nao tem preco de agora).
+function L.Pesquisar(itens, primeiro)
+    for _, x in ipairs(itens or {}) do
+        if x.id and not L.PrecoAgora(x) and not L.Buscando(x) then
+            if primeiro then table.insert(fila, 1, x) else fila[#fila + 1] = x end
+        end
+    end
+    proximaPesquisa()
 end
 
 -- Resposta da pesquisa (chamada pelos eventos do Leilao).
@@ -200,11 +199,113 @@ function L.ResultadoPesquisa(evento, a1)
     local p = pesquisa
     if not p then return end
     if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" and p.mercadoria and a1 == p.item.id then
-        concluirPesquisa(true)
+        terminarPesquisa(true)
     elseif evento == "ITEM_SEARCH_RESULTS_UPDATED" and not p.mercadoria then
         local okI, idChave = pcall(function() return a1 and a1.itemID end)
-        if not okI or not idChave or idChave == p.item.id then concluirPesquisa(true) end
+        if not okI or not idChave or idChave == p.item.id then terminarPesquisa(true) end
     end
+end
+
+-- Fim do anuncio: so diz "anunciado" quando o jogo confirma (ou o item saiu da bolsa).
+local function fimDoAnuncio(deuCerto)
+    local p = postando
+    if not p then return end
+    postando = nil
+    if deuCerto then
+        vivo[p.item.id] = { preco = p.preco, meu = true, quando = GetTime(), respondeu = true }
+        avisar("anunciado " .. p.item.nome .. (p.qtd > 1 and (" x" .. p.qtd) or "") .. " por " .. moedas(p.preco) .. " a unidade, "
+            .. p.como .. ". Você recebe ~" .. moedas(p.recebe) .. " quando vender (chega pelo correio).")
+    else
+        avisar("o jogo não deixou anunciar " .. p.item.nome .. ". Clique de novo; se continuar, anuncie pela aba Vender do Leilão.")
+    end
+    atualizarDepois()
+end
+L.FimDoAnuncio = fimDoAnuncio
+L.Postando = function() return postando end
+
+local function postar(item, loc, mercadoria, preco, como)
+    local ah = C_AuctionHouse
+    local qtd = item.qtd or 1
+    local dur = duracao()
+
+    -- Deposito: se ele comer o lucro, nao anuncia.
+    local deposito
+    if mercadoria then
+        local ok, d = pcall(ah.CalculateCommodityDeposit, item.id, dur, qtd)
+        if ok then deposito = d end
+    else
+        local ok, d = pcall(ah.CalculateItemDeposit, loc, dur, qtd)
+        if ok then deposito = d end
+    end
+    local recebe = math.floor(preco * qtd * 0.95)
+    if deposito and deposito >= recebe - (item.lojaCada or 0) * qtd then
+        avisar(item.nome .. ": a taxa para anunciar (" .. moedas(deposito) .. ") come o lucro. Venda no comerciante.")
+        return
+    end
+
+    local ok, precisaConfirmar
+    if mercadoria then
+        ok, precisaConfirmar = pcall(ah.PostCommodity, loc, dur, qtd, preco)
+    else
+        ok, precisaConfirmar = pcall(ah.PostItem, loc, dur, qtd, nil, preco)
+    end
+    if not ok then avisar("o jogo recusou o anúncio de " .. item.nome .. ".") return end
+    if precisaConfirmar then
+        if mercadoria then pcall(ah.ConfirmPostCommodity, loc, dur, qtd, preco)
+        else pcall(ah.ConfirmPostItem, loc, dur, qtd, nil, preco) end
+    end
+    local meu = { item = item, loc = loc, preco = preco, recebe = recebe, qtd = qtd, como = como }
+    postando = meu
+    if C_Timer then
+        C_Timer.After(2.5, function()
+            if postando ~= meu then return end
+            local okE, existe = pcall(C_Item.DoesItemExist, loc)
+            local okI, id = pcall(C_Item.GetItemID, loc)
+            fimDoAnuncio(not (okE and existe and okI and id == item.id))
+        end)
+    end
+end
+
+-- Clique da pessoa: anuncia na hora se ja tem o preco de agora; se nao, busca e pede outro clique.
+function L.Anunciar(item)
+    local ah = C_AuctionHouse
+    if not ah or not ah.PostItem then avisar("este jogo não deixa anunciar por aqui.") return end
+    if not leilaoAbertoAgora() then avisar("abra o Leilão primeiro.") return end
+    if postando then avisar("espere o anúncio anterior terminar.") return end
+    local loc = localDe(item)
+    if not loc then avisar("o item saiu do lugar. Feche e abra o Leilão.") return end
+
+    local v = L.PrecoAgora(item)
+    if not v then
+        L.Pesquisar({ item }, true)
+        avisar("vendo o preço de agora de " .. item.nome .. ". Clique de novo em 1 segundo.")
+        atualizarDepois()
+        return
+    end
+    local preco, como = precoPara(item, v)
+    if not preco then avisar("sem preço para " .. item.nome .. ".") return end
+    if math.floor(preco * 0.95) <= (item.lojaCada or 0) then
+        avisar(item.nome .. ": agora o Leilão paga menos que o comerciante (" .. moedas(item.lojaCada or 0) .. "). Venda no comerciante.")
+        return
+    end
+    -- Alguem vendendo muito barato: pede um segundo clique antes de acompanhar.
+    local bruto = item.leilaoBruto
+    if v.preco and not v.meu and bruto and bruto > 0 and preco < bruto * 0.6 then
+        local antes = confirmarBarato[item.id]
+        if not antes or (GetTime() - antes) > 15 then
+            confirmarBarato[item.id] = GetTime()
+            avisar(item.nome .. ": alguém está vendendo por " .. moedas(v.preco) .. ", bem abaixo do normal ("
+                .. moedas(bruto) .. "). Clique de novo em até 15 s para anunciar assim mesmo, ou espere o preço voltar.")
+            return
+        end
+        confirmarBarato[item.id] = nil
+    end
+    postar(item, loc, ehMercadoria(loc), preco, como)
+end
+
+function L.LimparPesquisas()
+    fila, pesquisa, postando = {}, nil, nil
+    vivo = {}
 end
 
 ------------------------------------------------------------------------
@@ -349,7 +450,7 @@ local function criar()
 
     local titulo = E.texto(painel, "GameFontNormal", nil, E.OURO[1], E.OURO[2], E.OURO[3])
     titulo:SetPoint("TOPLEFT", MARGEM, -10)
-    titulo:SetText("MERCADO DO MAGO")
+    titulo:SetText("MERCADO")
     painel.idade = E.texto(painel, "GameFontDisableSmall", nil)
     painel.idade:SetPoint("TOPRIGHT", -30, -12)
     painel.idade:SetJustifyH("RIGHT")
@@ -512,9 +613,9 @@ local function abaBolsa()
 
     local function soma(g) local t = 0 for _, x in ipairs(g) do t = t + x.valorTotal end return t end
     local ordem = {
-        { "LEILAO", DOURADO .. "LEVE AO LEILÃO|r", aberto and "clique para anunciar" or "quando passar em Ventobravo" },
+        { "LEILAO", DOURADO .. "VENDA NO LEILÃO|r", aberto and "clique no item para anunciar" or "quando passar no Leilão" },
         { "DESENCANTAR", LILAS .. "DESENCANTE|r", nil },
-        { "VENDER", VERDE_LOJA .. "VENDA NO COMERCIANTE|r", nil },
+        { "VENDER", VERDE_LOJA .. "VENDA NO COMERCIANTE|r", "qualquer vendedor serve" },
     }
     local algum = false
     for _, o in ipairs(ordem) do
@@ -529,14 +630,28 @@ local function abaBolsa()
                     nome = x.nome .. (qtd > 1 and (CINZA .. "  x" .. qtd .. "|r") or ""),
                     valor = VERDE .. moedas(x.valorTotal) .. "|r",
                 }
-                if o[1] ~= "VENDER" then
+                if o[1] == "LEILAO" and aberto then
+                    local preco = L.PrecoPara(x)
+                    if preco and math.floor(preco * 0.95) <= (x.lojaCada or 0) then
+                        d.sub = AMARELO .. "agora paga menos que o comerciante|r"
+                        d.apagado = true
+                    elseif preco then
+                        d.sub = "anunciar por " .. DOURADO .. moedas(preco) .. "|r" .. (qtd > 1 and " a unidade" or "")
+                        d.valor = VERDE .. moedas(math.floor(preco * qtd * 0.95)) .. "|r"
+                        d.valor2 = "você recebe"
+                    elseif L.Buscando(x) then
+                        d.sub = CINZA .. "vendo o preço de agora...|r"
+                    else
+                        d.sub = "clique para ver o preço de agora"
+                    end
+                elseif o[1] ~= "VENDER" then
                     d.sub = "comerciante paga " .. moedas((x.lojaCada or 0) * qtd)
                     d.valor2 = "+" .. moedas(math.max(0, x.valorTotal - (x.lojaCada or 0) * qtd))
                 else
                     d.sub = qtd > 1 and (moedas(x.lojaCada or 0) .. " cada") or ""
                 end
                 if o[1] == "LEILAO" then
-                    d.dica = { aberto and "Clique para anunciar 2% abaixo do menor preço." or "Guarde até passar no Leilão." }
+                    d.dica = { aberto and "Clique para anunciar logo abaixo do menor preço que está no Leilão agora." or "Guarde até passar no Leilão." }
                     if aberto then d.clique = function() L.Anunciar(x) end end
                 end
                 if not linha(d) then break end
@@ -550,15 +665,26 @@ local function abaBolsa()
     end
     if aberto and #grupos.LEILAO > 0 then
         montagem.y = montagem.y - 8
-        botaoTodos:SetText("Anunciar o próximo  (" .. #grupos.LEILAO .. ")")
+        local primeiro = grupos.LEILAO[1]
+        local preco = L.PrecoPara(primeiro)
+        if preco then
+            botaoTodos:SetText("Anunciar " .. primeiro.nome .. " por " .. moedas(preco))
+        elseif L.Buscando(primeiro) then
+            botaoTodos:SetText("Vendo o preço de agora...")
+        else
+            botaoTodos:SetText("Ver o preço de " .. primeiro.nome)
+        end
         botaoTodos:ClearAllPoints()
         botaoTodos:SetPoint("TOPLEFT", MARGEM, montagem.y)
         botaoTodos:Show()
         montagem.y = montagem.y - 24
     end
-    local extra = totalMelhor - totalLoja
-    textoFinal("Tudo no comerciante: " .. moedas(totalLoja) .. CINZA .. "   ·   |rDo jeito do Guia: " .. VERDE .. moedas(totalMelhor) .. "|r"
-        .. (extra > 0 and (CINZA .. "  (+" .. moedas(extra) .. ")|r") or ""))
+    if aberto and #grupos.LEILAO > 0 and C_Timer then
+        C_Timer.After(0.1, function() L.Pesquisar(grupos.LEILAO) end)
+    end
+    if totalMelhor > totalLoja then
+        textoFinal("Seguindo o Guia você ganha " .. VERDE .. moedas(totalMelhor) .. "|r" .. CINZA .. ", em vez de " .. moedas(totalLoja) .. " vendendo tudo no comerciante.|r")
+    end
 end
 
 ------------------------------------------------------------------------
@@ -747,12 +873,20 @@ end
 local nomesPendentes = false
 local ev = CreateFrame("Frame")
 for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "SKILL_LINES_CHANGED",
-    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1)
     if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" or evento == "ITEM_SEARCH_RESULTS_UPDATED" then
         L.ResultadoPesquisa(evento, a1)
+        return
+    end
+    if evento == "AUCTION_HOUSE_AUCTION_CREATED" then
+        if L.Postando() then L.FimDoAnuncio(true) end
+        return
+    end
+    if evento == "ADDON_ACTION_BLOCKED" then
+        if a1 == ADDON and L.Postando() then L.FimDoAnuncio(false) end
         return
     end
     if evento == "AUCTION_HOUSE_SHOW" then
@@ -764,7 +898,7 @@ ev:SetScript("OnEvent", function(_, evento, a1)
             C_Timer.After(0.6, function() nomesPendentes = false; L.Atualizar() end)
         end
     else
-        if evento == "AUCTION_HOUSE_CLOSED" then pesquisa = nil; esperando = false end
+        if evento == "AUCTION_HOUSE_CLOSED" then L.LimparPesquisas() end
         if painel and painel:IsShown() then L.Atualizar() end
     end
 end)
