@@ -448,9 +448,45 @@ end
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.
 ------------------------------------------------------------------------
 local classificarBase
+
+-- Aparencia (Transmog) que este personagem pode guardar na colecao e ainda nao tem.
+-- Sem colecao no jogo, ou sem a informacao, devolve false (o Guia segue como antes).
+function It.AparenciaNova(link)
+    local T = C_TransmogCollection
+    if not link or not T or not T.GetItemInfo then return false end
+    local ok, aparencia, fonte = pcall(T.GetItemInfo, link)
+    if not ok or not fonte then return false end
+    if T.PlayerHasTransmogItemModifiedAppearance then
+        local okH, tem = pcall(T.PlayerHasTransmogItemModifiedAppearance, fonte)
+        if okH and tem then return false end
+    end
+    -- A mesma aparencia pode ja ter vindo de outro item.
+    if aparencia and T.GetAllAppearanceSources and T.GetSourceInfo then
+        local okA, fontes = pcall(T.GetAllAppearanceSources, aparencia)
+        if okA and type(fontes) == "table" then
+            for _, f in ipairs(fontes) do
+                local okS, si = pcall(T.GetSourceInfo, f)
+                if okS and type(si) == "table" and si.isCollected then return false end
+            end
+        end
+    end
+    -- Este personagem consegue guardar? (se o jogo disser que nao, vender nao perde nada)
+    if T.PlayerCanCollectSource then
+        local okC, temDados, pode = pcall(T.PlayerCanCollectSource, fonte)
+        if okC and temDados and not pode then return false end
+    end
+    return true
+end
+
+local SAI_DA_BOLSA = { VENDER = true, LEILAO = true, DESENCANTAR = true }
+
 -- Decisao unica (dica, Mercado, moedas e venda sozinha usam esta): item vinculado nao vai ao Leilao.
 function It.Classificar(link, nivel, vinculado)
     local codigo, texto, i = classificarBase(link, nivel)
+    -- Aparencia que falta na colecao: nao vende sozinho. A pessoa veste uma vez (fica salva) e decide.
+    if codigo and SAI_DA_BOLSA[codigo] and ns.Ligado and ns.Ligado("aparencias") and It.AparenciaNova(link) then
+        return "GUARDAR", "|cffd8b4feaparência nova|r  |cff8a857c(vista uma vez para guardar na coleção)|r", i
+    end
     if vinculado and i and (codigo == "LEILAO" or codigo == "BANCO") then
         if (i.preco or 0) <= 0 then return nil, nil, i end
         return "VENDER", (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco) or "") .. "  |cff8a857c(vinculado: não vai ao Leilão)|r", i
