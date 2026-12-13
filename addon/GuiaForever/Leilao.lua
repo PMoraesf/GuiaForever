@@ -198,8 +198,17 @@ function L.CustoAgora(id, qtd)
     return total, false
 end
 
+-- Chegou preco novo (seu Leilao aberto ou de um amigo): refaz o plano e confere as altas na hora
+-- (espera 2 s para juntar varios precos num aviso so).
+local conferirMarcado = false
 local function chegouPreco()
     if ns.Dinheiro and ns.Dinheiro.LimparPlano then ns.Dinheiro.LimparPlano() end
+    if conferirMarcado or not C_Timer then return end
+    conferirMarcado = true
+    C_Timer.After(2, function()
+        conferirMarcado = false
+        if ns.Recordes and ns.Recordes.Mostrar then pcall(ns.Recordes.Mostrar, false) end
+    end)
 end
 
 ------------------------------------------------------------------------
@@ -430,6 +439,12 @@ function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
     if not doCanal and not ns.Ligado("precos_grupo") then return end
     -- "Oi" de quem tem o Guia (resposta a um pedido, sem preco novo): so marca que ouviu.
     if msg:match("^O:") then return end
+    -- Materiais que outro jogador do Guia tem: quem abrir o Leilao pesquisa estes tambem.
+    local fInt, lista = msg:match("^I:(%a?%??):([%d,]+)$")
+    if fInt then
+        if nome ~= eu and fInt == minhaFaccao() then L.AnotarInteresses(lista) end
+        return
+    end
     -- Pedido de quem acabou de entrar
     local fPedido = msg:match("^R:(%a?%??)$")
     if fPedido then
@@ -739,6 +754,12 @@ function L.Anunciar(item)
 end
 
 -- Preco que o Guia anunciaria, visto no Leilao na ultima hora (nil se nao viu).
+-- Menor preco anunciado agora no Leilao (visto por voce na ultima hora), sem tirar a taxa.
+function L.Agora(id)
+    local v = id and vivo[id]
+    if v and v.preco and v.preco > 0 and GetTime() - (v.quando or 0) <= 3600 then return v.preco end
+end
+
 function L.Visto(id)
     local v = id and visto[id]
     if v and GetTime() - v.quando <= 3600 then return v.anuncio end
@@ -1343,6 +1364,82 @@ local function resumoMats(x)
     return t
 end
 
+------------------------------------------------------------------------
+-- Interesses: cada Guia conta no canal quais materiais a pessoa tem (bolsa, banco e outros personagens).
+-- Quem abre o Leilao pesquisa os seus e os dos outros e manda os precos para todos.
+-- Assim o aviso de alta chega na hora, mesmo quando quem abriu o Leilao nao tem o material.
+------------------------------------------------------------------------
+local interesses = {}         -- id -> ate quando vale (GetTime)
+local MAX_INTERESSE = 40      -- no maximo tantas pesquisas a mais por abertura do Leilao
+function L.AnotarInteresses(lista)
+    local ate = GetTime() + 2 * 3600
+    local n = 0
+    for id in tostring(lista):gmatch("(%d+)") do
+        n = n + 1
+        if n > 40 then break end
+        interesses[tonumber(id)] = ate
+    end
+end
+function L.Interesses() return interesses end
+
+-- Seus materiais que tem preco no Leilao, do mais valioso para o menos (no maximo 30).
+function L.MeusMateriais()
+    local Din = ns.Dinheiro
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    if not tab then return {} end
+    local soma = {}
+    for _, p in pairs((type(MagoGuiaDB) == "table" and MagoGuiaDB.posse) or {}) do
+        for id, x in pairs(p.itens or {}) do
+            if tab[id] and (x.n or 0) > 0 then soma[id] = (soma[id] or 0) + x.n * (tab[id][1] or 0) end
+        end
+    end
+    local t = {}
+    for id, v in pairs(soma) do t[#t + 1] = { id = id, v = v } end
+    table.sort(t, function(a, b) return a.v > b.v end)
+    local ids = {}
+    for k = 1, math.min(30, #t) do ids[k] = t[k].id end
+    return ids
+end
+
+local ultimoInteresse = -9999
+function L.ContarInteresses(forcar)
+    if not forcar and GetTime() - ultimoInteresse < 1800 then return false end
+    local n = ns.Ligado("precos_todos") and numeroCanal()
+    if not n or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false end
+    local ids = L.MeusMateriais()
+    if #ids == 0 then return false end
+    ultimoInteresse = GetTime()
+    pcall(C_ChatInfo.SendAddonMessage, PREFIXO, "I:" .. minhaFaccao() .. ":" .. table.concat(ids, ","), "CHANNEL", n)
+    return true
+end
+
+-- Ao abrir o Leilao: alem da bolsa, pesquisa seus materiais do banco e dos outros personagens
+-- e os materiais que os outros jogadores do Guia tem.
+function L.PesquisarInteresses()
+    if not leilaoAbertoAgora() or not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return 0 end
+    local ids, ja = {}, {}
+    local function por(id) if id and not ja[id] and #ids < MAX_INTERESSE then ja[id] = true; ids[#ids + 1] = id end end
+    if not ns.Ligado or ns.Ligado("alta_aviso") then for _, id in ipairs(L.MeusMateriais()) do por(id) end end
+    if ns.Ligado("precos_todos") or ns.Ligado("precos_grupo") then
+        local agora = GetTime()
+        for id, ate in pairs(interesses) do
+            if ate < agora then interesses[id] = nil else por(id) end
+        end
+    end
+    local busca = {}
+    for _, id in ipairs(ids) do
+        if not L.PrecoAgora({ id = id }) and not L.Buscando({ id = id }) then
+            local okK, chave = pcall(C_AuctionHouse.MakeItemKey, id)
+            if okK and chave then
+                busca[#busca + 1] = { id = id, nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(id) or ("item " .. id),
+                    chave = chave, mercadoria = true }
+            end
+        end
+    end
+    if #busca > 0 then L.Pesquisar(busca) end
+    return #busca
+end
+
 -- Com o Leilao aberto: pesquisa o preco de agora dos materiais e do que se fabrica.
 local function pesquisarDaProfissao(ids)
     if not leilaoAberto() or not C_AuctionHouse or not C_AuctionHouse.MakeItemKey then return end
@@ -1763,6 +1860,8 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
             C_Timer.After(12, function()
                 if pcall(L.EntrarCanal) and L.statusCanal.entrou then
                     C_Timer.After(3, function() pcall(L.PedirPrecos) end)
+                    C_Timer.After(6, function() pcall(L.ContarInteresses, true) end)
+                    if C_Timer.NewTicker then C_Timer.NewTicker(1800, function() pcall(L.ContarInteresses, true) end) end
                 end
             end)
         end
@@ -1791,6 +1890,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
     end
     if evento == "AUCTION_HOUSE_SHOW" then
         if C_Timer and ns.Ligado("anuncios") then C_Timer.After(1.5, L.PedirMeusAnuncios) end
+        if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses) end) end
         if not ns.Ligado("mercado_auto") then return end
         if C_Timer then C_Timer.After(0.1, function() L.Abrir("bolsa") end) else L.Abrir("bolsa") end
     elseif evento == "GET_ITEM_INFO_RECEIVED" then

@@ -276,7 +276,17 @@ function R.Lista()
         local x, br = tab[id], Din.BaseRecorde(id)
         local tem = R.Tenho(id)
         if x and tem > 0 and x[2] >= 2 then
+            -- O preco mais novo: o que voce viu agora no Leilao, depois o de um amigo (se mais novo que o arquivo), depois o arquivo.
             local preco = x[1]
+            local L = ns.Leilao
+            local agora = L and L.Agora and L.Agora(id)
+            if agora then
+                preco = agora
+            elseif L and L.DoGrupo then
+                local gp, gt = L.DoGrupo(id)
+                local meu = Din.TempoPrecos and Din.TempoPrecos()
+                if gp and gt and gt > (meu or 0) then preco = gp end
+            end
             -- Com uma semana de giro: em alta = bem acima do preco normal, num item que vende.
             -- Sem giro ainda: o criterio antigo (perto do maior preco ja visto).
             local g = Din.Giro and Din.Giro(id)
