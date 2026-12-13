@@ -122,7 +122,10 @@ function Din.Leilao(itemID, link)
     local tab = Din.PrecosProprios()
     local x = tab and tab[itemID]
     local N = naowh()
-    if x and (not dele or meu >= dele or not N) then
+    -- Preco visto agora no Leilao (o Guia pesquisa ao abrir): vale mais que qualquer arquivo.
+    local visto = ns.Leilao and ns.Leilao.Visto and ns.Leilao.Visto(itemID)
+    if visto then return math.floor(visto * CORTE), nil, true, visto end
+    if x and (not dele or (meu or 0) >= dele or not N) then
         preco, anuncios = x[1], x[2]
     elseif N then
         local ok, p = chamar(N.AuctionPrice, itemID, link)
@@ -196,13 +199,13 @@ function Din.OndeVender(i, link, motivo)
     -- Comerciante so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
     local melhorLeilao = leilao and confiavel and leilao > loja
     if desenc and desenc > loja and (not melhorLeilao or desenc > leilao) and (desenc - loja) >= 50 then
-        return "DESENCANTAR", "Desencante: rende ~" .. Din.Moedas(desenc) .. " a unidade (no Comerciante, " .. Din.Moedas(loja) .. ")." .. fim
+        return "DESENCANTAR", "rende ~" .. Din.Moedas(desenc) .. " a unidade (no NPC, " .. Din.Moedas(loja) .. ")." .. fim
     end
     if melhorLeilao then
-        return "LEILAO", "Venda por ~" .. Din.Moedas(leilao) .. " a unidade, já sem a taxa. No Comerciante, só " .. Din.Moedas(loja) .. "." .. fim
+        return "LEILAO", "por ~" .. Din.Moedas(leilao) .. " a unidade, já sem a taxa. No NPC, só " .. Din.Moedas(loja) .. "." .. fim
     end
     if loja <= 0 then
-        if leilao then return "LEILAO", "Venda por ~" .. Din.Moedas(leilao) .. " a unidade. O Comerciante não compra." .. fim end
+        if leilao then return "LEILAO", "por ~" .. Din.Moedas(leilao) .. " a unidade. O NPC não compra." .. fim end
         return nil
     end
     local extra = ""
@@ -211,7 +214,7 @@ function Din.OndeVender(i, link, motivo)
     elseif leilao then
         extra = (leilao < loja and " O Leilão paga menos: ~" or " O Leilão paga o mesmo: ~") .. Din.Moedas(leilao) .. "."
     end
-    return "VENDER", "no Comerciante por " .. Din.Moedas(loja) .. " a unidade." .. extra .. fim
+    return "VENDER", "por " .. Din.Moedas(loja) .. " a unidade." .. extra .. fim
 end
 
 ------------------------------------------------------------------------
@@ -298,7 +301,7 @@ function Din.Recomendacoes(e, add)
     end
     -- Plano calculado direto dos dados (nao precisa abrir janela nenhuma).
     local niveis = Din.NiveisProfissoes()
-    for _, pf in ipairs(Din.PROFS) do
+    for _, pf in ipairs(Din.ProfsDoPersonagem()) do
         local n = niveis[pf.linha]
         if n and (n.nivel or 0) > 0 then
             local ok, plano = pcall(Din.PlanoProfissao, pf.linha, n.nivel, n.max)
@@ -330,6 +333,34 @@ Din.PROFS = {
     { linha = 185, nome = "Culinária" },
     { linha = 129, nome = "Primeiros Socorros" },
 }
+
+-- Profissoes que o personagem tem de verdade (qualquer classe), mais Culinaria e Primeiros Socorros.
+-- So entram as que tem receita para mostrar (coleta, pesca e arqueologia ficam de fora). Maximo 4.
+local NOMES_PROF = { [164] = "Ferraria", [165] = "Couraria", [171] = "Alquimia", [197] = "Alfaiataria", [202] = "Engenharia",
+    [333] = "Encantamento", [755] = "Joalheria", [773] = "Escrivania", [185] = "Culinária", [129] = "Primeiros Socorros" }
+function Din.ProfsDoPersonagem()
+    local t, tem = {}, {}
+    local function por(linha, nome, icone)
+        if tem[linha] or #t >= 4 or not NOMES_PROF[linha] then return end
+        tem[linha] = true
+        t[#t + 1] = { linha = linha, nome = nome or NOMES_PROF[linha], icone = icone }
+    end
+    if type(GetProfessions) == "function" then
+        local r = { pcall(GetProfessions) }
+        if r[1] then
+            for i = 2, 6 do
+                if r[i] then
+                    local ok, nome, icone, _, _, _, _, linha = chamar(GetProfessionInfo, r[i])
+                    if ok and type(linha) == "number" then por(linha, nome, icone) end
+                end
+            end
+        end
+    end
+    -- Sem profissao principal: o Mago ve as do caminho dele; as outras classes so as secundarias.
+    if ns.ehMago and #t == 0 then por(197); por(333) end
+    por(185); por(129)
+    return t
+end
 
 local nomesPedidos = {}
 local function nomeItem(id)
@@ -514,7 +545,7 @@ end
 function Din.TextoMats(x)
     local t = {}
     for _, m in ipairs(x.mats or {}) do
-        t[#t + 1] = m.n .. " " .. (nomeItem(m.id) or "?") .. ((m.onde == "loja") and " (comerciante)" or "")
+        t[#t + 1] = m.n .. " " .. (nomeItem(m.id) or "?") .. ((m.onde == "loja") and " (NPC)" or "")
             .. (m.tem > 0 and (" |cff66ff66tem " .. m.tem .. "|r") or "")
     end
     return table.concat(t, ", ")

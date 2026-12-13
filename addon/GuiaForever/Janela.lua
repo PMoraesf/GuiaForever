@@ -192,12 +192,26 @@ end
 ------------------------------------------------------------------------
 -- Titulo conforme a classe e o genero: "GUIA DO CAÇADOR", "GUIA DA CAÇADORA", "GUIA DA MAGA"...
 -- O nome da classe ja vem no feminino do jogo para personagens femininas; so falta o artigo.
-function J.TituloPadrao()
+-- Maiuscula que entende acento (o string.upper do jogo deixa "ç", "á"... minusculos).
+local ACENTOS = { ["á"] = "Á", ["à"] = "À", ["â"] = "Â", ["ã"] = "Ã", ["é"] = "É", ["ê"] = "Ê", ["í"] = "Í",
+    ["ó"] = "Ó", ["ô"] = "Ô", ["õ"] = "Õ", ["ú"] = "Ú", ["ü"] = "Ü", ["ç"] = "Ç" }
+function J.Maiusculas(t)
+    t = string.upper(t or "")
+    for de, para in pairs(ACENTOS) do t = t:gsub(de, para) end
+    return t
+end
+
+-- Titulo com a classe e o genero de quem joga: TituloDe("MERCADO") -> "MERCADO DA CAÇADORA".
+function J.TituloDe(base)
     local okC, nome = pcall(UnitClass, "player")
     local okS, sexo = pcall(UnitSex, "player")
     local feminino = okS and sexo == 3
-    if not (okC and nome) then return feminino and "GUIA DA SUA CLASSE" or "GUIA DO SEU PERSONAGEM" end
-    return (feminino and "GUIA DA " or "GUIA DO ") .. string.upper(nome)
+    if not (okC and nome) then return base end
+    return base .. (feminino and " DA " or " DO ") .. J.Maiusculas(nome)
+end
+
+function J.TituloPadrao()
+    return J.TituloDe("GUIA")
 end
 
 function J.Criar()

@@ -212,7 +212,7 @@ function R.Gerar(e)
         if not c or c <= 0 or not Din then return "" end
         local t = " Custa " .. Din.Moedas(c) .. "."
         if e.cobre and e.cobre < c then
-            t = t .. " Você tem " .. Din.Moedas(e.cobre) .. ": venda seus itens no comerciante antes."
+            t = t .. " Você tem " .. Din.Moedas(e.cobre) .. ": venda seus itens no NPC antes."
         end
         return t
     end
@@ -311,11 +311,11 @@ function R.Gerar(e)
         if nv > 0 then
             local qtos = nv .. (nv == 1 and " item" or " itens")
             if e.comerciante then
-                add("vender", 99, "Comerciante aberto: clique em \"Vender o que não serve\" ao lado da janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(it.valorVenda) .. ").", true)
+                add("vender", 99, "NPC aberto: clique em \"Vender o que não serve\" ao lado da janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(it.valorVenda) .. ").", true)
             elseif it.livres <= 3 then
-                add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um comerciante e venda " .. qtos .. " com o botão do Guia.")
+                add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " com o botão do Guia.")
             else
-                add("vender", 25, "No próximo comerciante, venda " .. qtos .. " (" .. ns.Itens.Moedas(it.valorVenda) .. "). Passe o mouse num item para ver o que fazer com ele.")
+                add("vender", 25, "No próximo NPC, venda " .. qtos .. " (" .. ns.Itens.Moedas(it.valorVenda) .. "). Passe o mouse num item para ver o que fazer com ele.")
             end
         end
         local function nomesDe(lista) local t = {} for _, x in ipairs(lista) do t[#t + 1] = x.nome end return t end

@@ -217,11 +217,11 @@ function G.Gerar()
             if qtos > 0 then
                 local comerciante = MerchantFrame and MerchantFrame:IsShown()
                 if comerciante then
-                    add("vender", 99, "Comerciante aberto: clique em \"Vender o que não serve\" ao lado da janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(it.valorVenda) .. ").", true)
+                    add("vender", 99, "NPC aberto: clique em \"Vender o que não serve\" ao lado da janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(it.valorVenda) .. ").", true)
                 elseif it.livres <= 3 then
-                    add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um comerciante e venda " .. qtos .. " itens.")
+                    add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " itens.")
                 else
-                    add("vender", 25, "No próximo comerciante, venda " .. qtos .. " itens (" .. ns.Itens.Moedas(it.valorVenda) .. ").")
+                    add("vender", 25, "No próximo NPC, venda " .. qtos .. " itens (" .. ns.Itens.Moedas(it.valorVenda) .. ").")
                 end
             end
             if #it.leilao > 0 then

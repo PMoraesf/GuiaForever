@@ -56,6 +56,10 @@ local vivo = {}               -- id -> { preco (menor por unidade, nil se ningue
 local fila = {}               -- itens esperando pesquisa
 local pesquisa                -- { item, loc, mercadoria, chave, quando }
 local postando                -- { item, loc, preco, recebe, qtd, como }
+local visto = {}              -- id -> { anuncio (preco que o Guia anunciaria), quando }: dura 1 hora, para a dica da bolsa
+local conhecidos = {}         -- id -> item da bolsa (para aproveitar pesquisas de outros addons)
+local tentativas = {}         -- id -> quantas vezes a pesquisa falhou
+local aguardando             -- anuncio que o jogo pediu para confirmar: espera o segundo clique
 local confirmarBarato = {}    -- id -> momento do primeiro clique quando o preco de agora esta muito baixo
 
 local function leilaoAbertoAgora()
@@ -106,7 +110,7 @@ local function precoPara(item, v)
     local ref = precoDoArquivo(item)
     if not ref then return nil end
     if v and v.respondeu then return ref, "ninguém está vendendo agora; usei o preço de mercado" end
-    return ref, "o Leilão não respondeu; usei o preço de mercado"
+    return nil
 end
 L.PrecoPara = function(item)
     local v = L.PrecoAgora(item)
@@ -130,7 +134,7 @@ local function menorDeAgora(p)
         for k = 1, math.min(n, 20) do
             local ok, info = pcall(ah.GetItemSearchResultInfo, p.chave, k)
             if ok and type(info) == "table" and info.buyoutAmount and info.buyoutAmount > 0 then
-                local cada = math.floor(info.buyoutAmount / math.max(1, info.quantity or 1))
+                local cada = info.buyoutAmount   -- ja e o preco de UMA unidade
                 if not menor or cada < menor then menor, meu = cada, (info.containsOwnerItem or info.containsAccountItem) and true or false end
             end
         end
@@ -144,15 +148,28 @@ local function terminarPesquisa(viu)
     local p = pesquisa
     if not p then return end
     pesquisa = nil
-    local menor, meu
-    if viu then menor, meu = menorDeAgora(p) end
-    vivo[p.item.id] = { preco = menor, meu = meu, quando = GetTime(), respondeu = viu and true or false }
+    if not viu then
+        -- Sem resposta: tenta de novo mais tarde (ate 3 vezes). Nunca anuncia sem ver o Leilao.
+        tentativas[p.item.id] = (tentativas[p.item.id] or 0) + 1
+        if tentativas[p.item.id] < 3 then fila[#fila + 1] = p.item end
+        atualizarDepois()
+        if C_Timer then C_Timer.After(1, proximaPesquisa) end
+        return
+    end
+    tentativas[p.item.id] = nil
+    local menor, meu = menorDeAgora(p)
+    vivo[p.item.id] = { preco = menor, meu = meu, quando = GetTime(), respondeu = true }
+    if menor then
+        local anuncio = precoPara(p.item, vivo[p.item.id])
+        if anuncio then visto[p.item.id] = { anuncio = anuncio, quando = GetTime() } end
+    end
     atualizarDepois()
     if C_Timer then C_Timer.After(0.3, proximaPesquisa) end
 end
 
+local esperaMarcada = false
 proximaPesquisa = function()
-    if pesquisa or not leilaoAbertoAgora() then return end
+    if pesquisa or postando or not leilaoAbertoAgora() then return end
     local item = table.remove(fila, 1)
     while item and L.PrecoAgora(item) do item = table.remove(fila, 1) end
     if not item then return end
@@ -162,7 +179,10 @@ proximaPesquisa = function()
     local okR, pronto = pcall(ah.IsThrottledMessageSystemReady)
     if okR and pronto == false then
         table.insert(fila, 1, item)
-        if C_Timer then C_Timer.After(0.5, proximaPesquisa) end
+        if C_Timer and not esperaMarcada then
+            esperaMarcada = true
+            C_Timer.After(0.5, function() esperaMarcada = false; proximaPesquisa() end)
+        end
         return
     end
     local mercadoria = ehMercadoria(loc)
@@ -175,7 +195,7 @@ proximaPesquisa = function()
     local ordem = { { sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0, reverseSort = false } }
     local ok = chave and pcall(ah.SendSearchQuery, chave, ordem, true)
     if not ok then
-        vivo[item.id] = { quando = GetTime(), respondeu = false }
+        tentativas[item.id] = (tentativas[item.id] or 0) + 1
         atualizarDepois()
         return proximaPesquisa()
     end
@@ -187,7 +207,8 @@ end
 -- Coloca itens na fila de pesquisa (os que ainda nao tem preco de agora).
 function L.Pesquisar(itens, primeiro)
     for _, x in ipairs(itens or {}) do
-        if x.id and not L.PrecoAgora(x) and not L.Buscando(x) then
+        if x.id then conhecidos[x.id] = x end
+        if x.id and not L.PrecoAgora(x) and not L.Buscando(x) and (tentativas[x.id] or 0) < 3 then
             if primeiro then table.insert(fila, 1, x) else fila[#fila + 1] = x end
         end
     end
@@ -197,6 +218,18 @@ end
 -- Resposta da pesquisa (chamada pelos eventos do Leilao).
 function L.ResultadoPesquisa(evento, a1)
     local p = pesquisa
+    if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" and a1 and (not p or a1 ~= p.item.id) and conhecidos[a1] then
+        -- Outro addon (ou o proprio jogo) pesquisou um item da sua bolsa: aproveita o preco.
+        local item = conhecidos[a1]
+        local menor, meu = menorDeAgora({ mercadoria = true, item = item })
+        vivo[a1] = { preco = menor, meu = meu, quando = GetTime(), respondeu = true }
+        if menor then
+            local anuncio = precoPara(item, vivo[a1])
+            if anuncio then visto[a1] = { anuncio = anuncio, quando = GetTime() } end
+        end
+        atualizarDepois()
+        return
+    end
     if not p then return end
     if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" and p.mercadoria and a1 == p.item.id then
         terminarPesquisa(true)
@@ -219,6 +252,7 @@ local function fimDoAnuncio(deuCerto)
         avisar("o jogo não deixou anunciar " .. p.item.nome .. ". Clique de novo; se continuar, anuncie pela aba Vender do Leilão.")
     end
     atualizarDepois()
+    if C_Timer then C_Timer.After(0.5, proximaPesquisa) end
 end
 L.FimDoAnuncio = fimDoAnuncio
 L.Postando = function() return postando end
@@ -239,10 +273,19 @@ local function postar(item, loc, mercadoria, preco, como)
     end
     local recebe = math.floor(preco * qtd * 0.95)
     if deposito and deposito >= recebe - (item.lojaCada or 0) * qtd then
-        avisar(item.nome .. ": a taxa para anunciar (" .. moedas(deposito) .. ") come o lucro. Venda no comerciante.")
+        avisar(item.nome .. ": a taxa para anunciar (" .. moedas(deposito) .. ") come o lucro. Venda no NPC.")
+        return
+    end
+    if deposito and GetMoney and GetMoney() < deposito then
+        avisar("você não tem " .. moedas(deposito) .. " para a taxa de anunciar " .. item.nome .. ".")
         return
     end
 
+    local function contar()
+        local okC, n = pcall(C_Item.GetItemCount, item.id)
+        return (okC and type(n) == "number") and n or nil
+    end
+    local antes = contar()
     local ok, precisaConfirmar
     if mercadoria then
         ok, precisaConfirmar = pcall(ah.PostCommodity, loc, dur, qtd, preco)
@@ -250,18 +293,30 @@ local function postar(item, loc, mercadoria, preco, como)
         ok, precisaConfirmar = pcall(ah.PostItem, loc, dur, qtd, nil, preco)
     end
     if not ok then avisar("o jogo recusou o anúncio de " .. item.nome .. ".") return end
+    local meu = { item = item, loc = loc, preco = preco, recebe = recebe, qtd = qtd, como = como, antes = antes,
+        mercadoria = mercadoria, dur = dur, quando = GetTime() }
     if precisaConfirmar then
-        if mercadoria then pcall(ah.ConfirmPostCommodity, loc, dur, qtd, preco)
-        else pcall(ah.ConfirmPostItem, loc, dur, qtd, nil, preco) end
+        -- O jogo tem um aviso para este anuncio: so confirma no segundo clique da pessoa.
+        aguardando = meu
+        avisar(item.nome .. ": o jogo pede confirmação para anunciar por " .. moedas(preco) .. " a unidade. Clique de novo em até 20 s para confirmar.")
+        return
     end
-    local meu = { item = item, loc = loc, preco = preco, recebe = recebe, qtd = qtd, como = como }
+    L.Acompanhar(meu)
+end
+
+-- Espera o jogo confirmar o anuncio (evento) ou, depois de 4 s, confere se a quantidade na bolsa caiu.
+function L.Acompanhar(meu)
     postando = meu
     if C_Timer then
-        C_Timer.After(2.5, function()
+        C_Timer.After(4, function()
             if postando ~= meu then return end
-            local okE, existe = pcall(C_Item.DoesItemExist, loc)
-            local okI, id = pcall(C_Item.GetItemID, loc)
-            fimDoAnuncio(not (okE and existe and okI and id == item.id))
+            local okC, depois = pcall(C_Item.GetItemCount, meu.item.id)
+            if meu.antes and okC and type(depois) == "number" then
+                fimDoAnuncio(depois <= meu.antes - meu.qtd)
+            else
+                local okE, existe = pcall(C_Item.DoesItemExist, meu.loc)
+                fimDoAnuncio(not (okE and existe))
+            end
         end)
     end
 end
@@ -272,6 +327,20 @@ function L.Anunciar(item)
     if not ah or not ah.PostItem then avisar("este jogo não deixa anunciar por aqui.") return end
     if not leilaoAbertoAgora() then avisar("abra o Leilão primeiro.") return end
     if postando then avisar("espere o anúncio anterior terminar.") return end
+    -- Segundo clique de um anuncio que o jogo pediu para confirmar.
+    if aguardando and aguardando.item.id == item.id and GetTime() - aguardando.quando <= 20 then
+        local a = aguardando
+        aguardando = nil
+        local ok
+        if a.mercadoria then ok = pcall(ah.ConfirmPostCommodity, a.loc, a.dur, a.qtd, a.preco)
+        else ok = pcall(ah.ConfirmPostItem, a.loc, a.dur, a.qtd, nil, a.preco) end
+        if not ok then avisar("o jogo recusou o anúncio de " .. item.nome .. ".") return end
+        L.Acompanhar(a)
+        return
+    end
+    aguardando = nil
+    local okR, pronto = pcall(ah.IsThrottledMessageSystemReady)
+    if okR and pronto == false then avisar("o Leilão está ocupado, clique de novo em 1 segundo.") return end
     local loc = localDe(item)
     if not loc then avisar("o item saiu do lugar. Feche e abra o Leilão.") return end
 
@@ -283,9 +352,18 @@ function L.Anunciar(item)
         return
     end
     local preco, como = precoPara(item, v)
-    if not preco then avisar("sem preço para " .. item.nome .. ".") return end
+    if not preco then
+        if not v.respondeu then
+            tentativas[item.id] = nil
+            L.Pesquisar({ item }, true)
+            avisar("o Leilão não respondeu sobre " .. item.nome .. ". Vendo de novo, clique em 1 segundo.")
+        else
+            avisar("sem preço para " .. item.nome .. ".")
+        end
+        return
+    end
     if math.floor(preco * 0.95) <= (item.lojaCada or 0) then
-        avisar(item.nome .. ": agora o Leilão paga menos que o comerciante (" .. moedas(item.lojaCada or 0) .. "). Venda no comerciante.")
+        avisar(item.nome .. ": agora o Leilão paga menos que o NPC (" .. moedas(item.lojaCada or 0) .. "). Venda no NPC.")
         return
     end
     -- Alguem vendendo muito barato: pede um segundo clique antes de acompanhar.
@@ -303,9 +381,15 @@ function L.Anunciar(item)
     postar(item, loc, ehMercadoria(loc), preco, como)
 end
 
+-- Preco que o Guia anunciaria, visto no Leilao na ultima hora (nil se nao viu).
+function L.Visto(id)
+    local v = id and visto[id]
+    if v and GetTime() - v.quando <= 3600 then return v.anuncio end
+end
+
 function L.LimparPesquisas()
-    fila, pesquisa, postando = {}, nil, nil
-    vivo = {}
+    fila, pesquisa, postando, aguardando = {}, nil, nil, nil
+    vivo, tentativas, conhecidos = {}, {}, {}
 end
 
 ------------------------------------------------------------------------
@@ -450,7 +534,8 @@ local function criar()
 
     local titulo = E.texto(painel, "GameFontNormal", nil, E.OURO[1], E.OURO[2], E.OURO[3])
     titulo:SetPoint("TOPLEFT", MARGEM, -10)
-    titulo:SetText("MERCADO")
+    titulo:SetText(ns.Janela.TituloDe and ns.Janela.TituloDe("MERCADO") or "MERCADO")
+    painel.titulo = titulo
     painel.idade = E.texto(painel, "GameFontDisableSmall", nil)
     painel.idade:SetPoint("TOPRIGHT", -30, -12)
     painel.idade:SetJustifyH("RIGHT")
@@ -473,28 +558,28 @@ local function criar()
     base:SetPoint("TOPRIGHT", -MARGEM, -50)
     E.cor(base, 1, 1, 1, 0.08)
 
-    -- Escolha da profissao: quatro icones, o escolhido aceso.
+    -- Escolha da profissao: ate quatro icones (as profissoes do personagem), o escolhido aceso.
     subAbas = {}
-    for k, pf in ipairs(ns.Dinheiro.PROFS) do
+    for k = 1, 4 do
         local b = CreateFrame("Button", nil, painel)
         b:SetSize(30, 30)
         b:SetPoint("TOPLEFT", MARGEM + (k - 1) * 36, TOPO_CONTEUDO - 4)
         b.icone = b:CreateTexture(nil, "ARTWORK")
         b.icone:SetAllPoints()
         b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        b.icone:SetTexture(ICONE_PROF[pf.linha])
         b.borda = b:CreateTexture(nil, "OVERLAY")
         b.borda:SetPoint("TOPLEFT", -2, 2)
         b.borda:SetPoint("BOTTOMRIGHT", 2, -2)
         E.cor(b.borda, E.OURO[1], E.OURO[2], E.OURO[3], 0.35)
         b.borda:SetDrawLayer("BACKGROUND", 3)
-        b:SetScript("OnClick", function() profEscolhida = pf.linha; L.Atualizar() end)
+        b:SetScript("OnClick", function(self) if self.prof then profEscolhida = self.prof.linha; L.Atualizar() end end)
         b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(pf.nome, 1, 0.82, 0.35); GameTooltip:Show()
+            if not self.prof then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(self.prof.nome, 1, 0.82, 0.35); GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         b:Hide()
-        subAbas[pf.linha] = b
+        subAbas[k] = b
     end
 
     -- Cabecalho da profissao: nome, nivel e barra de progresso.
@@ -526,6 +611,13 @@ local function criar()
 end
 
 local function idadeTexto()
+    -- Com o Leilao aberto, o que vale e o preco lido agora.
+    if leilaoAberto() then
+        if pesquisa or #fila > 0 then return "|cffffd100lendo o Leilão...|r" end
+        for _, v in pairs(vivo) do
+            if v.respondeu and GetTime() - v.quando <= VALIDADE then return "|cff66ff66preços de agora|r" end
+        end
+    end
     local meu, dele = ns.Dinheiro.TempoPrecos()
     local t = math.max(meu or 0, dele or 0)
     if t <= 0 or not GetServerTime then return "" end
@@ -583,13 +675,13 @@ end
 ------------------------------------------------------------------------
 -- Aba Bolsa
 ------------------------------------------------------------------------
-local DESTINO = { LEILAO = DOURADO .. "Leilão|r", VENDER = VERDE_LOJA .. "Comerciante|r", DESENCANTAR = LILAS .. "Desencantar|r" }
+local DESTINO = { LEILAO = DOURADO .. "Leilão|r", VENDER = VERDE_LOJA .. "NPC|r", DESENCANTAR = LILAS .. "Desencantar|r" }
 
 local function abaBolsa()
     local nivel = UnitLevel and UnitLevel("player") or 1
     local ok, r = pcall(ns.Itens.Analisar, nivel)
     if not ok or type(r) ~= "table" then return end
-    local aberto = leilaoAberto()
+    local aberto = leilaoAberto() and ns.Ligado("leilao")
 
     local grupos = { LEILAO = {}, DESENCANTAR = {}, VENDER = {} }
     local totalLoja, totalMelhor = 0, 0
@@ -633,7 +725,7 @@ local function abaBolsa()
                 if o[1] == "LEILAO" and aberto then
                     local preco = L.PrecoPara(x)
                     if preco and math.floor(preco * 0.95) <= (x.lojaCada or 0) then
-                        d.sub = AMARELO .. "agora paga menos que o comerciante|r"
+                        d.sub = AMARELO .. "agora paga menos que o NPC|r"
                         d.apagado = true
                     elseif preco then
                         d.sub = "anunciar por " .. DOURADO .. moedas(preco) .. "|r" .. (qtd > 1 and " a unidade" or "")
@@ -645,7 +737,7 @@ local function abaBolsa()
                         d.sub = "clique para ver o preço de agora"
                     end
                 elseif o[1] ~= "VENDER" then
-                    d.sub = "comerciante paga " .. moedas((x.lojaCada or 0) * qtd)
+                    d.sub = "NPC paga " .. moedas((x.lojaCada or 0) * qtd)
                     d.valor2 = "+" .. moedas(math.max(0, x.valorTotal - (x.lojaCada or 0) * qtd))
                 else
                     d.sub = qtd > 1 and (moedas(x.lojaCada or 0) .. " cada") or ""
@@ -683,7 +775,7 @@ local function abaBolsa()
         C_Timer.After(0.1, function() L.Pesquisar(grupos.LEILAO) end)
     end
     if totalMelhor > totalLoja then
-        textoFinal("Seguindo o Guia você ganha " .. VERDE .. moedas(totalMelhor) .. "|r" .. CINZA .. ", em vez de " .. moedas(totalLoja) .. " vendendo tudo no comerciante.|r")
+        textoFinal("Seguindo o Guia você ganha " .. VERDE .. moedas(totalMelhor) .. "|r" .. CINZA .. ", em vez de " .. moedas(totalLoja) .. " vendendo tudo no NPC.|r")
     end
 end
 
@@ -694,12 +786,12 @@ local function dicaReceita(x)
     local Din = ns.Dinheiro
     local t = {}
     for _, m in ipairs(x.mats or {}) do
-        t[#t + 1] = m.n .. "x " .. (Din.NomeItem(m.id) or "?") .. "  " .. CINZA .. (m.onde == "loja" and "comerciante " or "Leilão ")
+        t[#t + 1] = m.n .. "x " .. (Din.NomeItem(m.id) or "?") .. "  " .. CINZA .. (m.onde == "loja" and "NPC " or "Leilão ")
             .. moedas((m.cada or 0) * m.n) .. "|r" .. (m.tem > 0 and (VERDE .. "  você tem " .. m.tem .. "|r") or "")
     end
     t[#t + 1] = " "
     t[#t + 1] = "Custo dos materiais: " .. moedas(x.custo)
-    if x.revenda > 0 then t[#t + 1] = "Revenda: " .. moedas(x.revenda) .. (x.vendeLeilao and " no Leilão" or " no comerciante") end
+    if x.revenda > 0 then t[#t + 1] = "Revenda: " .. moedas(x.revenda) .. (x.vendeLeilao and " no Leilão" or " no NPC") end
     if x.aprender > 0 then t[#t + 1] = AMARELO .. "Aprenda no instrutor: " .. moedas(x.aprender) .. "|r" end
     if x.pode and x.pode > 0 then t[#t + 1] = VERDE .. "Dá para fazer " .. x.pode .. " agora.|r" end
     return t
@@ -716,14 +808,25 @@ end
 
 local function abaProf()
     local Din = ns.Dinheiro
-    for l, b in pairs(subAbas) do
-        b:Show()
-        b.icone:SetDesaturated(l ~= profEscolhida)
-        b.icone:SetAlpha(l == profEscolhida and 1 or 0.55)
-        b.borda:SetAlpha(l == profEscolhida and 1 or 0)
-    end
+    local lista = Din.ProfsDoPersonagem()
     local nome
-    for _, pf in ipairs(Din.PROFS) do if pf.linha == profEscolhida then nome = pf.nome end end
+    for _, pf in ipairs(lista) do if pf.linha == profEscolhida then nome = pf.nome end end
+    if not nome and lista[1] then profEscolhida, nome = lista[1].linha, lista[1].nome end
+    if not nome then textoFinal(CINZA .. "Nenhuma profissão para mostrar.|r") return end
+    for k, b in ipairs(subAbas) do
+        local pf = lista[k]
+        b.prof = pf
+        if pf then
+            ICONE_PROF[pf.linha] = ICONE_PROF[pf.linha] or pf.icone or 134400
+            b.icone:SetTexture(ICONE_PROF[pf.linha])
+            b:Show()
+            b.icone:SetDesaturated(pf.linha ~= profEscolhida)
+            b.icone:SetAlpha(pf.linha == profEscolhida and 1 or 0.55)
+            b.borda:SetAlpha(pf.linha == profEscolhida and 1 or 0)
+        else
+            b:Hide()
+        end
+    end
     local n = Din.NiveisProfissoes()[profEscolhida]
     local nivel, max = n and n.nivel or 0, n and n.max or 75
     cabecalho:Show()
@@ -811,10 +914,10 @@ local function abaMat()
                 d.sub = AMARELO .. "guarde|r  ·  usa em " .. USO[m.uso]
                 guardar[#guardar + 1] = d
             elseif liq and confiavel and liq > loja then
-                d.sub = DOURADO .. "Leilão|r  ·  comerciante paga " .. moedas(loja)
+                d.sub = DOURADO .. "Leilão|r  ·  NPC paga " .. moedas(loja)
                 vender[#vender + 1] = d
             else
-                d.sub = VERDE_LOJA .. "comerciante|r  ·  paga " .. moedas(loja)
+                d.sub = VERDE_LOJA .. "NPC|r  ·  paga " .. moedas(loja)
                 vender[#vender + 1] = d
             end
         end
@@ -873,7 +976,8 @@ end
 local nomesPendentes = false
 local ev = CreateFrame("Frame")
 for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "SKILL_LINES_CHANGED",
-    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED" }) do
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+    "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1)
@@ -885,8 +989,12 @@ ev:SetScript("OnEvent", function(_, evento, a1)
         if L.Postando() then L.FimDoAnuncio(true) end
         return
     end
-    if evento == "ADDON_ACTION_BLOCKED" then
+    if evento == "ADDON_ACTION_BLOCKED" or evento == "ADDON_ACTION_FORBIDDEN" then
         if a1 == ADDON and L.Postando() then L.FimDoAnuncio(false) end
+        return
+    end
+    if evento == "AUCTION_HOUSE_POST_ERROR" or evento == "AUCTION_HOUSE_SHOW_ERROR" then
+        if L.Postando() then L.FimDoAnuncio(false) end
         return
     end
     if evento == "AUCTION_HOUSE_SHOW" then

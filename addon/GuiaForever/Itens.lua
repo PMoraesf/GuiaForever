@@ -172,7 +172,7 @@ function It.Classificar(link, nivel)
 
     if i.qualidade == 0 then
         if semValor then return nil end
-        return "VENDER", "no Comerciante" .. (Din and (" por " .. Din.Moedas(i.preco) .. " a unidade") or "") .. ". Item cinza só serve para vender.", i
+        return "VENDER", (Din and ("por " .. Din.Moedas(i.preco) .. " a unidade. ") or "") .. "Item cinza só serve para vender.", i
     end
 
     -- Outras classes: so conselho de dinheiro para materiais (equipamento depende da classe e da build).
@@ -184,7 +184,8 @@ function It.Classificar(link, nivel)
     local usa = magoUsa(i)
     if usa == false then
         local tipo = (i.classe == ARMA) and "esta arma." or "esta armadura."
-        return onde("Mago não usa " .. tipo)
+        local okC, classe = chamar(UnitClass, "player")
+        return onde(((okC and classe) or "Mago") .. " não usa " .. tipo)
     end
     if usa == true then
         local melhor, nomeLugar, atual, obs = comparar(i, link)
@@ -228,7 +229,7 @@ local function lerEspaco(bolsa, espaco)
     if not ok or type(d) ~= "table" then return nil end
     local link = d.hyperlink
     if not link or secreto(link) then return nil end
-    return link, d.stackCount or 1, d.hasNoValue, d.itemID
+    return link, d.stackCount or 1, d.hasNoValue, d.itemID, d.isBound
 end
 
 function It.Analisar(nivel)
@@ -248,11 +249,16 @@ function It.Analisar(nivel)
         n = (ok and type(n) == "number") and n or 0
         r.total = r.total + n
         for espaco = 1, n do
-            local link, qtd, semValor = lerEspaco(bolsa, espaco)
+            local link, qtd, semValor, _, vinculado = lerEspaco(bolsa, espaco)
             if not link then
                 r.livres = r.livres + 1
             else
                 local codigo, texto, i = It.Classificar(link, nivel)
+                -- Item vinculado ao personagem nao pode ir ao Leilao: vai para o NPC.
+                if codigo == "LEILAO" and vinculado and i then
+                    codigo = "VENDER"
+                    texto = "por " .. (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco or 0) or "?") .. " a unidade. Item vinculado não pode ir ao Leilão."
+                end
                 local item = { bolsa = bolsa, espaco = espaco, link = link, qtd = qtd,
                     nome = i and i.nome or "?", textura = i and i.textura, texto = texto,
                     id = i and i.id, qualidade = i and i.qualidade, lojaCada = i and i.preco or 0 }
@@ -296,7 +302,7 @@ local COR_DECISAO = {
     FUTURO = { 0.80, 0.80, 0.85 },       -- prata: guardar
     GUARDAR = { 0.80, 0.80, 0.85 },
 }
-local ROTULO = { VENDER = "VENDER", LEILAO = "LEILÃO", DESENCANTAR = "DESENCANTAR", EQUIPAR = "EQUIPAR",
+local ROTULO = { VENDER = "VENDA NO NPC", LEILAO = "VENDA NO LEILÃO", DESENCANTAR = "DESENCANTE", EQUIPAR = "EQUIPAR",
     FUTURO = "GUARDAR", GUARDAR = "GUARDAR" }
 local function hex(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
 local CORES = {}
@@ -425,7 +431,9 @@ local function venderTudo()
     local okN, nivel = chamar(UnitLevel, "player")
     local r = It.Analisar(okN and nivel or 1)
     local fila = {}
-    for _, item in ipairs(r.vender) do fila[#fila + 1] = item end
+    -- Sem precos carregados, so vende item cinza (nada de valor vai embora por engano).
+    local temPrecos = ns.Dinheiro and ns.Dinheiro.TemPrecos and ns.Dinheiro.TemPrecos()
+    for _, item in ipairs(r.vender) do if temPrecos or item.qualidade == 0 then fila[#fila + 1] = item end end
     if #fila == 0 then dizer("Nada para vender.") return end
     vendendo = true
     local vendidos, total = 0, 0
@@ -437,7 +445,7 @@ local function venderTudo()
         if not item or emCombate or not comercianteAberto() then
             vendendo = false
             if vendidos > 0 then
-                dizer("Vendi " .. vendidos .. (vendidos == 1 and " item" or " itens") .. " por " .. moedas(total) .. ". Se vendeu algo errado, recompre na aba Recomprar do comerciante.")
+                dizer("Vendi " .. vendidos .. (vendidos == 1 and " item" or " itens") .. " por " .. moedas(total) .. ". Se vendeu algo errado, recompre na aba Recomprar do NPC.")
             end
             if ns.Pedir then ns.Pedir("bolsas", 0.3) end
             return

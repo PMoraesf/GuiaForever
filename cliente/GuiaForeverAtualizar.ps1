@@ -7,10 +7,13 @@
 param([string]$Pasta, [switch]$Repetir)
 
 $ErrorActionPreference = 'Stop'
-$PASTA = if ($Pasta) { $Pasta } else { Join-Path $env:LOCALAPPDATA 'GuiaForever' }
+# Nomes globais em MAIUSCULO e sem par em minusculo: o PowerShell nao diferencia ($Pasta e $DIR seriam a mesma variavel).
+$TESTE = $PSBoundParameters.ContainsKey('Pasta')
+$DIR = if ($TESTE) { $Pasta } else { Join-Path $env:LOCALAPPDATA 'GuiaForever' }
 $REPO = 'PMoraesf/GuiaForever'
-$LOG = Join-Path $PASTA 'registro.txt'
-$AVISADOS = Join-Path $PASTA 'avisados.json'
+$LOG = Join-Path $DIR 'registro.txt'
+$AVISOS_LIGADOS = $false
+$ARQ_AVISADOS = Join-Path $DIR 'avisados.json'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -18,10 +21,10 @@ function Registrar([string]$t) {
     $linha = (Get-Date -Format 'dd/MM/yyyy HH:mm:ss') + '  ' + $t
     Write-Host $linha
     try {
-        if ((Test-Path $LOG) -and (Get-Item $LOG).Length -gt 200KB) {
-            Set-Content -Path $LOG -Value (Get-Content $LOG -Tail 300) -Encoding UTF8
+        if ((Test-Path -LiteralPath $LOG) -and (Get-Item -LiteralPath $LOG).Length -gt 200KB) {
+            Set-Content -LiteralPath $LOG -Value (Get-Content -LiteralPath $LOG -Tail 300) -Encoding UTF8
         }
-        Add-Content -Path $LOG -Value $linha -Encoding UTF8
+        Add-Content -LiteralPath $LOG -Value $linha -Encoding UTF8
     } catch {}
 }
 
@@ -33,21 +36,21 @@ function Baixar([string]$url, [string]$destino) {
 
 function Texto([string]$url) {
     $tmp = [IO.Path]::GetTempFileName()
-    try { Baixar $url $tmp; return [IO.File]::ReadAllText($tmp).Trim() } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+    try { Baixar $url $tmp; return [IO.File]::ReadAllText($tmp).Trim() } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
 }
 
 # O que o addon salvou no jogo: faccao, casa de leilao e materiais que voce tem.
 function Ler-Jogo($wow) {
     $res = @{ faccao = 'Alliance'; casa = $null; posse = @{} }
     $conta = Join-Path $wow 'WTF\Account'
-    if (-not (Test-Path $conta)) { return $res }
-    $arquivos = @(Get-ChildItem -Path $conta -Directory | ForEach-Object { Join-Path $_.FullName 'SavedVariables\GuiaForever.lua' } |
-        Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending)
+    if (-not (Test-Path -LiteralPath $conta)) { return $res }
+    $arquivos = @(Get-ChildItem -LiteralPath $conta -Directory | ForEach-Object { Join-Path $_.FullName 'SavedVariables\GuiaForever.lua' } |
+        Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending)
     $primeiro = $true
     foreach ($arq in $arquivos) {
         $t = [IO.File]::ReadAllText($arq, [Text.Encoding]::UTF8)
         if ($primeiro) {
-            $m = [regex]::Match($t, '\["faccao"\] = "(\w+)"'); if ($m.Success) { $res.faccao = $m.Groups[1].Value }
+            $m = [regex]::Match($t, '\["faccao"\] = "(\w+)"'); if ($m.Success -and $m.Groups[1].Value -in @('Alliance', 'Horde')) { $res.faccao = $m.Groups[1].Value }
             $m = [regex]::Match($t, '\["casa"\] = (\d+)'); if ($m.Success) { $res.casa = [int]$m.Groups[1].Value }
             $primeiro = $false
         }
@@ -65,6 +68,12 @@ function Ler-Jogo($wow) {
     return $res
 }
 
+# Le um arquivo de marca pequeno; vazio ou faltando vira ''.
+function Ler-Marca([string]$f) {
+    if (-not (Test-Path -LiteralPath $f)) { return '' }
+    return ([string](Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue)).Trim()
+}
+
 function Versao-Maior([string]$a, [string]$b) {
     try { return ([version]$a) -gt ([version]$b) } catch { return $a -ne $b }
 }
@@ -73,8 +82,9 @@ function Versao-Maior([string]$a, [string]$b) {
 function Atualizar-Addon($cfg) {
     $nova = Texto "https://raw.githubusercontent.com/$REPO/main/versao.txt"
     if ($nova -notmatch '^\d+(\.\d+)+$') { return }
-    $arqVersao = Join-Path $PASTA 'versao.txt'
-    $atual = if (Test-Path $arqVersao) { (Get-Content $arqVersao -Raw).Trim() } else { '0' }
+    $arqVersao = Join-Path $DIR 'versao.txt'
+    $atual = Ler-Marca $arqVersao
+    if (-not $atual) { $atual = '0' }
     if (-not (Versao-Maior $nova $atual)) { return }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('GuiaForever-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -83,26 +93,38 @@ function Atualizar-Addon($cfg) {
         $zip = Join-Path $tmp 'novo.zip'
         Baixar "https://codeload.github.com/$REPO/zip/refs/heads/main" $zip
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp 'x'))
-        $raiz = Get-ChildItem (Join-Path $tmp 'x') -Directory | Select-Object -First 1
+        $raiz = Get-ChildItem -LiteralPath (Join-Path $tmp 'x') -Directory | Select-Object -First 1
         $origem = Join-Path $raiz.FullName 'addon\GuiaForever'
-        if (-not (Test-Path (Join-Path $origem 'GuiaForever.toc'))) { throw 'Pacote do addon incompleto.' }
+        if (-not (Test-Path -LiteralPath (Join-Path $origem 'GuiaForever.toc'))) { throw 'Pacote do addon incompleto.' }
 
         $alvo = Join-Path $cfg.wow 'Interface\AddOns\GuiaForever'
-        New-Item -ItemType Directory -Force -Path $alvo | Out-Null
-        foreach ($f in Get-ChildItem $origem -File) { Copy-Item -Force $f.FullName (Join-Path $alvo $f.Name) }
+        # Se a pessoa apagou o addon, respeita: nao instala de novo.
+        if (-not (Test-Path -LiteralPath $alvo)) { return }
+        # Com o WoW aberto, espera: trocar arquivos no meio do jogo mistura versoes.
+        if (Get-Process -Name 'Wow*' -ErrorAction SilentlyContinue) { return }
+        # Duas fases: copia tudo como .novo e so depois troca (se algo falhar, nada fica pela metade).
+        $arquivos = @(Get-ChildItem -LiteralPath $origem -File)
+        foreach ($f in $arquivos) { Copy-Item -Force -LiteralPath $f.FullName -Destination (Join-Path $alvo ($f.Name + '.novo')) }
+        foreach ($f in $arquivos) { Move-Item -Force -LiteralPath (Join-Path $alvo ($f.Name + '.novo')) -Destination (Join-Path $alvo $f.Name) }
         # Arquivos que sairam do addon (menos os precos, que sao gerados aqui).
-        $novos = @(Get-ChildItem $origem -File | ForEach-Object Name) + 'PrecosBlizzard.lua'
-        Get-ChildItem $alvo -File | Where-Object { $novos -notcontains $_.Name } | Remove-Item -Force
+        $novos = @($arquivos | ForEach-Object Name) + 'PrecosBlizzard.lua'
+        Get-ChildItem -LiteralPath $alvo -File | Where-Object { $novos -notcontains $_.Name } | Remove-Item -Force
 
-        # O proprio atualizador tambem se atualiza.
+        # O proprio atualizador tambem se atualiza, mas so se o arquivo novo estiver inteiro e sem erro.
         $cliente = Join-Path $raiz.FullName 'cliente'
-        foreach ($f in @(Get-ChildItem $cliente -File -Filter *.ps1 -ErrorAction SilentlyContinue)) { Copy-Item -Force $f.FullName (Join-Path $PASTA $f.Name) }
+        foreach ($f in @(Get-ChildItem -LiteralPath $cliente -File -Filter *.ps1 -ErrorAction SilentlyContinue)) {
+            $erros = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$erros)
+            if ($erros -and $erros.Count) { Registrar ("Atualizador novo com erro, mantido o antigo: " + $f.Name); continue }
+            Copy-Item -Force -LiteralPath $f.FullName -Destination (Join-Path $DIR ($f.Name + '.novo'))
+            Move-Item -Force -LiteralPath (Join-Path $DIR ($f.Name + '.novo')) -Destination (Join-Path $DIR $f.Name)
+        }
         $lanc = Join-Path $cliente 'GuiaForeverAtualizar.exe'
-        if (Test-Path $lanc) { try { Copy-Item -Force $lanc (Join-Path $PASTA 'GuiaForeverAtualizar.exe') -ErrorAction Stop } catch {} }
-        Get-ChildItem $PASTA -File | Unblock-File -ErrorAction SilentlyContinue
-        Set-Content -Path $arqVersao -Value $nova -Encoding ASCII
+        if (Test-Path -LiteralPath $lanc) { try { Copy-Item -Force -LiteralPath $lanc -Destination (Join-Path $DIR 'GuiaForeverAtualizar.exe') -ErrorAction Stop } catch {} }
+        Get-ChildItem -LiteralPath $DIR -File | Unblock-File -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath $arqVersao -Value $nova -Encoding ASCII
         Registrar "Addon atualizado: $atual -> $nova."
-    } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+    } finally { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue }
 }
 
 # ---------------------------------------------------------------- 2. Precos
@@ -114,18 +136,18 @@ function Decodificar([string]$txt) {
 
 function Atualizar-Precos($cfg, $jogo) {
     $destino = Join-Path $cfg.wow 'Interface\AddOns\GuiaForever\PrecosBlizzard.lua'
-    if (-not (Test-Path (Split-Path $destino))) { return $null }
+    if (-not (Test-Path -LiteralPath (Split-Path $destino))) { return $null }
     # So baixa o arquivo grande quando a Blizzard soltou foto nova (ou trocou de faccao).
-    $marca = Join-Path $PASTA 'precos-tempo.txt'
+    $marca = Join-Path $DIR 'precos-tempo.txt'
     $tempo = Texto "https://github.com/$REPO/releases/download/dados/tempo.txt"
     $assinatura = "$tempo $($jogo.faccao)"
-    if ((Test-Path $marca) -and (Test-Path $destino) -and ((Get-Content $marca -Raw).Trim() -eq $assinatura)) { return $null }
+    if ((Test-Path -LiteralPath $destino) -and ((Ler-Marca $marca) -eq $assinatura)) { return $null }
     $tmp = $destino + '.novo'
     Baixar "https://github.com/$REPO/releases/download/dados/precos-$($jogo.faccao).lua" $tmp
     $lua = [IO.File]::ReadAllText($tmp)
-    if (-not $lua.StartsWith('-- Precos') -or $lua.Length -lt 1000) { Remove-Item $tmp -Force; throw 'Arquivo de precos invalido.' }
-    Move-Item -Force $tmp $destino
-    Set-Content -Path $marca -Value $assinatura -Encoding ASCII
+    if (-not $lua.StartsWith('-- Precos') -or $lua.Length -lt 1000 -or -not $lua.TrimEnd().EndsWith('}')) { Remove-Item -LiteralPath $tmp -Force; throw 'Arquivo de precos invalido.' }
+    Move-Item -Force -LiteralPath $tmp -Destination $destino
+    Set-Content -LiteralPath $marca -Value $assinatura -Encoding ASCII
     return $lua
 }
 
@@ -161,7 +183,7 @@ function Avisar-Recordes($lua, $jogo) {
     }
 
     $avisados = @{}
-    if (Test-Path $AVISADOS) { try { (Get-Content $AVISADOS -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $avisados[[int]$_.Name] = [long]$_.Value } } catch {} }
+    if (Test-Path -LiteralPath $ARQ_AVISADOS) { try { (Get-Content -LiteralPath $ARQ_AVISADOS -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $avisados[[int]$_.Name] = [long]$_.Value } } catch {} }
     $novos = @()
     foreach ($id in $jogo.posse.Keys) {
         $p = $jogo.posse[$id]; $h = $hist[$id]; $x = $atual[$id]
@@ -174,16 +196,18 @@ function Avisar-Recordes($lua, $jogo) {
         }
     }
     $saida = @{}; foreach ($k in $avisados.Keys) { $saida["$k"] = $avisados[$k] }
-    $saida | ConvertTo-Json | Set-Content -Path $AVISADOS -Encoding UTF8
+    $saida | ConvertTo-Json | Set-Content -LiteralPath $ARQ_AVISADOS -Encoding UTF8
     if (-not $novos.Count) { return }
 
     $texto = (($novos | Select-Object -First 3 | ForEach-Object { $_.nome + ' ' + (Moedas $_.preco) }) -join ' / ')
     if ($novos.Count -gt 3) { $texto += " e mais $($novos.Count - 3)" }
     Registrar "Recorde: $texto"
+    # Sem balao no Windows por padrao: os amigos nao querem avisos. So aparece se config.json tiver "avisos": true.
+    if (-not $AVISOS_LIGADOS) { return }
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $n = New-Object System.Windows.Forms.NotifyIcon
-    $ico = Join-Path $PASTA 'GuiaForever.ico'
-    $n.Icon = if (Test-Path $ico) { New-Object System.Drawing.Icon($ico) } else { [System.Drawing.SystemIcons]::Information }
+    $ico = Join-Path $DIR 'GuiaForever.ico'
+    $n.Icon = if (Test-Path -LiteralPath $ico) { New-Object System.Drawing.Icon($ico) } else { [System.Drawing.SystemIcons]::Information }
     $n.BalloonTipTitle = 'Recorde no Leil' + [char]0xE3 + 'o'
     $n.BalloonTipText = $texto + '. Bom momento para vender.'
     $n.Visible = $true
@@ -196,9 +220,20 @@ function Avisar-Recordes($lua, $jogo) {
 # Instalacoes antigas abriam o atualizador por arquivos .vbs, que alguns antivirus apagam
 # (e ai o Windows mostra erro). Troca para o lancador .exe, que nunca mostra erro na tela.
 function Trocar-Lancador {
-    if ($Pasta) { return }   # so na instalacao real (testes usam -Pasta)
-    $exe = Join-Path $PASTA 'GuiaForeverAtualizar.exe'
-    if (-not (Test-Path $exe)) { return }
+    if ($TESTE) { return }   # so na instalacao real (testes usam -Pasta)
+    $exe = Join-Path $DIR 'GuiaForeverAtualizar.exe'
+    if (-not (Test-Path -LiteralPath $exe)) {
+        # Instalacao antiga sem o lancador: baixa direto (nao depende de versao nova do addon).
+        $tmpExe = $exe + '.novo'
+        try {
+            Baixar "https://raw.githubusercontent.com/$REPO/main/cliente/GuiaForeverAtualizar.exe" $tmpExe
+            $b = [IO.File]::ReadAllBytes($tmpExe)
+            if ($b.Length -lt 5000 -or $b[0] -ne 0x4D -or $b[1] -ne 0x5A) { throw 'lancador invalido' }
+            Move-Item -Force -LiteralPath $tmpExe -Destination $exe
+            Unblock-File -LiteralPath $exe -ErrorAction SilentlyContinue
+            Registrar 'Lancador novo baixado.'
+        } catch { Remove-Item -LiteralPath $tmpExe -Force -ErrorAction SilentlyContinue; return }
+    }
     $ok = $true
     try {
         $t = Get-ScheduledTask -TaskName 'Guia Forever - Atualizacao' -ErrorAction Stop
@@ -212,14 +247,15 @@ function Trocar-Lancador {
     if ($v -and $v -like '*wscript*') {
         try { Set-ItemProperty -Path $run -Name 'GuiaForever' -Value ('"' + $exe + '" -Repetir') -ErrorAction Stop; Registrar 'Inicio com o Windows trocado para o lancador novo.' } catch { $ok = $false }
     }
-    if ($ok) { foreach ($n in @('rodar-escondido.vbs', 'rodar-sempre.vbs')) { Remove-Item -Force (Join-Path $PASTA $n) -ErrorAction SilentlyContinue } }
+    if ($ok) { foreach ($n in @('rodar-escondido.vbs', 'rodar-sempre.vbs')) { Remove-Item -Force -LiteralPath (Join-Path $DIR $n) -ErrorAction SilentlyContinue } }
 }
 
 # ---------------------------------------------------------------- Principal
 function Rodar {
 try {
-    $cfg = Get-Content (Join-Path $PASTA 'config.json') -Raw | ConvertFrom-Json
-    if (-not $cfg.wow -or -not (Test-Path $cfg.wow)) { throw 'Pasta do jogo nao encontrada.' }
+    $cfg = Get-Content -LiteralPath (Join-Path $DIR 'config.json') -Raw | ConvertFrom-Json
+    $script:AVISOS_LIGADOS = [bool]$cfg.avisos
+    if (-not $cfg.wow -or -not (Test-Path -LiteralPath $cfg.wow)) { throw 'Pasta do jogo nao encontrada.' }
     try { Atualizar-Addon $cfg } catch { Registrar ('Atualizacao do addon falhou: ' + $_.Exception.Message) }
     try { Trocar-Lancador } catch {}
     $jogo = Ler-Jogo $cfg.wow
@@ -239,6 +275,21 @@ if ($Repetir) {
     # Plano B (sem Agendador de Tarefas): fica rodando escondido e repete a cada 15 minutos.
     $unico = New-Object System.Threading.Mutex($false, 'Local\GuiaForeverAtualizar')
     if (-not $unico.WaitOne(0)) { exit 0 }
-    while ($true) { [void](Rodar); Start-Sleep -Seconds 900 }
+    $hashInicio = (Get-FileHash -LiteralPath $PSCommandPath).Hash
+    while ($true) {
+        [void](Rodar)
+        # O atualizador se atualizou: solta a vez e abre a versao nova (senao o codigo velho ficaria rodando na memoria).
+        $hashAgora = (Get-FileHash -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue).Hash
+        if ($hashAgora -and $hashAgora -ne $hashInicio) {
+            Registrar 'Atualizador novo: reiniciando o laco.'
+            $unico.ReleaseMutex(); $unico.Dispose()
+            $exe = Join-Path $DIR 'GuiaForeverAtualizar.exe'
+            $extra = $(if ($TESTE) { ' -Pasta "' + $DIR + '"' } else { '' })
+            if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList ('-Repetir' + $extra) }
+            else { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $PSCommandPath + '" -Repetir' + $extra) }
+            exit 0
+        }
+        Start-Sleep -Seconds 900
+    }
 }
 if (-not (Rodar)) { exit 1 }

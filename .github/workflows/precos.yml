@@ -1,16 +1,15 @@
 name: Precos do Leilao
 
-# O robo fica ligado em laco: confere os precos a cada 10 minutos por quase 6 horas
-# e, antes de acabar, chama a si mesmo de novo. Assim nao depende do agendamento do
-# GitHub, que atrasa ou pula. O agendamento fica so de reserva, para religar se o laco cair.
+# Roda a cada 10 minutos (o GitHub as vezes atrasa um pouco). Cada rodada e curta: se a
+# Blizzard nao soltou foto nova, termina em segundos. Nada de ficar ligado o tempo todo,
+# que vai contra as regras do GitHub Actions.
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
-  actions: write
 
 concurrency:
   group: precos
@@ -19,7 +18,7 @@ concurrency:
 jobs:
   precos:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -32,33 +31,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p saida
-          gh release view dados >/dev/null 2>&1 || gh release create dados --title "Precos do Leilao" --notes "Atualizado sozinho pelo robo do Guia Forever."
-          gh release download dados -p historico.json -D saida || echo "Primeira vez: sem historico."
+          if ! gh release view dados --json assets -q '.assets[].name' > assets.txt; then
+            gh release create dados --title "Precos do Leilao" --notes "Atualizado sozinho pelo robo do Guia Forever."
+            : > assets.txt
+          fi
+          if grep -qx historico.json assets.txt; then
+            # O historico existe: se o download falhar, para tudo (senao comecaria do zero e apagaria os recordes).
+            for t in 1 2 3; do gh release download dados -p historico.json -D saida --clobber && break; sleep 10; done
+            test -s saida/historico.json
+          else
+            echo "Primeira vez: sem historico."
+          fi
 
-      - name: Conferir os precos em laco
+      - name: Baixar os precos
         env:
-          GH_TOKEN: ${{ github.token }}
           BLIZZARD_ID: ${{ secrets.BLIZZARD_ID }}
           BLIZZARD_SEGREDO: ${{ secrets.BLIZZARD_SEGREDO }}
-        run: |
-          fim=$(( $(date +%s) + 340 * 60 ))
-          while :; do
-            rm -f saida/tempo.txt
-            if node nuvem/gerar.js saida && [ -f saida/tempo.txt ]; then
-              gh release upload dados saida/*.lua saida/historico.json saida/tempo.txt --clobber || echo "Falhou ao publicar, tento na proxima."
-              echo "$(date -u +%T) precos novos publicados."
-            else
-              echo "$(date -u +%T) nada novo."
-            fi
-            [ $(( $(date +%s) + 600 )) -ge $fim ] && break
-            sleep 600
-          done
+        run: node nuvem/gerar.js saida
 
-      - name: Chamar o proximo turno
-        if: ${{ !cancelled() }}
+      - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run precos.yml --ref "${{ github.ref_name }}"
+        run: |
+          if [ -f saida/tempo.txt ]; then
+            # tempo.txt por ultimo: os PCs dos amigos so baixam depois que o resto ja esta no ar.
+            gh release upload dados saida/*.lua saida/historico.json --clobber
+            gh release upload dados saida/tempo.txt --clobber
+          else
+            echo "Nada novo para publicar."
+          fi
 
       # O GitHub desliga robos agendados de projetos sem mudancas por 60 dias. Isto mantem ele vivo.
       - name: Manter vivo
