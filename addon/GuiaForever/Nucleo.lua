@@ -540,8 +540,10 @@ SlashCmdList["MAGOGUIA"] = function(msg)
             local nomes = {}
             for n in pairs(s.ouvidos) do nomes[#nomes + 1] = n end
             table.sort(nomes)
-            dizer("Canal de preços: " .. (ok and "conectado" or "não conectado")
-                .. ". Jogadores do Guia ouvidos: " .. (#nomes > 0 and table.concat(nomes, ", ") or "nenhum ainda")
+            local estado = not ok and "não conectado"
+                or (s.eco and "funcionando (sua mensagem passou pelo canal)" or "conectado, testando (espere uns segundos e repita)")
+            dizer("Canal de preços: " .. estado
+                .. ". Jogadores do Guia ouvidos: " .. (#nomes > 0 and table.concat(nomes, ", ") or "nenhum ainda (quem tem o Guia 1.9.9 ou mais novo responde)")
                 .. ". Preços recebidos: " .. s.recebidos .. ".")
         end
         if C_Timer then C_Timer.After(2, mostrar) else mostrar() end

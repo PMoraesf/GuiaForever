@@ -340,10 +340,20 @@ function L.PedirPrecos()
     return true
 end
 
+-- Sem preco novo para mandar: responde so um "oi" direto para quem pediu (1 vez por minuto para cada um).
+-- Assim o /guia canal mostra quem tem o Guia, mesmo sem ninguem ter aberto o Leilao.
+local ultimoOi = {}
+local function dizerOi(quem)
+    if not (quem and C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    if GetTime() - (ultimoOi[quem] or -999) < 60 then return end
+    ultimoOi[quem] = GetTime()
+    local function ir() pcall(C_ChatInfo.SendAddonMessage, PREFIXO, "O:" .. minhaFaccao(), "WHISPER", quem) end
+    if C_Timer then C_Timer.After(1 + math.random() * 3, ir) else ir() end
+end
+
 local function responderPedido(quem)
-    if GetTime() - ultimaResposta < 60 then return end
     local lista, quando = meusRecentes()
-    if not lista then return end
+    if not lista or GetTime() - ultimaResposta < 60 then dizerOi(quem) return end
     ultimaResposta = GetTime()
     local function ir() enviar(lista, quando, quem) end
     if C_Timer then C_Timer.After(1 + math.random() * 5, ir) else ir() end
@@ -418,6 +428,8 @@ function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
     if doCanal and nome ~= eu then L.statusCanal.ouvidos[nome] = true end
     if doCanal and not ns.Ligado("precos_todos") then return end
     if not doCanal and not ns.Ligado("precos_grupo") then return end
+    -- "Oi" de quem tem o Guia (resposta a um pedido, sem preco novo): so marca que ouviu.
+    if msg:match("^O:") then return end
     -- Pedido de quem acabou de entrar
     local fPedido = msg:match("^R:(%a?%??)$")
     if fPedido then
