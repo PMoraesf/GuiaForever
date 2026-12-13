@@ -487,6 +487,44 @@ local function dadosReceitas(linha)
     return todas[linha], (okR and type(reag) == "table") and reag or {}
 end
 
+-- Para cada material: o maior nivel em que alguma receita da profissao (sabida ou nao) ainda da ponto.
+local indiceCinza = {}
+local function cinzaDosMateriais(linha)
+    if indiceCinza[linha] then return indiceCinza[linha] end
+    local dados, reag = dadosReceitas(linha)
+    if not dados or type(dados.recipes) ~= "table" then return nil end
+    local idx = {}
+    for _, r in ipairs(dados.recipes) do
+        local mats = reag[r.spell]
+        local cinza = r.grey or r.skill
+        if type(mats) == "table" and cinza then
+            for k = 1, #mats, 2 do
+                local id = mats[k]
+                if id and (not idx[id] or cinza > idx[id]) then idx[id] = cinza end
+            end
+        end
+    end
+    indiceCinza[linha] = idx
+    return idx
+end
+
+-- Este material ainda ajuda a subir alguma profissao sua?
+-- true = ajuda; false = nenhuma receita que usa ele da mais ponto; nil = nao sabe (sem dados ou nao e material de receita).
+function Din.MaterialAindaSobe(id)
+    if not id then return nil end
+    local usado, ajuda = false, false
+    for linha, n in pairs(Din.NiveisProfissoes()) do
+        local idx = cinzaDosMateriais(linha)
+        local cinza = idx and idx[id]
+        if cinza then
+            usado = true
+            if (n.nivel or 0) < cinza then ajuda = true end
+        end
+    end
+    if not usado then return nil end
+    return ajuda
+end
+
 -- Nivel atual de cada profissao: {linha = {nivel, max}}.
 function Din.NiveisProfissoes()
     local t = {}

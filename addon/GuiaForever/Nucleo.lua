@@ -164,7 +164,7 @@ local function iniciar()
 
     -- Funcoes de mercado valem para qualquer classe.
     -- A dica fica sempre instalada; ela mesma confere a opcao a cada item (liga e desliga na hora).
-    if ns.Itens then pcall(ns.Itens.InstalarDica); pcall(ns.Itens.InstalarLixo); pcall(ns.Itens.InstalarDisputa) end
+    if ns.Itens then pcall(ns.Itens.InstalarDica); pcall(ns.Itens.InstalarLixo); pcall(ns.Itens.InstalarDisputa); pcall(ns.Itens.InstalarUsos) end
     registrar("MERCHANT_SHOW")
     ns.ehMago = Det.Classe() == "MAGE"
     if not ns.Ligado("guia") then

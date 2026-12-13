@@ -33,6 +33,8 @@ O.GRUPOS = {
         { chave = "aparencias", nome = "Guardar aparências novas", dica = "Item com aparência que falta na sua coleção não é vendido sozinho. Vista uma vez para ela ficar salva, e depois venda se quiser." },
         { chave = "venda_auto_guia", nome = "Vender sozinho o resto também", padrao = false, tambem = "venda_auto",
           dica = "Vende sozinho também o que o Guia manda vender no NPC. Começa desligado, por segurança." },
+        { chave = "material_velho", nome = "Vender material que não sobe mais", padrao = false, dica = "Material da sua profissão que não dá mais ponto em nenhuma receita (nem nas que você ainda vai aprender) deixa de ser guardado: o Guia mostra onde vender." },
+        { chave = "usados", nome = "Guardar o que você usa muito", dica = "O Guia conta as poções, comidas e pergaminhos que você usa. Os que você usa com frequência ficam marcados para guardar e nunca são vendidos." },
         { chave = "organizar_auto", nome = "Organizar a bolsa ao abrir", padrao = false,
           dica = "Ao abrir a bolsa, ela se organiza sozinha (o mesmo botão de organizar do jogo). Não organiza no NPC, banco, Leilão, correio ou em combate." },
     } },

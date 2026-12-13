@@ -452,7 +452,7 @@ end
 -- Classificacao de um item (para a dica e para as bolsas).
 -- codigo: EQUIPAR, FUTURO, VENDER, LEILAO, GUARDAR ou nil.
 ------------------------------------------------------------------------
-local classificarBase, so_preco
+local classificarBase, so_preco, so_preco_texto
 
 -- Receita/molde que o personagem ja aprendeu? (o jogo escreve "Ja conhecido" na dica)
 local function receitaConhecida(link)
@@ -520,6 +520,16 @@ end
 so_preco = function(i, link, vinculado)
     local Din = ns.Dinheiro
     if not Din or type(Din.Moedas) ~= "function" then return nil, nil, i end
+    if It.UsadoMuito and It.UsadoMuito(i.id) then
+        local _, valor = so_preco_texto(i, link, vinculado, Din)
+        return "GUARDAR", "usado com frequência" .. (valor and (", vale " .. valor) or ""), i
+    end
+    local codigo, valor = so_preco_texto(i, link, vinculado, Din)
+    return codigo, valor, i
+end
+
+-- Texto do preco de um item de usar: Leilao e NPC (vinculado: so NPC).
+so_preco_texto = function(i, link, vinculado, Din)
     local loja = i.preco or 0
     local leilao
     if not vinculado and type(Din.Leilao) == "function" then
@@ -527,11 +537,11 @@ so_preco = function(i, link, vinculado)
         if ok then leilao = v end
     end
     if leilao and leilao > 0 then
-        if loja > 0 then return "PRECO", Din.Moedas(leilao) .. "  |cff8a857c(NPC " .. Din.Moedas(loja) .. ")|r", i end
-        return "PRECO", Din.Moedas(leilao), i
+        if loja > 0 then return "PRECO", Din.Moedas(leilao) .. "  |cff8a857c(NPC " .. Din.Moedas(loja) .. ")|r" end
+        return "PRECO", Din.Moedas(leilao)
     end
-    if loja > 0 then return "PRECO", Din.Moedas(loja) .. "  |cff8a857c(NPC)|r", i end
-    return nil, nil, i
+    if loja > 0 then return "PRECO", Din.Moedas(loja) .. "  |cff8a857c(NPC)|r" end
+    return nil, nil
 end
 
 classificarBase = function(link, nivel)
@@ -564,7 +574,14 @@ classificarBase = function(link, nivel)
 
     -- Material da sua profissao: guarde (vale para todas as classes).
     local prof = It.ProfissaoQueUsa(i)
-    if prof then return "GUARDAR", prof, i end
+    if prof then
+        -- Nao da mais ponto em nenhuma receita (nem nas que faltam aprender): pode vender.
+        if ns.Ligado and ns.Ligado("material_velho") and Din and Din.MaterialAindaSobe then
+            local ok, sobe = pcall(Din.MaterialAindaSobe, i.id)
+            if ok and sobe == false then return onde("Não sobe mais " .. prof .. ".") end
+        end
+        return "GUARDAR", prof, i
+    end
 
     -- Molde/receita: da sua profissao e ainda nao aprendido = guarde e aprenda; senao, Leilao ou NPC.
     if i.classe == RECEITA then
@@ -1249,6 +1266,83 @@ function It.CliqueModificado(link, itemLocation)
     end
     pedirPintura()
     if comercianteAberto() then It.Recontar() end
+end
+
+------------------------------------------------------------------------
+-- Itens de usar que voce usa muito: o Guia conta quando um item de usar some da bolsa
+-- sem ser vendido, trocado, enviado, leiloado ou guardado no banco. Guarda 14 dias por personagem.
+-- Usado com frequencia = 5 usos em 14 dias, ou usado em 3 dias diferentes.
+------------------------------------------------------------------------
+local USO_DIAS, USO_VEZES, USO_DIAS_DIFERENTES = 14, 5, 3
+local JANELAS_SEM_CONTAR = { "MerchantFrame", "BankFrame", "AuctionHouseFrame", "AuctionFrame", "MailFrame",
+    "SendMailFrame", "TradeFrame", "GuildBankFrame" }
+local fotoUso = nil
+local function diaHoje() return math.floor(((GetServerTime and GetServerTime()) or (time and time()) or 0) / 86400) end
+
+local function contarDeUsar()
+    local cc = C_Container
+    if not cc or type(cc.GetContainerNumSlots) ~= "function" then return nil end
+    local t = {}
+    for bolsa = 0, 4 do
+        local ok, n = pcall(cc.GetContainerNumSlots, bolsa)
+        for espaco = 1, ((ok and type(n) == "number") and n or 0) do
+            local okI, d = pcall(cc.GetContainerItemInfo, bolsa, espaco)
+            if okI and type(d) == "table" and d.itemID and d.hyperlink and not secreto(d.hyperlink) then
+                local i = info(d.hyperlink)
+                if i and i.classe == 0 then t[d.itemID] = (t[d.itemID] or 0) + (d.stackCount or 1) end
+            end
+        end
+    end
+    return t
+end
+
+local function podeContarUso()
+    if npcAberto or vendendo then return false end
+    for _, nome in ipairs(JANELAS_SEM_CONTAR) do
+        local q = _G[nome]
+        if q and q.IsShown and q:IsShown() then return false end
+    end
+    return true
+end
+
+function It.ContarUsos()
+    if not (ns.Ligado and ns.Ligado("usados")) then fotoUso = nil return end
+    local agora = contarDeUsar()
+    if not agora then return end
+    if fotoUso and podeContarUso() and type(MagoGuiaCharDB) == "table" then
+        local usos = MagoGuiaCharDB.usos
+        if type(usos) ~= "table" then usos = {}; MagoGuiaCharDB.usos = usos end
+        local dia = diaHoje()
+        for id, antes in pairs(fotoUso) do
+            local menos = antes - (agora[id] or 0)
+            if menos > 0 then
+                local u = usos[id] or {}
+                usos[id] = u
+                u[dia] = (u[dia] or 0) + menos
+                for d in pairs(u) do if d < dia - USO_DIAS then u[d] = nil end end
+            end
+        end
+    end
+    fotoUso = agora
+end
+
+function It.UsadoMuito(id)
+    if not id or not (ns.Ligado and ns.Ligado("usados")) then return false end
+    local u = type(MagoGuiaCharDB) == "table" and type(MagoGuiaCharDB.usos) == "table" and MagoGuiaCharDB.usos[id]
+    if not u then return false end
+    local dia, vezes, dias = diaHoje(), 0, 0
+    for d, n in pairs(u) do
+        if d >= dia - USO_DIAS then vezes = vezes + n; dias = dias + 1 end
+    end
+    return vezes >= USO_VEZES or dias >= USO_DIAS_DIFERENTES
+end
+
+function It.InstalarUsos()
+    if It.usosInstalado or not CreateFrame then return end
+    It.usosInstalado = true
+    local ev = CreateFrame("Frame")
+    for _, nome in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" }) do pcall(ev.RegisterEvent, ev, nome) end
+    ev:SetScript("OnEvent", function() pcall(It.ContarUsos) end)
 end
 
 -- Organizar a bolsa sozinha ao abrir (opcao, comeca desligada).
