@@ -8,6 +8,7 @@ foreach ($t in @('Guia Forever - Atualizacao', 'MagoGuia - Atualizacao', 'MagoGu
 }
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'GuiaForever' -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*GuiaForeverAtualizar.ps1*-Repetir*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-Process -Name 'GuiaForeverAtualizar' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 $cfg = Join-Path $pasta 'config.json'
 if (Test-Path $cfg) {
     try {
