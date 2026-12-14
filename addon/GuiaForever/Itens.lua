@@ -1534,7 +1534,12 @@ end
 
 local function idDe(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
 
--- Monta o texto da disputa. Devolve lista de linhas (a 1a e a recomendacao) ou nil se nao for equipamento.
+-- Monta o texto da disputa. Devolve a lista de linhas (a 1a e a recomendacao) e o conselho em partes
+-- para a janela: { acao = "need"|"greed"|"pass"|"combinar", motivo = frase, extra = frase ou nil }.
+local function conselho(linhas, acao, motivo, extra)
+    return linhas, { acao = acao, motivo = motivo, extra = extra }
+end
+
 local function disputaOutros(i, link)
     local resp = respostas[i.id] or {}
     -- Material e receita: quem tem a profissao.
@@ -1547,34 +1552,43 @@ local function disputaOutros(i, link)
         local qual = (i.classe == RECEITA) and ("Receita" .. (profissaoPedida(i) and (" de " .. profissaoPedida(i)) or "")) or "Material"
         if #tem == 0 then
             local p = profissaoPedida(i)
-            return { "|cffffd100" .. qual .. ":|r ninguém do grupo com o Guia" .. (p and (" tem " .. p) or " usa") .. ". Escolha Ganância." }
+            return conselho({ "|cffffd100" .. qual .. ":|r ninguém do grupo com o Guia" .. (p and (" tem " .. p) or " usa") .. ". Escolha Ganância." },
+                "greed", p and ("Ninguém do grupo tem " .. p .. ". Vale o dinheiro.") or "Ninguém do grupo usa esse material. Vale o dinheiro.")
         end
-        if #tem > 1 then return { "|cff66ff66" .. qual .. " serve para " .. table.concat(tem, " e ") .. ":|r combinem quem fica." } end
+        if #tem > 1 then
+            return conselho({ "|cff66ff66" .. qual .. " serve para " .. table.concat(tem, " e ") .. ":|r combinem quem fica." },
+                "combinar", "Serve para " .. table.concat(tem, " e ") .. ". Vejam quem fica com ele.")
+        end
         if tem[1] == "você" then
             local p = profissaoDoItem(i)
-            return { "|cff66ff66" .. qual .. " é para você|r (sua " .. (p or "profissão") .. " usa): escolha Necessidade." }
+            return conselho({ "|cff66ff66" .. qual .. " é para você|r (sua " .. (p or "profissão") .. " usa): escolha Necessidade." },
+                "need", "Sua " .. (p or "profissão") .. " usa isso.")
         end
-        return { "|cffff9050" .. qual .. " serve para " .. tem[1] .. "|r (a profissão dele usa): passe." }
+        return conselho({ "|cffff9050" .. qual .. " serve para " .. tem[1] .. "|r (a profissão dele usa): passe." },
+            "pass", "Serve para " .. tem[1] .. ", que tem a profissão.")
     end
     -- Bolsa, pocao, pergaminho, comida e o resto: todo mundo usa.
     if i.classe == BOLSA then
-        return { "|cffffd100Bolsa:|r serve para todos. Escolha Ganância, ou combinem quem está com menos espaço." }
+        return conselho({ "|cffffd100Bolsa:|r serve para todos. Escolha Ganância, ou combinem quem está com menos espaço." },
+            "greed", "Bolsa serve para todos. Se alguém está sem espaço, deixe para ele.")
     end
     if i.classe == 0 then
-        return { "|cffffd100Todo mundo pode usar|r (poção, pergaminho, comida): escolha Ganância." }
+        return conselho({ "|cffffd100Todo mundo pode usar|r (poção, pergaminho, comida): escolha Ganância." },
+            "greed", "Poção, pergaminho ou comida: todo mundo usa.")
     end
-    return { "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }
+    return conselho({ "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }, "greed", "Ninguém precisa dele. Vale o dinheiro.")
 end
 
 function It.Disputa(link)
     local i = info(link)
     if not i then return nil end
     if i.id and FERRAMENTA[i.id] then
-        return { "|cffffd100Ferramenta de profissão:|r Ganância, ou quem tem a profissão e ainda não tem a ferramenta." }
+        return conselho({ "|cffffd100Ferramenta de profissão:|r Ganância, ou quem tem a profissão e ainda não tem a ferramenta." },
+            "greed", "Ferramenta de profissão. Se alguém do grupo ainda não tem, deixe para ele.")
     end
     if not (i.classe == ARMA or i.classe == ARMADURA) then return disputaOutros(i, link) end
     if (i.classe == ARMA and (i.sub == 14 or i.sub == 20)) or i.lugar == "INVTYPE_BODY" or i.lugar == "INVTYPE_TABARD" then
-        return { "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }
+        return conselho({ "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }, "greed", "Ninguém precisa dele. Vale o dinheiro.")
     end
     local resp = respostas[i.id] or {}
     local candidatos = {}
@@ -1597,7 +1611,7 @@ function It.Disputa(link)
     local linhas = {}
     if #candidatos == 0 then
         linhas[1] = "|cffffd100Ninguém do grupo usa:|r escolha Ganância (dinheiro)."
-        return linhas
+        return conselho(linhas, "greed", "Ninguém do grupo usa. Vale o dinheiro.")
     end
     local melhor = candidatos[1]
     local empatados = { melhor }
@@ -1609,22 +1623,27 @@ function It.Disputa(link)
     local euNoTopo = false
     for _, c in ipairs(empatados) do if c.m.eu then euNoTopo = true end end
     local confirmado = (melhor.r == "M") and (melhor.m.eu and " É melhor que o seu." or " É melhor que o dele.") or ""
+    local acao, motivo
     if #empatados > 1 then
         linhas[1] = "|cff66ff66Serve para " .. table.concat(nomes, " e ") .. ":|r combinem quem fica."
+        acao, motivo = "combinar", "Serve para " .. table.concat(nomes, " e ") .. ". Vejam quem fica com ele."
     elseif euNoTopo then
         if melhor.r == "U" then
             linhas[1] = "|cffffd100Você usa, mas é pior que o seu:|r escolha Ganância."
+            acao, motivo = "greed", "Você pode usar, mas o que você tem é melhor."
         else
             linhas[1] = "|cff66ff66É para você:|r escolha Necessidade." .. confirmado
+            acao, motivo = "need", (melhor.r == "M") and "É melhor que o que você usa." or "Combina com a sua classe."
         end
     else
         linhas[1] = "|cffff9050Serve mais para " .. nomes[1] .. ":|r passe." .. confirmado
+        acao, motivo = "pass", "Serve mais para " .. nomes[1] .. ((melhor.r == "M") and ", e é melhor que o dele." or ".")
     end
     -- Outros que tambem usam (fora do topo)
     local outros = {}
     for k = #empatados + 1, math.min(#candidatos, #empatados + 2) do outros[#outros + 1] = quem(candidatos[k]) end
     if #outros > 0 then linhas[2] = "|cff8a857cTambém usa: " .. table.concat(outros, ", ") .. "|r" end
-    return linhas
+    return conselho(linhas, acao, motivo, #outros > 0 and ("Também usa: " .. table.concat(outros, ", ")) or nil)
 end
 
 function It.ReceberDisputa(prefixo, msg, _, remetente)
@@ -1653,49 +1672,134 @@ local function quadrosDeDisputa()
     return lista
 end
 
-local function rotulo(f)
+-- Cara do conselho: palavra, cor e o botao do jogo que ela acende.
+local ACAO = {
+    need     = { "Necessidade", 0.40, 1.00, 0.45, "NeedButton" },
+    greed    = { "Ganância",    1.00, 0.82, 0.30, "GreedButton" },
+    pass     = { "Passe",       1.00, 0.56, 0.31, "PassButton" },
+    combinar = { "Combinem",    0.45, 0.75, 1.00, nil },
+}
+
+local function botaoDaDisputa(f, nome)
+    if not nome then return nil end
+    local c = f.LootButtonContainer
+    local b = (c and c[nome]) or f[nome]
+    if not b and f.GetName and f:GetName() then b = _G[f:GetName() .. nome] end
+    return b
+end
+
+-- Anel que pulsa em volta do botao sugerido, dentro da propria janela de disputa.
+local function anelNoBotao(f, b, r, g, bl)
+    local a = f.guiaAnel
+    if not a then
+        a = CreateFrame("Frame", nil, f)
+        a.t = a:CreateTexture(nil, "OVERLAY")
+        a.t:SetAllPoints()
+        a.t:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        a.t:SetBlendMode("ADD")
+        if a.CreateAnimationGroup then
+            local ag = a:CreateAnimationGroup()
+            ag:SetLooping("BOUNCE")
+            local al = ag:CreateAnimation("Alpha")
+            al:SetFromAlpha(1); al:SetToAlpha(0.35); al:SetDuration(0.7)
+            a.pulso = ag
+        end
+        f.guiaAnel = a
+    end
+    if not b then a:Hide() return end
+    a:SetParent(b)
+    a:SetFrameLevel((b.GetFrameLevel and b:GetFrameLevel() or 1) + 5)
+    a:ClearAllPoints()
+    a:SetPoint("CENTER", b, "CENTER")
+    local w = (b.GetWidth and b:GetWidth()) or 28
+    a:SetSize(w * 1.9, w * 1.9)
+    a.t:SetVertexColor(r, g, bl)
+    a:Show()
+    if a.pulso then a.pulso:Play() end
+end
+
+local ALT_SELO = 58
+local function selo(f)
     if f.guiaDisputa then return f.guiaDisputa end
-    local caixa = CreateFrame("Frame", nil, f)
-    -- Ao lado da janela de disputa (embaixo ficaria em cima da proxima disputa).
-    caixa:SetPoint("LEFT", f, "RIGHT", 4, 0)
-    caixa:SetWidth(230)
-    caixa:SetHeight(20)
-    caixa:SetFrameStrata("HIGH")
-    local fundo = caixa:CreateTexture(nil, "BACKGROUND")
-    fundo:SetAllPoints()
-    fundo:SetColorTexture(0.05, 0.04, 0.03, 0.9)
     local E = ns.Janela and ns.Janela.estilo
-    if E and E.moldura then pcall(E.moldura, caixa, 0.86, 0.66, 0.24, 1) end
-    local t = caixa:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    t:SetPoint("TOPLEFT", 6, -4)
-    t:SetPoint("TOPRIGHT", -6, -4)
-    t:SetJustifyH("LEFT")
-    caixa.texto = t
-    if f.HookScript then pcall(f.HookScript, f, "OnHide", function() caixa:Hide() end) end
-    f.guiaDisputa = caixa
-    return caixa
+    local c = CreateFrame("Frame", nil, f)
+    -- Encostado a esquerda da janela de disputa: a direita o jogo (e o Naowh) mostram quem ganhou.
+    c:SetPoint("RIGHT", f, "LEFT", -4, 0)
+    c:SetSize(236, ALT_SELO)
+    c:SetFrameStrata(f.GetFrameStrata and f:GetFrameStrata() or "HIGH")
+    local fundo = c:CreateTexture(nil, "BACKGROUND", nil, 1)
+    fundo:SetAllPoints()
+    if E and E.degrade then E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO) else fundo:SetColorTexture(0.06, 0.05, 0.04, 0.94) end
+    if E and E.moldura then pcall(E.moldura, c, E.OURO[1], E.OURO[2], E.OURO[3], 0.7) end
+    -- Faixa da cor do conselho, do lado que encosta na disputa.
+    c.faixa = c:CreateTexture(nil, "ARTWORK")
+    c.faixa:SetPoint("TOPRIGHT", -1, -1); c.faixa:SetPoint("BOTTOMRIGHT", -1, 1); c.faixa:SetWidth(3)
+    c.brilho = c:CreateTexture(nil, "BACKGROUND", nil, 2)
+    c.brilho:SetPoint("TOPRIGHT", -1, -1); c.brilho:SetPoint("BOTTOMRIGHT", -1, 1); c.brilho:SetWidth(90)
+    c.brilho:SetTexture("Interface\\Buttons\\WHITE8X8")
+    c.marca = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    c.marca:SetPoint("TOPLEFT", 10, -7)
+    c.marca:SetText("O GUIA SUGERE")
+    if E then c.marca:SetTextColor(E.OURO[1], E.OURO[2], E.OURO[3], 0.75) end
+    c.acao = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    c.acao:SetPoint("TOPLEFT", c.marca, "BOTTOMLEFT", 0, -2)
+    c.motivo = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    c.motivo:SetPoint("TOPLEFT", c.acao, "BOTTOMLEFT", 0, -3)
+    c.motivo:SetPoint("RIGHT", c, "RIGHT", -12, 0)
+    c.motivo:SetJustifyH("LEFT")
+    c.extra = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    c.extra:SetPoint("TOPLEFT", c.motivo, "BOTTOMLEFT", 0, -2)
+    c.extra:SetPoint("RIGHT", c, "RIGHT", -12, 0)
+    c.extra:SetJustifyH("LEFT")
+    if c.extra.SetWordWrap then c.extra:SetWordWrap(false) end
+    if f.HookScript then pcall(f.HookScript, f, "OnHide", function() c:Hide(); if f.guiaAnel then f.guiaAnel:Hide() end end) end
+    f.guiaDisputa = c
+    return c
+end
+
+local function altura(fs)
+    local ok, h = pcall(fs.GetStringHeight, fs)
+    return (ok and type(h) == "number" and h > 0) and h or 12
+end
+
+local function mostrarSelo(f, cons)
+    local a = ACAO[cons.acao] or ACAO.greed
+    local c = selo(f)
+    c.acao:SetText(a[1])
+    c.acao:SetTextColor(a[2], a[3], a[4])
+    c.faixa:SetColorTexture(a[2], a[3], a[4], 1)
+    if c.brilho.SetGradient and CreateColor then
+        pcall(c.brilho.SetGradient, c.brilho, "HORIZONTAL", CreateColor(a[2], a[3], a[4], 0), CreateColor(a[2], a[3], a[4], 0.16))
+    else
+        c.brilho:SetVertexColor(a[2], a[3], a[4], 0.08)
+    end
+    c.motivo:SetText(cons.motivo or "")
+    c.extra:SetText(cons.extra or "")
+    c.extra:SetShown(cons.extra ~= nil)
+    local h = 7 + altura(c.marca) + 2 + altura(c.acao) + 3 + altura(c.motivo) + (cons.extra and (2 + altura(c.extra)) or 0) + 9
+    c:SetHeight(math.max(h, (f.GetHeight and f:GetHeight()) or 0))
+    c:Show()
+    anelNoBotao(f, botaoDaDisputa(f, a[5]), a[2], a[3], a[4])
 end
 
 local rolagens = {}          -- [rollID] = link
 function It.AtualizarDisputas()
     if not (ns.Ligado and ns.Ligado("disputa")) then
-        for _, f in ipairs(quadrosDeDisputa()) do if f.guiaDisputa then f.guiaDisputa:Hide() end end
+        for _, f in ipairs(quadrosDeDisputa()) do
+            if f.guiaDisputa then f.guiaDisputa:Hide() end
+            if f.guiaAnel then f.guiaAnel:Hide() end
+        end
         return
     end
     for _, f in ipairs(quadrosDeDisputa()) do
         local id = f.rollID
         local link = id and rolagens[id]
         if link and f.IsShown and f:IsShown() then
-            local ok, linhas = pcall(It.Disputa, link)
-            if ok and linhas then
-                local caixa = rotulo(f)
-                caixa.texto:SetText(table.concat(linhas, "\n"))
-                local okA, h = pcall(caixa.texto.GetStringHeight, caixa.texto)
-                caixa:SetHeight(((okA and type(h) == "number") and h or 12) + 8)
-                caixa:Show()
-            end
-        elseif f.guiaDisputa then
-            f.guiaDisputa:Hide()
+            local ok, linhas, cons = pcall(It.Disputa, link)
+            if ok and linhas and cons then pcall(mostrarSelo, f, cons) end
+        else
+            if f.guiaDisputa then f.guiaDisputa:Hide() end
+            if f.guiaAnel then f.guiaAnel:Hide() end
         end
     end
 end
@@ -1756,6 +1860,7 @@ function It.FabricarParaMim(receitas)
             local melhor, lugar, atual = comparar(i, link)
             if melhor then
                 local ganho = (valor(link) or 0)
+                local base
                 local l = LUGAR[i.lugar]
                 if atual and l then
                     local esp = l[1]
@@ -1763,10 +1868,12 @@ function It.FabricarParaMim(receitas)
                         local a, b = valorVestido(l[1]), valorVestido(l[3])
                         if a and b and b < a then esp = l[3] end
                     end
-                    ganho = ganho - (valorVestido(esp) or 0)
+                    base = valorVestido(esp) or 0
+                    ganho = ganho - base
                 end
                 lista[#lista + 1] = { receita = r.receita, nome = i.nome or r.nome, link = link, textura = i.textura,
-                    lugar = lugar, atual = atual, ganho = ganho, nivelReq = i.nivelReq or 0, pode = r.pode or 0 }
+                    lugar = lugar, atual = atual, ganho = ganho, base = base, qualidade = i.qualidade,
+                    nivelReq = i.nivelReq or 0, pode = r.pode or 0 }
             end
         end
     end
@@ -1784,15 +1891,169 @@ local quadroFabricar
 local function janelaDaProfissao()
     for _, nome in ipairs({ "NaowhForeverProfessions", "ProfessionsFrame", "TradeSkillFrame" }) do
         local f = _G[nome]
-        if f and f.IsShown and f:IsShown() and not (f.GetEffectiveAlpha and f:GetEffectiveAlpha() < 0.05) then return f end
+        if f and f.IsShown and f:IsShown() and not (f.GetEffectiveAlpha and f:GetEffectiveAlpha() < 0.05) then return f, nome end
     end
 end
 
 function It.EsconderFabricar() if quadroFabricar then quadroFabricar:Hide() end end
 
-function It.MostrarFabricar(lista)
+-- Melhora em % sobre o que voce usa (lugar vazio: sem numero).
+local function textoMelhora(x)
+    if not x.atual or not x.base or x.base <= 0.05 then return nil end
+    local pct = math.floor(x.ganho / x.base * 100 + 0.5)
+    if pct < 1 then return nil end
+    return "+" .. pct .. "%"
+end
+
+local function corQualidade(q)
+    if C_Item and C_Item.GetItemQualityColor and q then
+        local ok, r, g, b = pcall(C_Item.GetItemQualityColor, q)
+        if ok and r then return r, g, b end
+    end
+    local c = ITEM_QUALITY_COLORS and q and ITEM_QUALITY_COLORS[q]
+    if c then return c.r, c.g, c.b end
+    return 1, 1, 1
+end
+
+local LARG_FAB, MARGEM_FAB, ALT_LINHA_FAB = 320, 14, 44
+
+local function criarQuadroFabricar(E)
+    local f = CreateFrame("Frame", "GuiaForeverFabricar", UIParent)
+    f:SetWidth(LARG_FAB)
+    f:SetFrameStrata("DIALOG")
+    f:EnableMouse(true)
+    local fundo = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    fundo:SetAllPoints()
+    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
+    E.moldura(f, E.OURO[1], E.OURO[2], E.OURO[3], 0.9)
+    -- Faixa de luz no topo, como nas outras janelas do Guia.
+    local brilho = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+    brilho:SetPoint("TOPLEFT", 1, -1); brilho:SetPoint("TOPRIGHT", -1, -1); brilho:SetHeight(58)
+    E.cor(brilho, E.OURO[1], E.OURO[2], E.OURO[3], 0.06)
+
+    f.icone = f:CreateTexture(nil, "ARTWORK")
+    f.icone:SetSize(30, 30)
+    f.icone:SetPoint("TOPLEFT", MARGEM_FAB, -12)
+    f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.icone:SetTexture("Interface\\Icons\\Trade_BlackSmithing")
+    local aro = f:CreateTexture(nil, "BACKGROUND", nil, 3)
+    aro:SetPoint("TOPLEFT", f.icone, -1, 1); aro:SetPoint("BOTTOMRIGHT", f.icone, 1, -1)
+    E.cor(aro, E.OURO[1], E.OURO[2], E.OURO[3], 0.6)
+
+    f.titulo = E.texto(f, "GameFontNormal", nil, E.OURO[1], E.OURO[2], E.OURO[3])
+    f.titulo:SetPoint("TOPLEFT", f.icone, "TOPRIGHT", 10, -1)
+    f.titulo:SetText("FABRICAÇÃO DE ITENS")
+    f.sub = E.texto(f, "GameFontDisableSmall", LARG_FAB - 90)
+    f.sub:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
+    if f.sub.SetWordWrap then f.sub:SetWordWrap(false) end
+
+    if ns.Opcoes and ns.Opcoes.BotaoEngrenagem then
+        local eng = ns.Opcoes.BotaoEngrenagem(f, 18, "painel")
+        eng:SetPoint("TOPRIGHT", -10, -12)
+    end
+
+    local fio = f:CreateTexture(nil, "ARTWORK")
+    fio:SetHeight(1)
+    fio:SetPoint("TOPLEFT", MARGEM_FAB, -54); fio:SetPoint("TOPRIGHT", -MARGEM_FAB, -54)
+    E.cor(fio, E.OURO[1], E.OURO[2], E.OURO[3], 0.3)
+
+    -- Estado vazio: icone apagado e duas frases, no meio.
+    f.vazio = CreateFrame("Frame", nil, f)
+    f.vazio:SetSize(LARG_FAB - 2 * MARGEM_FAB, 120)
+    f.vazio.icone = f.vazio:CreateTexture(nil, "ARTWORK")
+    f.vazio.icone:SetSize(40, 40)
+    f.vazio.icone:SetPoint("TOP", 0, -6)
+    f.vazio.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.vazio.icone:SetTexture("Interface\\Icons\\INV_Chest_Cloth_17")
+    if f.vazio.icone.SetDesaturated then f.vazio.icone:SetDesaturated(true) end
+    f.vazio.icone:SetAlpha(0.45)
+    f.vazio.t1 = E.texto(f.vazio, "GameFontHighlight", LARG_FAB - 2 * MARGEM_FAB)
+    f.vazio.t1:SetPoint("TOP", f.vazio.icone, "BOTTOM", 0, -10)
+    f.vazio.t1:SetJustifyH("CENTER")
+    f.vazio.t1:SetText("Nada aqui supera o que você usa")
+    f.vazio.t2 = E.texto(f.vazio, "GameFontDisableSmall", LARG_FAB - 2 * MARGEM_FAB - 20)
+    f.vazio.t2:SetPoint("TOP", f.vazio.t1, "BOTTOM", 0, -6)
+    f.vazio.t2:SetJustifyH("CENTER")
+    f.vazio.t2:SetText("Quando você aprender uma receita que melhore seu equipamento, ela aparece aqui.")
+
+    f.secoes, f.linhas = {}, {}
+    f.rodape = E.texto(f, "GameFontDisableSmall", LARG_FAB - 2 * MARGEM_FAB)
+    f.rodape:SetPoint("BOTTOMLEFT", MARGEM_FAB, 10)
+    f.rodape:SetText("Clique num item para abrir a receita.")
+    return f
+end
+
+local function secaoFabricar(f, E, k)
+    local s = f.secoes[k]
+    if s then return s end
+    s = CreateFrame("Frame", nil, f)
+    s:SetSize(LARG_FAB - 2 * MARGEM_FAB, 16)
+    s.texto = E.texto(s, "GameFontNormalSmall", nil, E.OURO[1], E.OURO[2], E.OURO[3])
+    s.texto:SetPoint("LEFT", 0, 0)
+    s.fio = s:CreateTexture(nil, "ARTWORK")
+    s.fio:SetHeight(1)
+    s.fio:SetPoint("LEFT", s.texto, "RIGHT", 8, 0)
+    s.fio:SetPoint("RIGHT", 0, 0)
+    E.cor(s.fio, E.OURO[1], E.OURO[2], E.OURO[3], 0.2)
+    f.secoes[k] = s
+    return s
+end
+
+local function linhaFabricar(f, E, k)
+    local b = f.linhas[k]
+    if b then return b end
+    b = CreateFrame("Button", nil, f)
+    b:SetSize(LARG_FAB - 2 * MARGEM_FAB + 8, ALT_LINHA_FAB)
+    local fundo = b:CreateTexture(nil, "BACKGROUND", nil, 2)
+    fundo:SetAllPoints()
+    E.cor(fundo, 1, 1, 1, 0.025)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    E.cor(hl, E.OURO[1], E.OURO[2], E.OURO[3], 0.10)
+    b.aro = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+    b.aro:SetSize(34, 34)
+    b.aro:SetPoint("LEFT", 5, 0)
+    b.icone = b:CreateTexture(nil, "ARTWORK")
+    b.icone:SetSize(32, 32)
+    b.icone:SetPoint("CENTER", b.aro, "CENTER")
+    b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b.nome = E.texto(b, "GameFontHighlightSmall", 180)
+    b.nome:SetPoint("TOPLEFT", b.aro, "TOPRIGHT", 9, -2)
+    if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
+    b.sub = E.texto(b, "GameFontDisableSmall", 150)
+    b.sub:SetPoint("BOTTOMLEFT", b.aro, "BOTTOMRIGHT", 9, 2)
+    if b.sub.SetWordWrap then b.sub:SetWordWrap(false) end
+    b.melhora = E.texto(b, "GameFontNormal", 64)
+    b.melhora:SetPoint("TOPRIGHT", -8, -6)
+    b.melhora:SetJustifyH("RIGHT")
+    b.melhora:SetTextColor(0.4, 1, 0.45)
+    b.estado = E.texto(b, "GameFontDisableSmall", 86)
+    b.estado:SetPoint("BOTTOMRIGHT", -8, 6)
+    b.estado:SetJustifyH("RIGHT")
+    if b.estado.SetWordWrap then b.estado:SetWordWrap(false) end
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnEnter", function(self)
+        local x = self.dados
+        if not (x and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if x.link then pcall(GameTooltip.SetHyperlink, GameTooltip, x.link) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(x.atual and ("Supera o que você usa agora (" .. x.atual .. ").") or ("Você está sem nada em " .. (x.lugar or "esse lugar") .. "."), 0.4, 1, 0.45, true)
+        GameTooltip:AddLine(x.pode > 0 and ("Você tem material para " .. x.pode .. ".") or "Falta material. A receita mostra o que precisa.", 1, 0.82, 0.35, true)
+        GameTooltip:AddLine("Clique para abrir a receita.", 0.6, 0.6, 0.66)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnClick", function(self)
+        local x = self.dados
+        if x and x.receita and C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, x.receita) end
+    end)
+    f.linhas[k] = b
+    return b
+end
+
+local function mostrarGaveta(lista)
     if not (ns.Ligado and ns.Ligado("fabricacao")) then return It.EsconderFabricar() end
-    local pai = janelaDaProfissao()
+    local pai, nomePai = janelaDaProfissao()
     if not pai or not CreateFrame then
         if ns.Leilao and ns.Leilao.Diag then
             local P, T = _G.ProfessionsFrame, _G.TradeSkillFrame
@@ -1801,92 +2062,263 @@ function It.MostrarFabricar(lista)
         return
     end
     local E = ns.Janela and ns.Janela.estilo
-    if not quadroFabricar then
-        local f = CreateFrame("Frame", "GuiaForeverFabricar", UIParent)
-        f:SetWidth(260)
-        f:SetFrameStrata("HIGH")
-        local fundo = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-        fundo:SetAllPoints()
-        if E then
-            E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
-            E.moldura(f, 1, 0.78, 0.25, 1)
-            f.titulo = E.texto(f, "GameFontNormal", 236, 1, 0.78, 0.25)
-            f.sub = E.texto(f, "GameFontDisableSmall", 236)
-        else
-            if fundo.SetColorTexture then fundo:SetColorTexture(0.05, 0.05, 0.06, 0.94) end
-            f.titulo = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        end
-        f.titulo:SetPoint("TOPLEFT", 12, -10)
-        f.titulo:SetText("FABRICAÇÃO DE ITENS")
-        f.sub:SetPoint("TOPLEFT", 12, -28)
-        f.sub:SetText("O que você sabe fazer e fica melhor que o seu")
-        f.linhas = {}
-        quadroFabricar = f
-    end
+    if not E then return end
+    quadroFabricar = quadroFabricar or criarQuadroFabricar(E)
     local f = quadroFabricar
-    -- Filha da tela (nao da janela da profissao): nao herda a transparencia; some junto quando ela fecha.
+    -- Encostada na janela da profissao, da mesma altura, como uma gaveta. A do jogo tem uma coluna de
+    -- abas para fora do lado direito: a gaveta fica depois dela.
     f:ClearAllPoints()
-    -- Do lado direito, depois da coluna de abas da janela da profissao (que fica para fora dela).
-    f:SetPoint("TOPLEFT", pai, "TOPRIGHT", 40, 0)
-    f:SetFrameStrata("DIALOG")
+    local dx = (nomePai == "ProfessionsFrame") and 38 or 2
+    f:SetPoint("TOPLEFT", pai, "TOPRIGHT", dx, 0)
     if pai.HookScript and not (f.ganchos and f.ganchos[pai]) then
         f.ganchos = f.ganchos or {}
         f.ganchos[pai] = true
         pai:HookScript("OnHide", function() f:Hide() end)
     end
-    local function linha(k)
-        local b = f.linhas[k]
-        if b then return b end
-        b = CreateFrame("Button", nil, f)
-        b.icone = b:CreateTexture(nil, "ARTWORK"); b.icone:SetSize(28, 28); b.icone:SetPoint("TOPLEFT", 6, 0)
-        b.nome = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.nome:SetWidth(204); b.nome:SetJustifyH("LEFT")
-        b.info = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        b.info:SetPoint("TOPLEFT", b.nome, "BOTTOMLEFT", 0, -2); b.info:SetWidth(204); b.info:SetJustifyH("LEFT")
-        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints()
-        if hl.SetColorTexture then hl:SetColorTexture(1, 0.85, 0.4, 0.08) end
-        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-        f.linhas[k] = b
-        return b
-    end
-    for _, b in ipairs(f.linhas) do b:Hide() end
-    local y = -48
+
+    -- Subtitulo: para quem e a lista.
+    local okN, nivel = chamar(UnitLevel, "player")
+    local classe = NOME_CLASSE[minhaClasse() or ""] or ""
+    f.sub:SetText((classe ~= "" and (classe .. " ") or "") .. "nível " .. ((okN and nivel) or "?"))
+
+    for _, s in pairs(f.secoes) do s:Hide() end
+    for _, b in pairs(f.linhas) do b:Hide() end
+    local altPai = (pai.GetHeight and pai:GetHeight()) or 420
     if #lista == 0 then
-        local b = linha(1)
-        b:SetSize(248, 30); b:ClearAllPoints(); b:SetPoint("TOPLEFT", 6, y)
-        b.icone:Hide()
-        b.nome:ClearAllPoints(); b.nome:SetPoint("TOPLEFT", 6, -2)
-        b.nome:SetText("Nada desta profissão melhora o seu equipamento agora.")
-        b.info:SetText("")
-        b:SetScript("OnClick", nil); b:SetScript("OnEnter", nil)
-        b:Show()
-        y = y - 30
-    else
-        for k, x in ipairs(lista) do
-            local b = linha(k)
-            b:SetSize(248, 34); b:ClearAllPoints(); b:SetPoint("TOPLEFT", 6, y)
-            b.icone:Show(); b.icone:SetTexture(x.textura or 134400)
-            b.nome:ClearAllPoints(); b.nome:SetPoint("TOPLEFT", 40, -2)
-            b.nome:SetText(x.link or x.nome or "?")
-            local troca = x.atual and ("no lugar de " .. x.atual) or "lugar vazio"
-            local fazer = x.pode > 0 and ("|cff66ff66dá para fazer " .. x.pode .. "|r") or "|cffaaaaaafalta material|r"
-            b.info:SetText((x.lugar or "") .. ", " .. troca .. ". " .. fazer)
-            b:SetScript("OnEnter", function(self)
-                if GameTooltip and x.link then
-                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    pcall(GameTooltip.SetHyperlink, GameTooltip, x.link)
-                    GameTooltip:Show()
-                end
-            end)
-            -- Clique: abre a receita na janela da profissao.
-            b:SetScript("OnClick", function()
-                if x.receita and C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, x.receita) end
-            end)
+        f.vazio:ClearAllPoints()
+        f.vazio:SetPoint("TOP", f, "TOP", 0, -76)
+        f.vazio:Show()
+        f.rodape:Hide()
+        f:SetHeight(math.min(altPai, 220))
+        f:Show()
+        return
+    end
+    f.vazio:Hide()
+    f.rodape:Show()
+    local y, k, secaoK = -64, 0, 0
+    local function secao(texto)
+        secaoK = secaoK + 1
+        local s = secaoFabricar(f, E, secaoK)
+        s.texto:SetText(texto)
+        s:ClearAllPoints(); s:SetPoint("TOPLEFT", MARGEM_FAB, y)
+        s:Show()
+        y = y - 22
+    end
+    local prontos, faltam = {}, {}
+    for _, x in ipairs(lista) do if x.pode > 0 then prontos[#prontos + 1] = x else faltam[#faltam + 1] = x end end
+    local function linhas(grupo)
+        for _, x in ipairs(grupo) do
+            k = k + 1
+            local b = linhaFabricar(f, E, k)
+            b.dados = x
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", MARGEM_FAB - 4, y)
+            b.icone:SetTexture(x.textura or 134400)
+            local r, g, bl = corQualidade(x.qualidade)
+            E.cor(b.aro, r, g, bl, 0.9)
+            b.nome:SetText(x.nome or "?")
+            b.nome:SetTextColor(r, g, bl)
+            b.sub:SetText(x.atual and ((x.lugar and (x.lugar .. ", ") or "") .. "no lugar de " .. x.atual)
+                or ((x.lugar or "Lugar") .. ", que está vazio"))
+            local m = textoMelhora(x)
+            b.melhora:SetText(m or (x.atual and "melhor" or "novo"))
+            if x.pode > 0 then
+                b.estado:SetText("tem material")
+                b.estado:SetTextColor(0.4, 1, 0.45)
+            else
+                b.estado:SetText("falta material")
+                b.estado:SetTextColor(0.6, 0.6, 0.66)
+            end
             b:Show()
-            y = y - 38
+            y = y - (ALT_LINHA_FAB + 4)
         end
     end
-    f:SetHeight(-y + 8)
+    if #prontos > 0 then secao("DÁ PARA FAZER AGORA"); linhas(prontos); y = y - 6 end
+    if #faltam > 0 then secao("FALTA MATERIAL"); linhas(faltam) end
+    f:SetHeight(math.max(-y + 34, math.min(altPai, 220)))
     f:Show()
+end
+
+------------------------------------------------------------------------
+-- Dentro da janela da profissao do jogo: seta verde nas receitas que fazem um item melhor que o seu,
+-- uma linha do Guia no detalhe da receita e um aviso no topo ("2 itens melhores para voce").
+-- Na janela de outro addon (Naowh), que o Guia nao conhece por dentro, fica a gaveta ao lado.
+------------------------------------------------------------------------
+local porReceita, ordemReceitas, proximaReceita = {}, {}, 0
+local guiaLinha, guiaAviso
+
+local function setaVerde(t)
+    if t.SetAtlas and pcall(t.SetAtlas, t, "bags-greenarrow") then return end
+    t:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")
+end
+
+local function marcarLinha(row, ed)
+    if not row then return end
+    ed = ed or (row.GetElementData and row:GetElementData())
+    local okD, d = pcall(function() return ed and ed.GetData and ed:GetData() end)
+    local ri = okD and type(d) == "table" and d.recipeInfo or nil
+    local x = ri and porReceita[ri.recipeID]
+    if not row.guiaSeta then
+        if not x then return end
+        row.guiaSeta = row:CreateTexture(nil, "OVERLAY")
+        row.guiaSeta:SetSize(14, 14)
+        row.guiaSeta:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        setaVerde(row.guiaSeta)
+    end
+    row.guiaSeta:SetShown(x ~= nil)
+end
+
+local function listaDaProfissao()
+    local P = _G.ProfessionsFrame
+    local rl = P and P.CraftingPage and P.CraftingPage.RecipeList
+    return rl and rl.ScrollBox, rl
+end
+
+local function marcarLista()
+    local sb = listaDaProfissao()
+    if sb and sb.ForEachFrame then pcall(sb.ForEachFrame, sb, function(frame, ed) marcarLinha(frame, ed) end) end
+end
+
+local function linhaDetalhe(recipeInfo)
+    local P = _G.ProfessionsFrame
+    local form = P and P.CraftingPage and P.CraftingPage.SchematicForm
+    if not form then return end
+    local E = ns.Janela and ns.Janela.estilo
+    if not guiaLinha then
+        guiaLinha = CreateFrame("Frame", nil, form)
+        guiaLinha:SetHeight(40)
+        guiaLinha:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 10, 34)
+        guiaLinha:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -10, 34)
+        local fundo = guiaLinha:CreateTexture(nil, "BACKGROUND")
+        fundo:SetAllPoints()
+        if fundo.SetColorTexture then fundo:SetColorTexture(0.1, 0.45, 0.15, 0.22) end
+        local barra = guiaLinha:CreateTexture(nil, "BORDER")
+        barra:SetPoint("TOPLEFT"); barra:SetPoint("BOTTOMLEFT"); barra:SetWidth(3)
+        if barra.SetColorTexture then barra:SetColorTexture(0.4, 1, 0.45, 0.9) end
+        guiaLinha.seta = guiaLinha:CreateTexture(nil, "ARTWORK")
+        guiaLinha.seta:SetSize(18, 18)
+        guiaLinha.seta:SetPoint("LEFT", 10, 0)
+        setaVerde(guiaLinha.seta)
+        guiaLinha.t1 = guiaLinha:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        guiaLinha.t1:SetPoint("TOPLEFT", guiaLinha.seta, "TOPRIGHT", 8, 3)
+        guiaLinha.mat = guiaLinha:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        guiaLinha.mat:SetPoint("TOPRIGHT", -10, -9)
+        guiaLinha.mat:SetJustifyH("RIGHT")
+        guiaLinha.t1:SetJustifyH("LEFT")
+        guiaLinha.t1:SetTextColor(0.4, 1, 0.45)
+        guiaLinha.t2 = guiaLinha:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        guiaLinha.t2:SetPoint("TOPLEFT", guiaLinha.t1, "BOTTOMLEFT", 0, -3)
+        guiaLinha.t2:SetPoint("RIGHT", -8, 0)
+        guiaLinha.t2:SetJustifyH("LEFT")
+    end
+    local x = recipeInfo and porReceita[recipeInfo.recipeID]
+    if not x then guiaLinha:Hide() return end
+    local m = textoMelhora(x)
+    guiaLinha.t1:SetText("Melhora o seu equipamento" .. (m and (" (" .. m .. ")") or ""))
+    local onde = x.atual and ("Entra no lugar de " .. x.atual .. ".")
+        or ("Você está sem nada " .. (x.lugar and ("em " .. x.lugar) or "nesse lugar") .. ".")
+    guiaLinha.t2:SetText(onde)
+    if x.pode > 0 then
+        guiaLinha.mat:SetText("Tem material para " .. x.pode); guiaLinha.mat:SetTextColor(0.4, 1, 0.45)
+    else
+        guiaLinha.mat:SetText("Falta material"); guiaLinha.mat:SetTextColor(0.6, 0.6, 0.66)
+    end
+    guiaLinha:Show()
+end
+
+local function avisoTopo(n)
+    local sb, rl = listaDaProfissao()
+    if not rl then return end
+    if not guiaAviso then
+        local E = ns.Janela and ns.Janela.estilo
+        -- Logo acima da lista de receitas, a esquerda da barra de pontos da profissao.
+        local P = _G.ProfessionsFrame
+        local barra = P.CraftingPage and P.CraftingPage.RankBar
+        guiaAviso = CreateFrame("Button", nil, rl)
+        guiaAviso:SetHeight(20)
+        guiaAviso:SetPoint("BOTTOMLEFT", rl, "TOPLEFT", 0, 4)
+        if barra then guiaAviso:SetPoint("RIGHT", barra, "LEFT", -6, 0) else guiaAviso:SetWidth(130) end
+        guiaAviso:SetFrameLevel(rl:GetFrameLevel() + 10)
+        local fundo = guiaAviso:CreateTexture(nil, "BACKGROUND")
+        fundo:SetAllPoints()
+        if fundo.SetColorTexture then fundo:SetColorTexture(0.1, 0.45, 0.15, 0.25) end
+        local hl = guiaAviso:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        if hl.SetColorTexture then hl:SetColorTexture(0.4, 1, 0.45, 0.12) end
+        guiaAviso.seta = guiaAviso:CreateTexture(nil, "ARTWORK")
+        guiaAviso.seta:SetSize(14, 14)
+        guiaAviso.seta:SetPoint("LEFT", 6, 0)
+        setaVerde(guiaAviso.seta)
+        guiaAviso.t = guiaAviso:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        guiaAviso.t:SetPoint("LEFT", guiaAviso.seta, "RIGHT", 6, 0)
+        guiaAviso.t:SetPoint("RIGHT", -6, 0)
+        guiaAviso.t:SetJustifyH("LEFT")
+        guiaAviso.t:SetTextColor(0.4, 1, 0.45)
+        if guiaAviso.t.SetWordWrap then guiaAviso.t:SetWordWrap(false) end
+        -- Clique: vai para a proxima receita boa para voce.
+        guiaAviso:SetScript("OnClick", function()
+            if #ordemReceitas == 0 then return end
+            proximaReceita = proximaReceita % #ordemReceitas + 1
+            local id = ordemReceitas[proximaReceita]
+            if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, id) end
+        end)
+        guiaAviso:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Guia Forever", 1, 0.82, 0.35)
+            GameTooltip:AddLine("As receitas com a seta verde fazem algo melhor do que você está usando. Clique aqui para passar por elas.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        guiaAviso:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    end
+    if n == 0 then guiaAviso:Hide() return end
+    guiaAviso.t:SetText(n == 1 and "1 melhor" or (n .. " melhores"))
+    guiaAviso:Show()
+end
+
+local ganchosProf = false
+local function engatarProfissao()
+    if ganchosProf then return end
+    local P = _G.ProfessionsFrame
+    local sb = listaDaProfissao()
+    local form = P and P.CraftingPage and P.CraftingPage.SchematicForm
+    if not (sb and form) then return end
+    ganchosProf = true
+    if ScrollUtil and ScrollUtil.AddAcquiredFrameCallback then
+        pcall(ScrollUtil.AddAcquiredFrameCallback, sb, function(_, frame, ed) pcall(marcarLinha, frame, ed) end, It, true)
+    end
+    if sb.Update then pcall(hooksecurefunc, sb, "Update", function() pcall(marcarLista) end) end
+    if form.Init then pcall(hooksecurefunc, form, "Init", function(_, recipeInfo) pcall(linhaDetalhe, recipeInfo) end) end
+end
+
+function It.MostrarFabricar(lista)
+    lista = lista or {}
+    porReceita, ordemReceitas = {}, {}
+    local ligado = ns.Ligado and ns.Ligado("fabricacao")
+    if ligado then
+        for _, x in ipairs(lista) do
+            if x.receita then porReceita[x.receita] = x; ordemReceitas[#ordemReceitas + 1] = x.receita end
+        end
+    end
+    local _, nomePai = janelaDaProfissao()
+    if nomePai == "ProfessionsFrame" and listaDaProfissao() then
+        if quadroFabricar then quadroFabricar:Hide() end
+        engatarProfissao()
+        marcarLista()
+        avisoTopo(ligado and #ordemReceitas or 0)
+        local form = _G.ProfessionsFrame.CraftingPage.SchematicForm
+        local okR, ri = pcall(function() return form.GetRecipeInfo and form:GetRecipeInfo() end)
+        pcall(linhaDetalhe, okR and ri or nil)
+        return
+    end
+    if not ligado then return It.EsconderFabricar() end
+    return mostrarGaveta(lista)
+end
+
+-- Desligado ou janela fechada: tira tudo (gaveta, setas, aviso e linha do detalhe).
+function It.EsconderFabricar()
+    if quadroFabricar then quadroFabricar:Hide() end
+    porReceita, ordemReceitas = {}, {}
+    if guiaAviso then guiaAviso:Hide() end
+    if guiaLinha then guiaLinha:Hide() end
+    pcall(marcarLista)
 end
