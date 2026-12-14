@@ -246,6 +246,25 @@ function Din.Desencanto(i, link)
 end
 
 ------------------------------------------------------------------------
+-- Taxa para anunciar (deposito), por unidade. O Guia aprende o valor de verdade no primeiro anuncio
+-- (Din.AprenderDeposito); antes disso estima pela fracao do preco do NPC que o jogo cobrou em outros itens.
+------------------------------------------------------------------------
+local TAXA_PADRAO = 0.15   -- estimativa inicial: 15% do preco do NPC (ajusta sozinha depois do primeiro anuncio)
+function Din.AprenderDeposito(id, deposito, qtd, loja)
+    if not id or type(deposito) ~= "number" or deposito < 0 or not qtd or qtd <= 0 then return end
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.deposito = MagoGuiaDB.deposito or {}
+    MagoGuiaDB.deposito[id] = deposito / qtd
+    if loja and loja > 0 and deposito > 0 then MagoGuiaDB.taxaDeposito = deposito / (loja * qtd) end
+end
+function Din.Deposito(id, loja)
+    local db = MagoGuiaDB and MagoGuiaDB.deposito
+    if id and db and db[id] then return db[id] end
+    local taxa = (MagoGuiaDB and MagoGuiaDB.taxaDeposito) or TAXA_PADRAO
+    return math.ceil((loja or 0) * taxa)
+end
+
+------------------------------------------------------------------------
 -- Decisao: onde vender. i = info do item (Itens), qtd = pilha.
 -- Devolve codigo (VENDER, LEILAO, DESENCANTAR) e texto com os valores.
 ------------------------------------------------------------------------
@@ -257,7 +276,8 @@ function Din.OndeVender(i, link, motivo)
     local npc = CINZA_DICA .. "(NPC " .. Din.Moedas(loja) .. ")|r"
 
     -- NPC so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
-    local melhorLeilao = leilao and confiavel and leilao > loja
+    -- O Leilao so vale se, depois da taxa para anunciar, ainda pagar mais que o NPC.
+    local melhorLeilao = leilao and confiavel and (leilao - Din.Deposito(i.id, loja)) > loja
     if desenc and desenc > loja and (not melhorLeilao or desenc > leilao) and (desenc - loja) >= 50 then
         return "DESENCANTAR", Din.Moedas(desenc) .. "  " .. npc
     end

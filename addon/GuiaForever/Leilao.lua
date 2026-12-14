@@ -538,8 +538,16 @@ local function terminarPesquisa(viu)
 end
 
 local esperaMarcada = false
+-- Pausa das pesquisas automaticas enquanto a pessoa anuncia (o clique dela tem prioridade).
+local pausaAte = 0
+local function pausarPesquisas(seg)
+    pausaAte = math.max(pausaAte, GetTime() + seg)
+    if C_Timer then C_Timer.After(seg + 0.1, function() if proximaPesquisa then proximaPesquisa() end end) end
+end
 proximaPesquisa = function()
     if pesquisa or postando or not leilaoAbertoAgora() then return end
+    -- Pausado: so passa a pesquisa que a propria pessoa pediu com o clique.
+    if GetTime() < pausaAte and not (fila[1] and fila[1].doClique) then return end
     local item = table.remove(fila, 1)
     while item and L.PrecoAgora(item) do item = table.remove(fila, 1) end
     if not item then return end
@@ -648,8 +656,13 @@ local function postar(item, loc, mercadoria, preco, como)
         if ok then deposito = d end
     end
     local recebe = math.floor(preco * qtd * 0.95)
+    if deposito and ns.Dinheiro and ns.Dinheiro.AprenderDeposito then
+        pcall(ns.Dinheiro.AprenderDeposito, item.id, deposito, qtd, item.lojaCada)
+    end
     if deposito and deposito >= recebe - (item.lojaCada or 0) * qtd then
-        avisar(item.nome .. ": a taxa para anunciar (" .. moedas(deposito) .. ") come o lucro. Venda no NPC.")
+        -- Aprendeu a taxa de verdade: na proxima leitura o item vai sozinho para a lista do NPC.
+        avisar(item.nome .. ": a taxa para anunciar (" .. moedas(deposito) .. ") come o lucro. Passei para a venda no NPC.")
+        atualizarDepois()
         return
     end
     if deposito and GetMoney and GetMoney() < deposito then
@@ -715,13 +728,23 @@ function L.Anunciar(item)
         return
     end
     aguardando = nil
+    -- Enquanto a pessoa anuncia, o Guia para de pesquisar sozinho (senao o Leilao vive ocupado).
+    pausarPesquisas(8)
     local okR, pronto = pcall(ah.IsThrottledMessageSystemReady)
-    if okR and pronto == false then avisar("o Leilão está ocupado, clique de novo em 1 segundo.") return end
+    if okR and pronto == false then
+        local agora = GetTime()
+        if not L._avisoOcupado or agora - L._avisoOcupado > 5 then
+            L._avisoOcupado = agora
+            avisar("o Leilão está terminando uma pesquisa. Pausei as pesquisas do Guia: clique de novo.")
+        end
+        return
+    end
     local loc = localDe(item)
     if not loc then avisar("o item saiu do lugar. Feche e abra o Leilão.") return end
 
     local v = L.PrecoAgora(item)
     if not v then
+        item.doClique = true
         L.Pesquisar({ item }, true)
         avisar("vendo o preço de agora de " .. item.nome .. ". Clique de novo em 1 segundo.")
         atualizarDepois()
@@ -731,6 +754,7 @@ function L.Anunciar(item)
     if not preco then
         if not v.respondeu then
             tentativas[item.id] = nil
+            item.doClique = true
             L.Pesquisar({ item }, true)
             avisar("o Leilão não respondeu sobre " .. item.nome .. ". Vendo de novo, clique em 1 segundo.")
         else
