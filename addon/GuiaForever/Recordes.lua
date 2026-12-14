@@ -224,7 +224,13 @@ local function criar()
     local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
     fechar:SetSize(22, 22)
     fechar:SetPoint("TOPRIGHT", -3, -3)
-    fechar:SetScript("OnClick", function() janela:Hide() end)
+    fechar:SetScript("OnClick", function() janela.pedido = nil; janela:Hide() end)
+    -- Aberto na tela: refaz a cada 30 s (o "min atrás" anda e os precos novos entram sem fechar e abrir).
+    if C_Timer and C_Timer.NewTicker then
+        C_Timer.NewTicker(30, function()
+            if janela and janela:IsShown() then pcall(R.Mostrar, false) end
+        end)
+    end
 
     linhas = {}
     for k = 1, MAX_LINHAS do
@@ -314,7 +320,7 @@ end
 function R._rodape() return R._ultimoRodape end
 
 function R.Esconder()
-    if janela then janela:Hide() end
+    if janela then janela.pedido = nil; janela:Hide() end
 end
 
 -- Historico: as altas das ultimas 24 horas ficam anotadas, mesmo depois de vender o material.
@@ -364,6 +370,8 @@ end
 function R.Mostrar(forcar)
     if not janela then criar() end
     if not janela then return end
+    -- Aberto pela pessoa (/guia recordes): continua aberto nas atualizacoes, mesmo sem nada em alta.
+    if forcar then janela.pedido = true elseif janela.pedido and janela:IsShown() then forcar = true end
     local lista = R.Lista()
     pcall(R.AnotarHistorico, lista)
     if ns.Ligado and ns.Ligado("acoes") then pcall(R.MostrarAcao, false) end
