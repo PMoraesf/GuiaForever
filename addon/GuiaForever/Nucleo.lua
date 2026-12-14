@@ -266,6 +266,9 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         return
     elseif evento == "MERCHANT_SHOW" then
         if ns.Itens and ns.Itens.MarcarNPC then ns.Itens.MarcarNPC(true) end
+        if ns.Dinheiro and ns.Dinheiro.AprenderLoja and C_Timer then
+            C_Timer.After(0.5, function() pcall(ns.Dinheiro.AprenderLoja) end)
+        end
         if ns.Itens and not Det.EmCombate() then
             if ns.Ligado("vender") then pcall(ns.Itens.MostrarBotao) end
             if ns.Ligado("venda_auto") and C_Timer then C_Timer.After(0.3, function() pcall(ns.Itens.VenderSozinho) end) end

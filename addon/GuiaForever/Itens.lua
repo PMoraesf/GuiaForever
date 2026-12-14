@@ -132,8 +132,94 @@ local function minhaClasse()
 end
 It.MinhaClasse = minhaClasse
 
+-- Especializacao: muda o que importa nas classes hibridas. Letra curta (vai na mensagem do grupo):
+-- "H" cura, "T" tanque, "C" magia de dano, "F" luta fisica. nil = ainda sem especializacao (usa a da classe).
+local PESOS_ESPEC = {
+    H = CRIT_HIT({ ITEM_MOD_INTELLECT_SHORT = 1.0, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 1.0, ITEM_MOD_HEALING_DONE_SHORT = 1.0,
+        ITEM_MOD_SPELL_POWER_SHORT = 0.9, ITEM_MOD_SPIRIT_SHORT = 0.5, ITEM_MOD_MANA_REGENERATION_SHORT = 0.8,
+        ITEM_MOD_STAMINA_SHORT = 0.3, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.1 }, 0.5, 0.3, false, true),
+    C = CRIT_HIT({ ITEM_MOD_INTELLECT_SHORT = 0.6, ITEM_MOD_SPELL_POWER_SHORT = 1.0, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 1.0,
+        ITEM_MOD_NATURE_DAMAGE_DONE_SHORT = 0.8, ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT = 0.6, ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT = 0.8,
+        ITEM_MOD_HOLY_DAMAGE_DONE_SHORT = 0.6, ITEM_MOD_SPIRIT_SHORT = 0.2, ITEM_MOD_STAMINA_SHORT = 0.35,
+        ITEM_MOD_MANA_REGENERATION_SHORT = 0.5, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.1 }, 0.7, 0.9, false, true),
+    T = CRIT_HIT({ ITEM_MOD_STAMINA_SHORT = 1.0, ITEM_MOD_STRENGTH_SHORT = 0.6, ITEM_MOD_AGILITY_SHORT = 0.6,
+        ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = 0.9, ITEM_MOD_DODGE_RATING_SHORT = 0.8, ITEM_MOD_PARRY_RATING_SHORT = 0.7,
+        ITEM_MOD_BLOCK_RATING_SHORT = 0.5, ITEM_MOD_BLOCK_VALUE_SHORT = 0.3, ITEM_MOD_ATTACK_POWER_SHORT = 0.2,
+        ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 1.5, RESISTANCE0_NAME = 0.06 }, 0.3, 0.5, true, false),
+}
+-- Luta fisica nas classes que tambem lancam magia (Druida feral, Xama aperfeicoamento).
+local FISICO = {
+    DRUID = CRIT_HIT({ ITEM_MOD_AGILITY_SHORT = 1.0, ITEM_MOD_STRENGTH_SHORT = 0.8, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.4, ITEM_MOD_INTELLECT_SHORT = 0.1, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 0.5 }, 0.8, 0.8, true, false),
+    SHAMAN = CRIT_HIT({ ITEM_MOD_STRENGTH_SHORT = 0.8, ITEM_MOD_AGILITY_SHORT = 0.8, ITEM_MOD_ATTACK_POWER_SHORT = 0.45,
+        ITEM_MOD_STAMINA_SHORT = 0.4, ITEM_MOD_INTELLECT_SHORT = 0.15, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 3.0 }, 0.8, 0.8, true, false),
+}
+-- Qual especializacao de dano usa magia, por classe (indice da especializacao no jogo).
+local ESPEC_MAGIA = { DRUID = { [1] = true }, SHAMAN = { [1] = true }, PRIEST = { [3] = true }, PALADIN = {}, MONK = {} }
+
+local function pesosDe(classe, esp)
+    if esp == "H" or esp == "T" then return PESOS_ESPEC[esp] end
+    if esp == "C" and ESPEC_MAGIA[classe or ""] then return PESOS_ESPEC.C end
+    if esp == "F" and FISICO[classe or ""] then return FISICO[classe] end
+    return PESOS_CLASSE[classe or ""]
+end
+
+-- Especializacao pela arvore de talentos com mais pontos (o Forever nao tem GetSpecialization).
+local ESPEC_POR_ARVORE = {
+    PALADIN = { "H", "T", "F" }, PRIEST = { "H", "H", "C" }, DRUID = { "C", "F", "H" },
+    SHAMAN = { "C", "F", "H" }, WARRIOR = { nil, nil, "T" },
+}
+local function arvorePrincipal()
+    if type(GetPrimaryTalentTree) == "function" then
+        local ok, a = pcall(GetPrimaryTalentTree)
+        if ok and type(a) == "number" and a > 0 then return a end
+    end
+    if type(GetNumTalentTabs) ~= "function" or type(GetNumTalents) ~= "function" or type(GetTalentInfo) ~= "function" then return nil end
+    local okA, abas = pcall(GetNumTalentTabs)
+    if not okA or type(abas) ~= "number" then return nil end
+    local melhor, pontos = nil, 0
+    for a = 1, abas do
+        local soma = 0
+        local okN, qtd = pcall(GetNumTalents, a)
+        for t = 1, (okN and type(qtd) == "number") and qtd or 0 do
+            local okT, _, _, _, _, rank = pcall(GetTalentInfo, a, t)
+            if okT and type(rank) == "number" then soma = soma + rank end
+        end
+        if soma > pontos then melhor, pontos = a, soma end
+    end
+    return melhor
+end
+
+-- Papel escolhido no grupo (tanque, cura): vale para qualquer pessoa do grupo, com ou sem o Guia.
+local function papelNoGrupo(unidade)
+    if type(UnitGroupRolesAssigned) ~= "function" then return nil end
+    local ok, papel = pcall(UnitGroupRolesAssigned, unidade)
+    if ok and papel == "HEALER" then return "H" end
+    if ok and papel == "TANK" then return "T" end
+    return nil
+end
+It.PapelNoGrupo = papelNoGrupo
+
+-- A minha especializacao agora.
+local function minhaEspec()
+    if type(GetSpecialization) == "function" then
+        local ok, idx = pcall(GetSpecialization)
+        if ok and type(idx) == "number" and idx > 0 and type(GetSpecializationRole) == "function" then
+            local okR, papel = pcall(GetSpecializationRole, idx)
+            if okR and papel == "HEALER" then return "H" end
+            if okR and papel == "TANK" then return "T" end
+            local m = ESPEC_MAGIA[minhaClasse() or ""]
+            if m then return m[idx] and "C" or "F" end
+        end
+    end
+    local t = ESPEC_POR_ARVORE[minhaClasse() or ""]
+    local a = t and arvorePrincipal()
+    return (a and t[a]) or papelNoGrupo("player")
+end
+It.MinhaEspec = minhaEspec
+
 local function pesos()
-    return PESOS_CLASSE[minhaClasse() or ""] or PESOS_CLASSE.MAGE
+    return pesosDe(minhaClasse(), minhaEspec()) or PESOS_CLASSE.MAGE
 end
 
 -- Os atributos do item combinam com a classe? (pelo menos um atributo principal que ela valoriza)
@@ -1444,12 +1530,12 @@ local PREFIXO = "GuiaForever"
 local respostas = {}        -- [itemID] = { [nome] = "M" (melhor), "F" (melhor mais tarde), "U" (usa, mas e pior), "N" (nao usa) }
 
 -- Nota de 0 a ~1.2: quanto o item combina com a classe. nil = nao pode usar.
-function It.Afinidade(link, classe, nivelUnidade)
+function It.Afinidade(link, classe, nivelUnidade, esp)
     local i = info(link)
     if not i or not (i.classe == ARMA or i.classe == ARMADURA) then return nil end
     local usa = classeUsa(i, classe, nivelUnidade)
     if usa ~= true then return nil end
-    local p = PESOS_CLASSE[classe or ""]
+    local p = pesosDe(classe, esp)
     if not p then return nil end
     local ok, stats = chamar(C_Item and C_Item.GetItemStats, link)
     local soma, total = 0, 0
@@ -1534,6 +1620,33 @@ end
 
 local function idDe(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
 
+-- Quanto (%) o item e melhor que o que estou usando no lugar dele. nil = nao da para medir (lugar vazio...).
+local function meuGanho(link)
+    local i = info(link)
+    local l = i and LUGAR[i.lugar]
+    if not l then return nil end
+    local esp = l[1]
+    if l[3] then
+        local a, b = valorVestido(l[1]), valorVestido(l[3])
+        if a and b and b < a then esp = l[3] end
+    end
+    local base, novo = valorVestido(esp), valor(link)
+    if not base or base <= 0.05 or not novo then return nil end
+    return math.floor((novo - base) / base * 100 + 0.5)
+end
+
+-- Respostas do grupo ainda valendo. Uma resposta vale 10 minutos: depois disso a pessoa pode ter trocado
+-- de equipamento, e numa disputa nova o Guia dela manda outra.
+local VALIDADE = 600
+local function agora() return (type(GetTime) == "function" and GetTime()) or 0 end
+local function respDe(id)
+    local letras, tudo = {}, {}
+    for nome, r in pairs(respostas[id] or {}) do
+        if agora() - (r.quando or 0) <= VALIDADE then letras[nome] = r.v; tudo[nome] = r end
+    end
+    return letras, tudo
+end
+
 -- Monta o texto da disputa. Devolve a lista de linhas (a 1a e a recomendacao) e o conselho em partes
 -- para a janela: { acao = "need"|"greed"|"pass"|"combinar", motivo = frase, extra = frase ou nil }.
 local function conselho(linhas, acao, motivo, extra)
@@ -1541,7 +1654,7 @@ local function conselho(linhas, acao, motivo, extra)
 end
 
 local function disputaOutros(i, link)
-    local resp = respostas[i.id] or {}
+    local resp = respDe(i.id)
     -- Material e receita: quem tem a profissao.
     if i.classe == MERCADORIA or i.classe == RECEITA then
         local tem = {}
@@ -1590,16 +1703,19 @@ function It.Disputa(link)
     if (i.classe == ARMA and (i.sub == 14 or i.sub == 20)) or i.lugar == "INVTYPE_BODY" or i.lugar == "INVTYPE_TABARD" then
         return conselho({ "|cffffd100Ninguém precisa dele:|r escolha Ganância (dinheiro)." }, "greed", "Ninguém precisa dele. Vale o dinheiro.")
     end
-    local resp = respostas[i.id] or {}
+    local resp, respX = respDe(i.id)
     local candidatos = {}
     for _, m in ipairs(membros()) do
         local r = m.eu and meuVeredito(link) or resp[m.nome]
-        local nota = It.Afinidade(link, m.classe, (not m.eu) and m.nivel or nil)
+        local x = m.eu and { pct = meuGanho(link), esp = minhaEspec() } or respX[m.nome] or {}
+        local nota = It.Afinidade(link, m.classe, (not m.eu) and m.nivel or nil, x.esp or papelNoGrupo(m.unidade))
         if r == "N" then nota = nil end
         if nota then
-            -- Quem tem o Guia confirma: melhor que o dele sobe; pior que o dele desce.
-            if r == "M" then nota = nota + 0.5 elseif r == "F" then nota = nota + 0.25 elseif r == "U" then nota = nota - 0.3 end
-            candidatos[#candidatos + 1] = { m = m, nota = nota, r = r }
+            -- Quem tem o Guia confirma: melhor que o dele sobe (mais, quanto maior a melhora); pior desce.
+            local pct = (r == "M") and x.pct or nil
+            if r == "M" then nota = nota + 0.5 + math.min(math.max(pct or 0, 0), 60) / 100
+            elseif r == "F" then nota = nota + 0.25 elseif r == "U" then nota = nota - 0.3 end
+            candidatos[#candidatos + 1] = { m = m, nota = nota, r = r, pct = pct }
         end
     end
     table.sort(candidatos, function(a, b) return a.nota > b.nota end)
@@ -1633,11 +1749,14 @@ function It.Disputa(link)
             acao, motivo = "greed", "Você pode usar, mas o que você tem é melhor."
         else
             linhas[1] = "|cff66ff66É para você:|r escolha Necessidade." .. confirmado
-            acao, motivo = "need", (melhor.r == "M") and "É melhor que o que você usa." or "Combina com a sua classe."
+            acao, motivo = "need", (melhor.r == "M")
+                and ((melhor.pct and melhor.pct > 0) and ("É " .. melhor.pct .. "% melhor que o que você usa.") or "É melhor que o que você usa.")
+                or "Combina com a sua classe."
         end
     else
         linhas[1] = "|cffff9050Serve mais para " .. nomes[1] .. ":|r passe." .. confirmado
-        acao, motivo = "pass", "Serve mais para " .. nomes[1] .. ((melhor.r == "M") and ", e é melhor que o dele." or ".")
+        local quanto = (melhor.r == "M") and ((melhor.pct and melhor.pct > 0) and (", " .. melhor.pct .. "% melhor que o dele.") or ", e é melhor que o dele.") or "."
+        acao, motivo = "pass", "Serve mais para " .. nomes[1] .. quanto
     end
     -- Outros que tambem usam (fora do topo)
     local outros = {}
@@ -1648,13 +1767,14 @@ end
 
 function It.ReceberDisputa(prefixo, msg, _, remetente)
     if prefixo ~= PREFIXO or type(msg) ~= "string" or secreto(msg) then return end
-    local id, v = msg:match("^D:(%d+):(%u)$")
+    -- "D:item:veredito" ou, desde a 1.9.35, "D:item:veredito:melhora%:especializacao".
+    local id, v, pct, esp = msg:match("^D:(%d+):(%u):?(%-?%d*):?(%u?)$")
     if not id then return end
     local nome = type(remetente) == "string" and remetente:match("^([^%-%s]+)") or remetente
     if not nome then return end
     id = tonumber(id)
     respostas[id] = respostas[id] or {}
-    respostas[id][nome] = v
+    respostas[id][nome] = { v = v, pct = tonumber(pct), esp = (esp ~= "") and esp or nil, quando = agora() }
     if It.AtualizarDisputas then pcall(It.AtualizarDisputas) end
 end
 
@@ -1814,7 +1934,12 @@ function It.NovaDisputa(rollID)
     if id and C_ChatInfo and C_ChatInfo.SendAddonMessage then
         local okV, v = pcall(meuVeredito, link)
         local okR, raide = chamar(IsInRaid)
-        if okV and v then pcall(C_ChatInfo.SendAddonMessage, PREFIXO, "D:" .. id .. ":" .. v, (okR and raide) and "RAID" or "PARTY") end
+        if okV and v then
+            local okG, pct = pcall(meuGanho, link)
+            local okE, esp = pcall(minhaEspec)
+            local msg = "D:" .. id .. ":" .. v .. ":" .. ((okG and pct) and tostring(pct) or "") .. ":" .. ((okE and esp) or "")
+            pcall(C_ChatInfo.SendAddonMessage, PREFIXO, msg, (okR and raide) and "RAID" or "PARTY")
+        end
     end
     if C_Timer then
         C_Timer.After(0.2, function() pcall(It.AtualizarDisputas) end)

@@ -7,12 +7,12 @@ local L = {}
 ns.Leilao = L
 
 local LARGURA = 360
-local ALT_LINHA = 34
+local ALT_LINHA = 38
 local MAX_LINHAS = 14
 local MAX_SECOES = 4
 local PRECO_ABAIXO = 0.98   -- sem ninguem vendendo agora: 2% abaixo do preco de mercado do arquivo
 
-local painel, linhas, secoes, resumo, botaoTodos, abas, subAbas, cabecalho
+local painel, linhas, secoes, resumo, botaoTodos, abas, subAbas, cabecalho, cartao, vazioF
 local abertoSozinho = false   -- o painel abriu sozinho com o Leilao: fecha junto com ele
 local aba, profEscolhida = "bolsa", 197
 local itensAtuais = {}
@@ -82,7 +82,7 @@ local function diag(...)
     local partes = { tostring(GetServerTime and GetServerTime() or 0) }
     for k = 1, select("#", ...) do partes[#partes + 1] = tostring((select(k, ...))) end
     t[#t + 1] = table.concat(partes, " ")
-    while #t > 80 do table.remove(t, 1) end
+    while #t > 200 do table.remove(t, 1) end
 end
 L.Diag = diag
 
@@ -940,6 +940,23 @@ local function nomeDe(id, link)
     return nome or ("item " .. tostring(id))
 end
 
+-- Quando o Guia viu cada venda (id do leilao -> hora do servidor). Limpa as de mais de 1 dia.
+local function vendaVista()
+    if type(MagoGuiaDB) ~= "table" then return nil end
+    MagoGuiaDB.vendaVista = MagoGuiaDB.vendaVista or {}
+    local t, agoraS = MagoGuiaDB.vendaVista, GetServerTime and GetServerTime() or 0
+    for k, v in pairs(t) do if type(v) ~= "number" or agoraS - v > 86400 then t[k] = nil end end
+    return t
+end
+
+-- "chega em 40 min" ou "já está no correio".
+local function textoChega(chega)
+    local agoraS = GetServerTime and GetServerTime() or 0
+    if not chega or chega <= agoraS then return "o dinheiro já está no correio" end
+    local min = math.ceil((chega - agoraS) / 60)
+    return "o dinheiro chega ao correio em " .. min .. " min"
+end
+
 -- Le os seus anuncios (o jogo responde OWNED_AUCTIONS_UPDATED depois de QueryOwnedAuctions).
 function L.LerMeusAnuncios()
     local ah = C_AuctionHouse
@@ -965,6 +982,21 @@ function L.LerMeusAnuncios()
             if info.status == VENDIDO then
                 m.vendidos = m.vendidos + qtd
                 m.valorVendido = m.valorVendido + (cada or 0) * qtd
+                -- O dinheiro so chega ao correio 1 hora depois da venda. O jogo diz quanto falta
+                -- (timeLeftSeconds); sem isso, conta 1 hora a partir de quando o Guia viu a venda.
+                local agoraS = GetServerTime and GetServerTime() or 0
+                local chega
+                if type(info.timeLeftSeconds) == "number" and info.timeLeftSeconds > 0 then
+                    chega = agoraS + info.timeLeftSeconds
+                else
+                    local vistos = vendaVista()
+                    local idL = info.auctionID
+                    if vistos and idL then
+                        vistos[idL] = vistos[idL] or agoraS
+                        chega = vistos[idL] + 3600
+                    end
+                end
+                if chega and (not m.chega or chega > m.chega) then m.chega = chega end
             else
                 m.qtd = m.qtd + qtd
                 m.leiloes[#m.leiloes + 1] = info.auctionID
@@ -979,7 +1011,7 @@ function L.LerMeusAnuncios()
         for id in pairs(c) do c[id] = nil end
         for id, m in pairs(novos) do
             local velho = vivo[id]
-            c[id] = { nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos, valorVendido = m.valorVendido,
+            c[id] = { nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos, valorVendido = m.valorVendido, chega = m.chega,
                 outros = velho and velho.outros, quando = GetServerTime and GetServerTime() or 0 }
         end
     end
@@ -1079,7 +1111,7 @@ local ICONE_PROF = {
     [185] = "Interface\\Icons\\INV_Misc_Food_15", [129] = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",
 }
 local MARGEM = 12
-local TOPO_CONTEUDO = -58
+local TOPO_CONTEUDO = -74
 
 local function leilaoAberto()
     local ah = _G.AuctionHouseFrame
@@ -1101,7 +1133,9 @@ end
 
 local function botaoAba(pai, E, rotulo, largura, aoClicar)
     local b = CreateFrame("Button", nil, pai)
-    b:SetSize(largura, 20)
+    b:SetSize(largura, 22)
+    b.fundo = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+    b.fundo:SetAllPoints()
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     E.cor(hl, 1, 0.85, 0.4, 0.10)
@@ -1114,24 +1148,33 @@ local function botaoAba(pai, E, rotulo, largura, aoClicar)
     b.rotulo:SetPoint("CENTER", 0, 1)
     b.rotulo:SetJustifyH("CENTER")
     b.rotulo:SetText(rotulo)
-    b:SetScript("OnClick", aoClicar)
+    -- Um clique da pessoa tambem serve para pedir o Leilao inteiro (o jogo so atende pedido feito num clique).
+    b:SetScript("OnClick", function(...) if L.PedirTudo then pcall(L.PedirTudo, "clique") end; return aoClicar(...) end)
     return b
 end
 
 local function marcar(b, ativo)
     b.linha:SetShown(ativo)
+    if b.fundo then
+        if ativo then b.fundo:SetColorTexture(1, 0.78, 0.3, 0.13) else b.fundo:SetColorTexture(1, 1, 1, 0.035) end
+    end
     if ativo then b.rotulo:SetTextColor(1, 0.82, 0.35) else b.rotulo:SetTextColor(0.6, 0.6, 0.66) end
 end
 
 local function criarLinha(E)
     local b = CreateFrame("Button", nil, painel)
-    b:SetSize(LARGURA - 2 * MARGEM + 4, ALT_LINHA)
+    b:SetSize(LARGURA - 2 * MARGEM + 4, ALT_LINHA - 2)
+    b.zebra = b:CreateTexture(nil, "BACKGROUND", nil, 2)
+    b.zebra:SetAllPoints()
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
-    E.cor(hl, 1, 0.85, 0.4, 0.08)
+    E.cor(hl, 1, 0.85, 0.4, 0.10)
+    b.aro = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+    b.aro:SetSize(30, 30)
+    b.aro:SetPoint("LEFT", 3, 0)
     b.icone = b:CreateTexture(nil, "ARTWORK")
-    b.icone:SetSize(26, 26)
-    b.icone:SetPoint("LEFT", 2, 0)
+    b.icone:SetSize(28, 28)
+    b.icone:SetPoint("CENTER", b.aro, "CENTER")
     b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b.nome = E.texto(b, "GameFontHighlightSmall", 220)
     b.nome:SetPoint("TOPLEFT", b.icone, "TOPRIGHT", 8, -1)
@@ -1151,7 +1194,10 @@ local function criarLinha(E)
     b.botao:SetPoint("RIGHT", -2, 0)
     b.botao:SetScript("OnClick", function(self) local d = self:GetParent().dados; if d and d.aoBotao then d.aoBotao() end end)
     b.botao:Hide()
-    b:SetScript("OnClick", function(self) if self.dados and self.dados.clique then self.dados.clique() end end)
+    b:SetScript("OnClick", function(self)
+        if L.PedirTudo then pcall(L.PedirTudo, "clique") end
+        if self.dados and self.dados.clique then self.dados.clique() end
+    end)
     b:SetScript("OnEnter", function(self)
         local d = self.dados
         if not d or not GameTooltip then return end
@@ -1204,26 +1250,41 @@ local function criar()
     painel:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     painel:Hide()
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MagoGuiaLeilao") end
+    -- Base quase opaca: o que esta atras (nomes de jogadores, cenario) nao aparece pelo painel.
+    local base0 = painel:CreateTexture(nil, "BACKGROUND", nil, 0)
+    base0:SetAllPoints()
+    E.cor(base0, 0.04, 0.04, 0.06, 0.92)
     local fundo = painel:CreateTexture(nil, "BACKGROUND", nil, 1)
     fundo:SetAllPoints()
     E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
     E.moldura(painel, E.OURO[1], E.OURO[2], E.OURO[3], 0.9)
 
+    -- Cabecalho: moeda, titulo e, embaixo dele, de quando sao os precos.
+    local brilho = painel:CreateTexture(nil, "BACKGROUND", nil, 2)
+    brilho:SetPoint("TOPLEFT", 1, -1); brilho:SetPoint("TOPRIGHT", -1, -1); brilho:SetHeight(40)
+    E.cor(brilho, E.OURO[1], E.OURO[2], E.OURO[3], 0.05)
+    local moeda = painel:CreateTexture(nil, "ARTWORK")
+    moeda:SetSize(26, 26)
+    moeda:SetPoint("TOPLEFT", MARGEM, -9)
+    moeda:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
+    moeda:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local aroMoeda = painel:CreateTexture(nil, "BACKGROUND", nil, 3)
+    aroMoeda:SetPoint("TOPLEFT", moeda, -1, 1); aroMoeda:SetPoint("BOTTOMRIGHT", moeda, 1, -1)
+    E.cor(aroMoeda, E.OURO[1], E.OURO[2], E.OURO[3], 0.7)
     local titulo = E.texto(painel, "GameFontNormal", nil, E.OURO[1], E.OURO[2], E.OURO[3])
-    titulo:SetPoint("TOPLEFT", MARGEM, -10)
+    titulo:SetPoint("TOPLEFT", moeda, "TOPRIGHT", 9, -1)
     titulo:SetText(ns.Janela.TituloDe and ns.Janela.TituloDe("MERCADO") or "MERCADO")
     painel.titulo = titulo
     painel.idade = E.texto(painel, "GameFontDisableSmall", nil)
-    painel.idade:SetPoint("TOPRIGHT", -60, -12)
-    -- Nunca passa por cima do titulo: o que nao couber termina em "..."
-    painel.idade:SetPoint("TOPLEFT", titulo, "TOPRIGHT", 10, -2)
+    painel.idade:SetPoint("TOPLEFT", titulo, "BOTTOMLEFT", 0, -2)
+    painel.idade:SetPoint("RIGHT", painel, "RIGHT", -60, 0)
     if painel.idade.SetWordWrap then painel.idade:SetWordWrap(false) end
     if ns.Opcoes and ns.Opcoes.BotaoEngrenagem then
         -- Mesmo tamanho e estilo do X do jogo, com um respiro entre os dois.
         local eng = ns.Opcoes.BotaoEngrenagem(painel, 20, "painel")
         eng:SetPoint("TOPRIGHT", -30, -4)
     end
-    painel.idade:SetJustifyH("RIGHT")
+    painel.idade:SetJustifyH("LEFT")
     local fechar = CreateFrame("Button", nil, painel, "UIPanelCloseButton")
     fechar:SetSize(22, 22)
     fechar:SetPoint("TOPRIGHT", -3, -3)
@@ -1234,13 +1295,13 @@ local function criar()
     local larg = math.floor((LARGURA - 2 * MARGEM) / #nomes)
     for k, par in ipairs(nomes) do
         local b = botaoAba(painel, E, par[2], larg - 6, function() aba = par[1]; L.Atualizar() end)
-        b:SetPoint("TOPLEFT", MARGEM + (k - 1) * larg, -30)
+        b:SetPoint("TOPLEFT", MARGEM + (k - 1) * larg, -44)
         abas[par[1]] = b
     end
     local base = painel:CreateTexture(nil, "ARTWORK")
     base:SetHeight(1)
-    base:SetPoint("TOPLEFT", MARGEM, -50)
-    base:SetPoint("TOPRIGHT", -MARGEM, -50)
+    base:SetPoint("TOPLEFT", MARGEM, -67)
+    base:SetPoint("TOPRIGHT", -MARGEM, -67)
     E.cor(base, 1, 1, 1, 0.08)
 
     -- Escolha da profissao: ate quatro icones (as profissoes do personagem), o escolhido aceso.
@@ -1293,16 +1354,54 @@ local function criar()
     botaoTodos:SetScript("OnClick", function() if itensAtuais[1] then L.Anunciar(itensAtuais[1]) end end)
 
     resumo = E.texto(painel, "GameFontHighlightSmall", LARGURA - 2 * MARGEM)
+
+    -- Cartao de destaque no topo da aba: o numero que importa agora.
+    cartao = CreateFrame("Frame", nil, painel)
+    cartao:SetSize(LARGURA - 2 * MARGEM, 46)
+    cartao.fundo = cartao:CreateTexture(nil, "BACKGROUND", nil, 2)
+    cartao.fundo:SetAllPoints()
+    cartao.barra = cartao:CreateTexture(nil, "ARTWORK")
+    cartao.barra:SetPoint("TOPLEFT"); cartao.barra:SetPoint("BOTTOMLEFT"); cartao.barra:SetWidth(3)
+    cartao.rotulo = E.texto(cartao, "GameFontDisableSmall", nil)
+    cartao.rotulo:SetPoint("TOPLEFT", 12, -7)
+    cartao.valor = E.texto(cartao, "GameFontNormalLarge", nil)
+    if cartao.valor.SetWordWrap then cartao.valor:SetWordWrap(false) end
+    cartao.valor:SetPoint("TOPLEFT", cartao.rotulo, "BOTTOMLEFT", 0, -3)
+    cartao.dica = E.texto(cartao, "GameFontHighlightSmall", 170)
+    cartao.dica:SetPoint("RIGHT", -10, 0)
+    cartao.dica:SetJustifyH("RIGHT")
+    cartao:Hide()
+
+    -- Aba vazia: um icone apagado e duas frases no meio, em vez de uma linha cinza solta.
+    vazioF = CreateFrame("Frame", nil, painel)
+    vazioF:SetSize(LARGURA - 2 * MARGEM, 150)
+    vazioF.icone = vazioF:CreateTexture(nil, "ARTWORK")
+    vazioF.icone:SetSize(40, 40)
+    vazioF.icone:SetPoint("TOP", 0, -14)
+    vazioF.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    vazioF.icone:SetAlpha(0.5)
+    vazioF.titulo = E.texto(vazioF, "GameFontHighlight", LARGURA - 2 * MARGEM - 20)
+    vazioF.titulo:SetPoint("TOP", vazioF.icone, "BOTTOM", 0, -10)
+    vazioF.titulo:SetJustifyH("CENTER")
+    vazioF.dica = E.texto(vazioF, "GameFontDisableSmall", LARGURA - 2 * MARGEM - 40)
+    vazioF.dica:SetPoint("TOP", vazioF.titulo, "BOTTOM", 0, -6)
+    vazioF.dica:SetJustifyH("CENTER")
+    vazioF:Hide()
 end
 
+local lendoTudo = false   -- lendo o Leilao inteiro agora (L.LerTudo, mais abaixo)
 local function idadeTexto()
     -- Com o Leilao aberto, o que vale e o preco lido agora.
     if leilaoAberto() then
-        if pesquisa or #fila > 0 then return "|cffffd100lendo o Leilão...|r" end
+        -- So avisa o que a pessoa pediu; a atualizacao de fundo e silenciosa (antes parecia travado).
+        local pedida = pesquisa and pesquisa.item and not pesquisa.item.fundo
+        for _, it in ipairs(fila) do if not it.fundo then pedida = true end end
+        if pedida then return CINZA .. "atualizando preços...|r" end
         for _, v in pairs(vivo) do
             if v.respondeu and GetTime() - v.quando <= VALIDADE then return "|cff66ff66preços de agora|r" end
         end
     end
+    if lendoTudo then return CINZA .. "lendo o Leilão inteiro...|r" end
     local meu, dele = ns.Dinheiro.TempoPrecos()
     local t = math.max(meu or 0, dele or 0)
     local tg, de = L.GrupoMaisNovo()
@@ -1326,7 +1425,7 @@ local function secao(texto, extra)
     if montagem.s >= MAX_SECOES then return end
     montagem.s = montagem.s + 1
     local f = secoes[montagem.s]
-    montagem.y = montagem.y - 6
+    montagem.y = montagem.y - 10
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", MARGEM, montagem.y)
     f.texto:SetText(texto)
@@ -1344,14 +1443,62 @@ local function linha(d)
     b:SetPoint("TOPLEFT", MARGEM - 2, montagem.y)
     b.icone:SetTexture(d.icone or 134400)
     b.icone:SetDesaturated(d.apagado and true or false)
+    b.zebra:SetColorTexture(1, 1, 1, (montagem.l % 2 == 1) and 0.035 or 0.012)
+    local q = d.qualidade
+    if not q and (d.itemID or d.id) and C_Item and C_Item.GetItemQualityByID then
+        local okQ, qq = pcall(C_Item.GetItemQualityByID, d.itemID or d.id); if okQ then q = qq end
+    end
+    local cr, cg, cb = 0.35, 0.35, 0.38
+    if q and q >= 2 and C_Item and C_Item.GetItemQualityColor then
+        local okC, r1, g1, b1 = pcall(C_Item.GetItemQualityColor, q); if okC and r1 then cr, cg, cb = r1, g1, b1 end
+    end
+    b.aro:SetColorTexture(cr, cg, cb, 0.9)
     b.nome:SetText(d.nome or "")
     b.sub:SetText(d.sub or "")
     b.valor:SetText(d.valor or "")
     b.valor2:SetText(d.valor2 or "")
+    -- O texto de baixo para antes do texto da direita (antes um passava por cima do outro).
+    do
+        local largura = b:GetWidth() - 2 - 30 - 8 - 4
+        local w2 = (d.valor2 and d.valor2 ~= "" and b.valor2.GetStringWidth) and (b.valor2:GetStringWidth() or 0) or 0
+        if w2 > 0 then largura = largura - w2 - 10 end
+        if largura > 40 then b.sub:SetWidth(largura) end
+    end
     if d.botao then b.botao:SetText(d.botao); b.botao:Show() else b.botao:Hide() end
     b:Show()
     montagem.y = montagem.y - ALT_LINHA
     return true
+end
+
+-- Cartao de destaque: rotulo pequeno, valor grande e uma dica a direita.
+local function destaque(rotulo, valor, dica, r, g, b)
+    if not cartao then return end
+    r, g, b = r or 1, g or 0.82, b or 0.35
+    cartao:ClearAllPoints()
+    cartao:SetPoint("TOPLEFT", MARGEM, montagem.y - 4)
+    cartao.fundo:SetColorTexture(r, g, b, 0.08)
+    cartao.barra:SetColorTexture(r, g, b, 0.9)
+    cartao.rotulo:SetText(rotulo or "")
+    cartao.valor:SetText(valor or "")
+    cartao.dica:SetText(dica or "")
+    -- O valor grande nunca passa por cima da dica da direita: o que nao couber termina em "...".
+    local wd = (dica and dica ~= "" and cartao.dica.GetStringWidth) and (cartao.dica:GetStringWidth() or 0) or 0
+    cartao.valor:SetWidth(math.max(60, cartao:GetWidth() - 12 - wd - 18))
+    cartao:Show()
+    montagem.y = montagem.y - 54
+end
+
+-- Aba vazia, com o que fazer.
+local function vazio(icone, titulo, dica)
+    if not vazioF then return end
+    vazioF:ClearAllPoints()
+    vazioF:SetPoint("TOP", painel, "TOP", 0, montagem.y - 20)
+    vazioF.icone:SetTexture(icone or 134400)
+    if vazioF.icone.SetDesaturated then vazioF.icone:SetDesaturated(true) end
+    vazioF.titulo:SetText(titulo or "")
+    vazioF.dica:SetText(dica or "")
+    vazioF:Show()
+    montagem.y = montagem.y - 20 - 14 - 40 - 10 - alturaDe(vazioF.titulo) - 6 - alturaDe(vazioF.dica) - 10
 end
 
 local function textoFinal(t)
@@ -1424,6 +1571,9 @@ local function abaBolsa()
     }
     local algum = false
     local totalAgora = 0
+    local nItens = #grupos.LEILAO + #grupos.DESENCANTAR + #grupos.VENDER
+    -- O cartao e preenchido no fim, com o valor que de fato entra (o preco de agora muda o total).
+    if nItens > 0 then destaque("", "", "", 0.4, 1, 0.45) end
     -- Lucro garantido no topo: comprar no Leilao e vender no NPC na hora.
     if aberto then
         local lucro = L.LucroGarantido()
@@ -1454,7 +1604,7 @@ local function abaBolsa()
             for _, x in ipairs(g) do
                 local qtd = x.qtd or 1
                 local d = {
-                    icone = x.textura, bolsa = x.bolsa, espaco = x.espaco,
+                    icone = x.textura, bolsa = x.bolsa, espaco = x.espaco, id = x.id,
                     nome = x.nome .. (qtd > 1 and (CINZA .. "  x" .. qtd .. "|r") or ""),
                     valor = VERDE .. moedas(x.valorTotal) .. "|r",
                 }
@@ -1499,7 +1649,8 @@ local function abaBolsa()
     end
 
     if not algum then
-        textoFinal(CINZA .. "Nada para vender na bolsa agora.|r")
+        vazio("Interface\\Icons\\INV_Misc_Bag_08", "Sua bolsa está limpa",
+            "Nada para vender agora. Veja a aba Subir profissão: ela mostra o que vale comprar aqui.")
         return
     end
     if aberto and #grupos.LEILAO > 0 then
@@ -1525,8 +1676,11 @@ local function abaBolsa()
         for _, x in ipairs(grupos.BANCO) do conferir[#conferir + 1] = x end
         C_Timer.After(0.1, function() L.Pesquisar(conferir) end)
     end
-    if totalAgora > totalLoja then
-        textoFinal("Você recebe: " .. VERDE .. moedas(totalAgora) .. "|r" .. CINZA .. "   (tudo no NPC: " .. moedas(totalLoja) .. ")|r")
+    if nItens > 0 and cartao then
+        cartao.rotulo:SetText("VOCÊ GANHA VENDENDO")
+        cartao.valor:SetText(moedas(totalAgora))
+        cartao.dica:SetText((nItens == 1 and "1 item" or (nItens .. " itens"))
+            .. ((totalAgora > totalLoja) and ("\n" .. CINZA .. "no NPC daria |r" .. moedas(totalLoja)) or ""))
     end
 end
 
@@ -1534,6 +1688,7 @@ end
 -- Aba Profissoes
 ------------------------------------------------------------------------
 -- O que a cor da receita quer dizer, em palavras.
+local CHANCE_PONTO = { laranja = "cada uma dá 1 ponto", amarela = "quase toda vez dá ponto", verde = "só às vezes dá ponto" }
 local CHANCE_TEXTO = { laranja = "ganha ponto sempre", amarela = "quase sempre ganha ponto", verde = "às vezes ganha ponto" }
 
 local function dicaReceita(x)
@@ -1555,14 +1710,12 @@ local function dicaReceita(x)
     return t
 end
 
-local function resumoMats(x)
-    local Din = ns.Dinheiro
+-- Materiais em poucas palavras: "4 Peça de Magitrama + 2".
+local function matsCurto(x)
     local m = x.mats and x.mats[1]
     if not m then return "" end
-    local t = "usa " .. m.n .. " " .. (Din.NomeItem(m.id) or "?")
     local resto = #x.mats - 1
-    if resto == 1 then t = t .. " e mais 1 material" elseif resto > 1 then t = t .. " e mais " .. resto .. " materiais" end
-    return t
+    return m.n .. " " .. (ns.Dinheiro.NomeItem(m.id) or "?") .. (resto > 0 and (" + " .. resto) or "")
 end
 
 ------------------------------------------------------------------------
@@ -1694,6 +1847,10 @@ function L.EngatarPessoa()
         if pcall(ah.HookScript, ah, "OnMouseWheel", function() L.PessoaUsou("roda") end) then ganchos.roda = true end
     end
     engatar(ah, "SendBrowseQuery")
+    -- Qualquer clique na janela do Leilao: o Guia aproveita para pedir o Leilao inteiro.
+    if ah and ah.HookScript and not ganchos.tudo then
+        if pcall(ah.HookScript, ah, "OnMouseDown", function() pcall(L.PedirTudo, "clique") end) then ganchos.tudo = true end
+    end
     for _, nome in ipairs({ "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "PlaceBid" }) do engatar(C_AuctionHouse, nome) end
 end
 
@@ -1959,17 +2116,39 @@ local function abaProf()
 
     local ok, plano = pcall(Din.PlanoProfissao, profEscolhida, math.max(1, nivel), max)
     if not ok or not plano then
-        textoFinal(CINZA .. "Lendo as receitas... abra a aba de novo em alguns segundos.|r")
+        vazio(ICONE_PROF[profEscolhida], "Lendo as receitas de " .. nome, "Leva um instante. A aba se atualiza sozinha.")
+        if C_Timer then C_Timer.After(2, function() if painel and painel:IsShown() and aba == "prof" then L.Atualizar() end end) end
         return
     end
     local g = plano.proximoGrau
+    local noLimite = g and nivel >= g.skill and nivel >= max
+    -- Lista de compras ate o limite de agora: calculada antes, para o cartao do topo.
+    local alvo = (nivel > 0 and nivel < max) and max or nil
+    local okL, compras = false, nil
+    if alvo then okL, compras = pcall(Din.ListaCompras, profEscolhida, math.max(1, nivel), alvo) end
+    if not okL then compras = nil end
+
+    -- Cartao do topo: o proximo passo, numa frase.
+    local primeira = plano.subir[1]
     if nivel == 0 then
-        secao("PRIMEIRO PASSO")
-        linha({ icone = ICONE_PROF[profEscolhida], nome = "Aprenda " .. nome, sub = "com o instrutor de " .. nome .. " na cidade",
-            titulo = nome, dica = { "Depois de aprender, esta aba mostra o caminho certo para o seu nível." } })
-    elseif g and nivel >= g.skill then
-        secao("VOLTE AO INSTRUTOR", CINZA .. "você chegou no limite|r")
-        linha({ icone = ICONE_PROF[profEscolhida], nome = "Aprenda o próximo grau de " .. nome, sub = "assim você pode subir até " .. g.cap,
+        destaque("PRIMEIRO PASSO", "Aprenda " .. nome, "com o instrutor\nna cidade", 1, 0.82, 0.35)
+    elseif g and nivel >= g.skill and nivel >= max then
+        destaque("VOLTE AO INSTRUTOR", "Aprenda o próximo grau", "para subir até " .. g.cap
+            .. (g.cost and ("\n" .. CINZA .. "custa |r" .. moedas(g.cost)) or ""), 1, 0.82, 0.35)
+    elseif compras then
+        -- O caminho inteiro ate o limite: quanto custa e quantas vezes fabricar.
+        local vezes = 0
+        for _, v in ipairs(compras.receitas or {}) do vezes = vezes + (v.n or 0) end
+        local valorTopo = compras.total > 0 and moedas(compras.total) or (VERDE .. "nada a comprar|r")
+        destaque("PARA CHEGAR AO " .. compras.alvo, valorTopo,
+            CINZA .. "cerca de|r\n" .. vezes .. (vezes == 1 and " fabricação" or " fabricações"), 0.4, 1, 0.45)
+    elseif primeira then
+        destaque("PRÓXIMO PASSO", primeira.nome, nil, 0.4, 1, 0.45)
+    end
+
+    if g and nivel >= g.skill and nivel < max then
+        secao("JÁ PODE APRENDER", CINZA .. "o próximo grau|r")
+        linha({ icone = ICONE_PROF[profEscolhida], nome = "Próximo grau de " .. nome, sub = "no instrutor, para subir até " .. g.cap,
             valor = g.cost and moedas(g.cost) or "", titulo = nome })
     end
 
@@ -1984,98 +2163,109 @@ local function abaProf()
             end
         end
     end
-    secao("FAÇA PARA SUBIR", CINZA .. "a mais barata primeiro|r")
-    if #plano.subir == 0 then linha({ nome = CINZA .. "Ainda não sei o preço dos materiais|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
-    for k = 1, math.min(3, #plano.subir) do
-        local x = plano.subir[k]
-        local jaPode = (x.pode or 0) > 0
-        linha({
-            icone = iconeItem(x.r.item), itemID = x.r.item,
-            nome = (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
-            sub = (jaPode and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
-            -- Sem custo: vender o que fez paga os materiais. Diz isso numa frase so, nas duas linhas.
-            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "sai de graça|r"),
-            valor2 = x.porPonto > 0 and "por ponto" or (x.vendeLeilao and "vendendo no Leilão" or "vendendo no NPC"),
-            dica = dicaReceita(x),
-        })
+
+    if nivel > 0 and not noLimite then
+        secao("PARA SUBIR DE NÍVEL", CINZA .. "a mais barata primeiro|r")
+        if #plano.subir == 0 then
+            linha({ nome = CINZA .. "Ainda sem preço dos materiais|r", sub = "abra o Leilão para o Guia ver os preços",
+                icone = ICONE_PROF[profEscolhida], apagado = true })
+        end
+        for k = 1, math.min(3, #plano.subir) do
+            local x = plano.subir[k]
+            local gratis = x.porPonto <= 0
+            linha({
+                icone = iconeItem(x.r.item), itemID = x.r.item,
+                nome = (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
+                -- Em palavras, na cor da receita: a chance de ganhar 1 ponto cada vez que fabrica.
+                sub = (CORES_RECEITA[x.cor] or "") .. (CHANCE_PONTO[x.cor] or "") .. "|r"
+                    .. (((x.pode or 0) > 0) and (CINZA .. "  ·  |r" .. VERDE .. "dá para fazer " .. x.pode .. "|r") or ""),
+                -- De graca: vender o que fez paga o material (explicado na dica).
+                valor = gratis and (VERDE .. "de graça|r") or moedas(math.ceil(x.porPonto)),
+                valor2 = gratis and "" or "cada ponto",
+                dica = dicaReceita(x),
+            })
+        end
     end
 
-    -- Lista de compras ate o limite de agora (ou ate o proximo grau, se ja estiver no limite).
-    local alvo = (nivel < max) and max or nil
-    local okL, lista = false, nil
-    if alvo then okL, lista = pcall(Din.ListaCompras, profEscolhida, math.max(1, nivel), alvo) end
-    if okL and lista and #lista.itens > 0 then
-        local maisIds = {}
-        for _, m in ipairs(lista.itens) do if m.comprar > 0 and m.onde ~= "loja" then maisIds[#maisIds + 1] = m.id end end
-        for _, id in ipairs(maisIds) do ids[#ids + 1] = id end
+    if compras and #compras.itens > 0 then
+        for _, m in ipairs(compras.itens) do if m.comprar > 0 and m.onde ~= "loja" then ids[#ids + 1] = m.id end end
         local faltam = 0
-        for _, m in ipairs(lista.itens) do if m.comprar > 0 then faltam = faltam + 1 end end
-        secao("LISTA DE COMPRAS", CINZA .. "para chegar a " .. lista.alvo .. " em " .. nome .. "|r")
+        for _, m in ipairs(compras.itens) do if m.comprar > 0 then faltam = faltam + 1 end end
+        secao("O QUE COMPRAR", CINZA .. "desconta o que você já tem|r")
         if faltam == 0 then
             linha({ icone = ICONE_PROF[profEscolhida], nome = VERDE .. "Você já tem todo o material|r",
-                sub = "é só fabricar o que está em \"Faça para subir\"" })
+                sub = "é só fabricar o que está logo acima" })
         else
             local mostradas = 0
-            for _, m in ipairs(lista.itens) do
+            for _, m in ipairs(compras.itens) do
                 if m.comprar > 0 and mostradas < 4 then
                     mostradas = mostradas + 1
-                    local ondeTxt = (m.onde == "loja") and (VERDE_LOJA .. "no NPC|r") or (DOURADO .. "no Leilão|r")
-                    local dica = { "Para chegar a " .. lista.alvo .. " em " .. nome .. " você precisa de " .. m.precisa .. "." }
-                    if m.tem > 0 then dica[#dica + 1] = VERDE .. "Você já tem " .. m.tem .. "." .. "|r" end
-                    dica[#dica + 1] = "Compre " .. m.comprar .. " " .. ((m.onde == "loja") and "no NPC de materiais" or "no Leilão")
+                    local loja = m.onde == "loja"
+                    local nomeMat = Din.NomeItem(m.id)
+                    local dica = { "Para chegar ao " .. compras.alvo .. " em " .. nome .. " você precisa de " .. m.precisa .. "." }
+                    if m.tem > 0 then dica[#dica + 1] = VERDE .. "Você já tem " .. m.tem .. ".|r" end
+                    dica[#dica + 1] = "Compre " .. m.comprar .. (loja and " num vendedor de materiais" or " no Leilão")
                         .. ", cerca de " .. moedas(m.cada or 0) .. " cada."
                     dica[#dica + 1] = " "
-                    for k, v in ipairs(lista.receitas) do
+                    dica[#dica + 1] = "O caminho:"
+                    for k, v in ipairs(compras.receitas) do
                         if k > 4 then break end
-                        dica[#dica + 1] = CINZA .. v.n .. "x " .. v.nome .. "  (" .. v.de .. " a " .. v.ate .. ")|r"
+                        dica[#dica + 1] = CINZA .. v.n .. "x " .. v.nome .. "  (do " .. v.de .. " ao " .. v.ate .. ")|r"
                     end
-                    local nomeMat = Din.NomeItem(m.id)
                     local agora, completo
-                    if m.onde ~= "loja" then agora, completo = L.CustoAgora(m.id, m.comprar) end
+                    if not loja then agora, completo = L.CustoAgora(m.id, m.comprar) end
                     if agora and not completo then
                         dica[#dica + 1] = AMARELO .. "O Leilão não tem " .. m.comprar .. " à venda agora. O valor é do que existe.|r"
                     end
                     local clique
-                    if m.onde ~= "loja" and leilaoAberto() and nomeMat then
+                    if not loja and leilaoAberto() and nomeMat then
                         dica[#dica + 1] = " "
-                        dica[#dica + 1] = VERDE .. "Clique: abre a compra no Leilão. Digite " .. m.comprar .. " na quantidade.|r"
+                        dica[#dica + 1] = VERDE .. "Clique para abrir a compra no Leilão. Digite " .. m.comprar .. " na quantidade.|r"
                         clique = function() L.PesquisarNoLeilao(nomeMat, m.id, m.cada) end
                     end
                     linha({
                         icone = iconeItem(m.id), itemID = m.id, clique = clique,
-                        nome = "Compre " .. m.comprar .. " " .. (Din.NomeItem(m.id) or "?"),
-                        sub = ondeTxt .. (m.tem > 0 and (CINZA .. "  ·  você já tem " .. m.tem .. "|r") or ""),
+                        nome = m.comprar .. "  " .. (nomeMat or "?"),
+                        sub = (loja and (VERDE_LOJA .. "vendedor de materiais|r") or (DOURADO .. "no Leilão|r"))
+                            .. (m.tem > 0 and (CINZA .. "  ·  você tem " .. m.tem .. "|r") or ""),
                         valor = moedas(agora or m.custo),
-                        valor2 = agora and (completo and (VERDE .. "agora|r") or (AMARELO .. "falta no Leilão|r")) or "no total",
-                        titulo = Din.NomeItem(m.id), dica = dica,
+                        valor2 = agora and (completo and (VERDE .. "preço de agora|r") or (AMARELO .. "falta no Leilão|r")) or "estimado",
+                        titulo = nomeMat, dica = dica,
                     })
                 end
             end
             if faltam > mostradas then
-                linha({ icone = ICONE_PROF[profEscolhida], nome = CINZA .. "e mais " .. (faltam - mostradas) .. (faltam - mostradas == 1 and " material" or " materiais") .. "|r",
-                    sub = "total de tudo: " .. moedas(lista.total), apagado = true })
+                linha({ icone = ICONE_PROF[profEscolhida], nome = CINZA .. "e mais " .. (faltam - mostradas)
+                    .. (faltam - mostradas == 1 and " material" or " materiais") .. "|r", sub = "", apagado = true })
             end
         end
     end
 
-    secao("FAÇA PARA GANHAR DINHEIRO", CINZA .. "e venda no Leilão|r")
-    if #plano.lucro == 0 then linha({ nome = CINZA .. "Nada dá lucro no seu nível agora|r", icone = ICONE_PROF[profEscolhida], apagado = true }) end
-    for k = 1, math.min(3, #plano.lucro) do
-        local x = plano.lucro[k]
-        linha({
-            icone = iconeItem(x.r.item), itemID = x.r.item,
-            nome = x.nome,
-            sub = ((x.parados and #x.parados > 0) and (VERDE .. "usa seu " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material") .. " parado|r  ·  ") or "")
-                .. ((x.pode or 0) > 0 and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
-            valor = VERDE .. "+" .. moedas(x.lucro) .. "|r",
-            valor2 = x.margem and ("lucro cada, +" .. x.margem .. "%") or "lucro cada",
-            dica = dicaReceita(x),
-        })
+    if nivel > 0 then
+        secao("PARA GANHAR DINHEIRO", CINZA .. "fabrique e venda no Leilão|r")
+        if #plano.lucro == 0 then
+            linha({ nome = CINZA .. "Nada dá lucro no seu nível agora|r", sub = "o Guia confere de novo quando os preços mudarem",
+                icone = ICONE_PROF[profEscolhida], apagado = true })
+        end
+        for k = 1, math.min(3, #plano.lucro) do
+            local x = plano.lucro[k]
+            local parado = x.parados and #x.parados > 0
+            linha({
+                icone = iconeItem(x.r.item), itemID = x.r.item,
+                nome = x.nome,
+                sub = (parado and (VERDE .. "usa o seu " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material") .. " parado|r"))
+                    or (((x.pode or 0) > 0) and (VERDE .. "dá para fazer " .. x.pode .. " agora|r"))
+                    or (CINZA .. matsCurto(x) .. "|r"),
+                valor = VERDE .. "+" .. moedas(x.lucro) .. "|r",
+                valor2 = x.margem and ("+" .. x.margem .. "% de lucro") or "de lucro",
+                dica = dicaReceita(x),
+            })
+        end
     end
     pesquisarDaProfissao(ids)
     if g and nivel < g.skill and nivel > 0 then
-        textoFinal(CINZA .. "Quando chegar a " .. g.skill .. " em " .. nome .. ", volte ao instrutor para aprender o próximo grau"
-            .. (g.cost and (" (" .. moedas(g.cost) .. ")") or "") .. ".|r")
+        textoFinal(CINZA .. "No " .. g.skill .. " você já pode aprender o próximo grau no instrutor"
+            .. (g.cost and (" (" .. moedas(g.cost) .. ")") or "") .. ". Sem ele, " .. nome .. " não passa do " .. max .. ".|r")
     end
 end
 
@@ -2131,7 +2321,8 @@ local function abaMat()
         end
     end
     if #guardar == 0 and #vender == 0 then
-        textoFinal(CINZA .. "Nenhum material na bolsa agora. Quando você pegar couro, pano, erva ou minério, ele aparece aqui dizendo se vale guardar ou vender.|r")
+        vazio("Interface\\Icons\\INV_Fabric_Linen_01", "Nenhum material na bolsa",
+            "Quando você pegar couro, pano, erva ou minério, ele aparece aqui dizendo se vale guardar ou vender.")
         return
     end
     local function porValor(a, b) return a.preco > b.preco end
@@ -2160,12 +2351,12 @@ local function itensDoCaderno()
         for id, m in pairs(meus) do
             local v = vivo[id]
             lista[#lista + 1] = { id = id, nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos,
-                valorVendido = m.valorVendido, outros = v and v.outros, agora = true, viu = v and v.respondeu }
+                valorVendido = m.valorVendido, chega = m.chega, outros = v and v.outros, agora = true, viu = v and v.respondeu }
         end
     else
         for id, c in pairs(caderno() or {}) do
             lista[#lista + 1] = { id = id, nome = c.nome, cada = c.cada, qtd = c.qtd or 0, vendidos = c.vendidos or 0,
-                valorVendido = c.valorVendido or 0, outros = c.outros, quando = c.quando }
+                valorVendido = c.valorVendido or 0, chega = c.chega, outros = c.outros, quando = c.quando }
         end
     end
     table.sort(lista, function(a, b) return (a.nome or "") < (b.nome or "") end)
@@ -2183,8 +2374,8 @@ end
 local function abaAnuncios()
     local lista, aberto = itensDoCaderno()
     if #lista == 0 then
-        textoFinal(CINZA .. (aberto and "Você não tem nada anunciado no Leilão agora." or "Nenhum anúncio guardado.")
-            .. " Quando você anunciar, o Guia acompanha aqui se alguém vende o mesmo item mais barato.|r")
+        vazio("Interface\\Icons\\INV_Letter_15", aberto and "Nada anunciado agora" or "Nenhum anúncio guardado",
+            "Quando você anunciar, o Guia acompanha aqui se alguém vende o mesmo item mais barato.")
         return
     end
     local baratos, certos, vendidos = {}, {}, {}
@@ -2192,7 +2383,7 @@ local function abaAnuncios()
         local icone = iconeItem(x.id)
         if x.vendidos > 0 then
             vendidos[#vendidos + 1] = { icone = icone, itemID = x.id, nome = x.nome .. VERDE .. "  x" .. x.vendidos .. "|r",
-                sub = VERDE .. "vendeu|r  ·  o dinheiro está no correio",
+                sub = VERDE .. "vendeu|r  ·  " .. textoChega(x.chega),
                 valor = VERDE .. moedas(math.floor(x.valorVendido * 0.95)) .. "|r", valor2 = "você recebe" }
         end
         if x.qtd > 0 and x.cada then
@@ -2219,12 +2410,25 @@ local function abaAnuncios()
             end
         end
     end
+    local nAnunciados = 0
+    for _, x in ipairs(lista) do if x.qtd > 0 then nAnunciados = nAnunciados + 1 end end
+    if #baratos > 0 then
+        destaque("ATENÇÃO", #baratos .. (#baratos == 1 and " anúncio passado para trás" or " anúncios passados para trás"),
+            "alguém vende\nmais barato", 1, 0.38, 0.38)
+    elseif #vendidos > 0 then
+        local chegaMax
+        for _, x in ipairs(lista) do if x.vendidos > 0 and x.chega and (not chegaMax or x.chega > chegaMax) then chegaMax = x.chega end end
+        local t = textoChega(chegaMax):gsub("^o dinheiro ", "")
+        destaque("VENDEU", #vendidos .. (#vendidos == 1 and " item vendido" or " itens vendidos"), t:gsub(" em ", "\nem ", 1), 0.4, 1, 0.45)
+    elseif nAnunciados > 0 then
+        destaque("NO LEILÃO", nAnunciados .. (nAnunciados == 1 and " anúncio" or " anúncios"), aberto and "todos com o\nmenor preço" or "", 1, 0.82, 0.35)
+    end
     if #baratos > 0 then
         secao("MAIS BARATO QUE VOCÊ", CINZA .. (aberto and "agora no Leilão" or "da última vez que você abriu o Leilão") .. "|r")
         for _, d in ipairs(baratos) do linha(d) end
     end
     if #vendidos > 0 then
-        secao("VENDIDOS", CINZA .. "pegue o dinheiro no correio|r")
+        secao("VENDIDOS", CINZA .. "o Leilão manda o dinheiro 1 hora depois da venda|r")
         for _, d in ipairs(vendidos) do linha(d) end
     end
     if #certos > 0 then
@@ -2242,6 +2446,8 @@ function L.Atualizar()
     for _, b in ipairs(linhas) do b:Hide(); b.dados = nil end
     for _, f in ipairs(secoes) do f:Hide() end
     cabecalho:Hide(); botaoTodos:Hide(); resumo:Hide()
+    if cartao then cartao:Hide() end
+    if vazioF then vazioF:Hide() end
     comecar(TOPO_CONTEUDO)
     local nBaratos = 0
     pcall(function() nBaratos = L.ContarBaratos() end)
@@ -2249,7 +2455,14 @@ function L.Atualizar()
     local f = (aba == "prof" and abaProf) or (aba == "mat" and abaMat) or (aba == "anuncios" and abaAnuncios) or abaBolsa
     local ok, erro = pcall(f)
     if not ok then textoFinal("|cffff6060Erro no Mercado:|r " .. tostring(erro)) end
-    painel:SetHeight(-montagem.y + 14)
+    -- Encostado no leilao: no minimo da altura dele, alinhado com o leilao e o painel vizinho.
+    local alt = -montagem.y + 14
+    local ah = _G.AuctionHouseFrame
+    if ah and ah.IsShown and ah:IsShown() and ah.GetHeight then
+        local okH, h = pcall(ah.GetHeight, ah)
+        if okH and type(h) == "number" and h > alt then alt = h end
+    end
+    painel:SetHeight(alt)
 end
 
 -- Escreve o nome na busca do Leilao do jogo e pesquisa.
@@ -2273,16 +2486,46 @@ function L.PesquisarNoLeilao(nome, itemID, preco)
     if barra.StartSearch then pcall(barra.StartSearch, barra) end
 end
 
+-- O que ja esta encostado a direita do leilao (o painel do NaowhForever Market, por exemplo).
+-- O Mercado vai depois dele, para nao ficar por cima.
+local function vizinhoDoLeilao(ah)
+    if not (UIParent and UIParent.GetChildren) then return nil end
+    local achado, direita = nil, -1
+    local okL, filhos = pcall(function() return { UIParent:GetChildren() } end)
+    if not okL or type(filhos) ~= "table" then return nil end
+    for _, f in ipairs(filhos) do
+        -- Quadros protegidos de outros addons dao erro ao serem lidos: tudo dentro de pcall.
+        pcall(function()
+            if f == painel or not f:IsShown() then return end
+            local ponto, rel, relPonto = f:GetPoint(1)
+            if rel ~= ah or ponto ~= "TOPLEFT" or relPonto ~= "TOPRIGHT" then return end
+            local d = f:GetRight()
+            if type(d) == "number" and d > direita then achado, direita = f, d end
+        end)
+    end
+    return achado
+end
+
+local function encostar(ah)
+    painel:ClearAllPoints()
+    local viz = vizinhoDoLeilao(ah)
+    painel:SetPoint("TOPLEFT", viz or ah, "TOPRIGHT", viz and 4 or 8, 0)
+    if ns.Recordes and ns.Recordes.Posicionar then pcall(ns.Recordes.Posicionar) end
+end
+L.Encostar = function() local ah = _G.AuctionHouseFrame; if painel and ah and ah:IsShown() then encostar(ah) end end
+
 function L.Abrir(qualAba)
     abertoSozinho = false
     if not painel then criar() end
     if not painel then return end
     if qualAba then aba = qualAba end
     local ah = _G.AuctionHouseFrame
-    painel:ClearAllPoints()
     if ah and ah.IsShown and ah:IsShown() then
-        painel:SetPoint("TOPLEFT", ah, "TOPRIGHT", 8, 0)
+        encostar(ah)
+        -- O painel vizinho pode aparecer um instante depois do leilao: confere de novo.
+        if C_Timer then C_Timer.After(0.3, L.Encostar); C_Timer.After(1, L.Encostar) end
     else
+        painel:ClearAllPoints()
         painel:SetPoint("CENTER", UIParent, "CENTER", 260, 40)
     end
     painel:Show()
@@ -2297,14 +2540,145 @@ function L.Fechar()
     if painel then painel:Hide() end
 end
 
+------------------------------------------------------------------------
+-- Leilao inteiro de uma vez (ReplicateItems). O jogo deixa a cada 15 minutos. O Guia pede sozinho
+-- ao abrir o leiloeiro; se outro addon pedir, o Guia aproveita a mesma resposta.
+-- Para cada item: menor preco, quantos anuncios e o preco "de verdade" (o das unidades que ficam
+-- nos 3% mais baratos do estoque, a mesma regra do robo: um anuncio solto barato nao manda no preco).
+------------------------------------------------------------------------
+local VARREDURA_CADA = 900
+local PROFUNDIDADE = 0.03
+local POR_QUADRO = 400
+
+function L.LeituraCompleta(lista)
+    -- lista: { [id] = { {cada, qtd}, ... } } -> { [id] = { min, anuncios, preco de verdade } }
+    local t = {}
+    for id, l in pairs(lista) do
+        table.sort(l, function(a, b) return a[1] < b[1] end)
+        local q = 0
+        for _, x in ipairs(l) do q = q + x[2] end
+        local alvo, soma, p = math.max(1, math.ceil(q * PROFUNDIDADE)), 0, l[#l][1]
+        for _, x in ipairs(l) do soma = soma + x[2]; if soma >= alvo then p = x[1] break end end
+        t[id] = { l[1][1], #l, p }
+    end
+    return t
+end
+
+local function guardarVarredura(t)
+    local partes = {}
+    for id, x in pairs(t) do partes[#partes + 1] = id .. ":" .. x[1] .. ":" .. x[2] .. (x[3] ~= x[1] and (":" .. x[3]) or "") end
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.varredura = { tempo = GetServerTime and GetServerTime() or 0, txt = table.concat(partes, ";"), n = #partes }
+    if ns.Dinheiro and ns.Dinheiro.EsquecerVarredura then ns.Dinheiro.EsquecerVarredura() end
+    if ns.Dinheiro and ns.Dinheiro.LimparPlano then ns.Dinheiro.LimparPlano() end
+    diag("varredura", #partes)
+    chegouPreco()   -- preco novo de tudo: confere as altas na hora
+end
+
+function L.LerTudo()
+    local ah = C_AuctionHouse
+    if lendoTudo or not ah or not ah.GetNumReplicateItems then return end
+    if L.Neutro and L.Neutro() then return end   -- Leilao neutro tem outros precos: nao mistura
+    local okN, total = pcall(ah.GetNumReplicateItems)
+    if not okN or type(total) ~= "number" or total <= 0 then diag("tudo-vazio") return end
+    lendoTudo = true
+    local inicio = GetTime()
+    local lista, i = {}, 0
+    local function fatia()
+        local ultimo = math.min(i + POR_QUADRO, total) - 1
+        for k = i, ultimo do
+            local ok, _, _, qtd, _, _, _, _, _, _, compra, _, _, _, _, _, _, id = pcall(ah.GetReplicateItemInfo, k)
+            if ok and id and type(compra) == "number" and compra > 0 and type(qtd) == "number" and qtd > 0 then
+                local l = lista[id]
+                if not l then l = {}; lista[id] = l end
+                l[#l + 1] = { math.floor(compra / qtd), qtd }
+            end
+        end
+        i = ultimo + 1
+    end
+    -- Le em fatias; um erro numa fatia nunca deixa o Guia preso em "lendo" (antes travava ate o /reload).
+    local function passo()
+        local ok = pcall(fatia)
+        if ok and i < total and C_Timer then C_Timer.After(0, passo) return end
+        lendoTudo = false
+        if not ok then diag("tudo-erro", i) end
+        local okG = pcall(function() guardarVarredura(L.LeituraCompleta(lista)) end)
+        diag("tudo-lido", total, math.floor(GetTime() - inicio), okG and "ok" or "erro")
+        atualizarDepois()
+    end
+    passo()
+end
+
+-- Quanto falta para o jogo deixar pedir de novo (0 = pode). Vale mesmo depois de /reload.
+local ESPERA_TUDO = 960   -- 15 min do jogo + 1 de folga
+function L.EsperaTudo()
+    local agoraS = GetServerTime and GetServerTime() or 0
+    local falta = 0
+    local db = type(MagoGuiaDB) == "table" and MagoGuiaDB or {}
+    if db.tudoPedido then falta = math.max(falta, ESPERA_TUDO - (agoraS - db.tudoPedido)) end
+    local v = db.varredura
+    if v and v.tempo then falta = math.max(falta, VARREDURA_CADA - (agoraS - v.tempo)) end
+    -- O Naowh, se estiver instalado, gasta a mesma vez: respeita a espera dele.
+    local N = _G.NaowhForever
+    if type(N) == "table" and type(N.AuctionScanWait) == "function" then
+        local ok, w = pcall(N.AuctionScanWait)
+        if ok and type(w) == "number" then falta = math.max(falta, w) end
+    end
+    return math.max(0, falta)
+end
+
+local esperandoTudo = false
+local ev   -- o frame de eventos, criado mais abaixo
+function L.PedirTudo(origem)
+    local ah = C_AuctionHouse
+    if not ah or type(ah.ReplicateItems) ~= "function" or lendoTudo or esperandoTudo then return end
+    if not leilaoAberto() or (L.Neutro and L.Neutro()) then return end
+    if L.EsperaTudo() > 0 then return end
+    esperandoTudo = true
+    -- Espera o Leilao ficar livre (sem pesquisa em curso) antes de pedir; no maximo 10 s.
+    local tentativas = 0
+    local function pedir()
+        tentativas = tentativas + 1
+        local pronto = true
+        if ah.IsThrottledMessageSystemReady then
+            local okP, p = pcall(ah.IsThrottledMessageSystemReady); pronto = okP and p and true or false
+        end
+        if (not pronto or pesquisa) and tentativas < 10 and C_Timer then C_Timer.After(1, pedir) return end
+        if not leilaoAberto() then esperandoTudo = false return end
+        pausarPesquisas(120)   -- a fila do Guia fica quieta enquanto o jogo prepara o Leilao inteiro
+        MagoGuiaDB = MagoGuiaDB or {}
+        MagoGuiaDB.tudoPedido = GetServerTime and GetServerTime() or 0
+        local registrado = ev and ev.IsEventRegistered and ev:IsEventRegistered("REPLICATE_ITEM_LIST_UPDATE")
+        local ok, erro = pcall(ah.ReplicateItems)
+        diag("tudo-pedido", origem or "?", pronto and "pronto" or "ocupado", registrado and "reg" or "sem-reg", ok and "ok" or tostring(erro))
+        local quando = GetTime()
+        -- O aviso do jogo pode nao vir: confere sozinho se os dados chegaram (ate 90 s).
+        -- No Forever a resposta levou uns 105 s (o Naowh desiste aos 60): confere ate 150 s.
+        for _, seg in ipairs({ 15, 60, 110, 150 }) do
+            C_Timer.After(seg, function()
+                if lendoTudo then return end
+                local v2 = MagoGuiaDB.varredura
+                if v2 and v2.tempo and v2.tempo >= MagoGuiaDB.tudoPedido then return end   -- ja leu
+                local okN, n = pcall(ah.GetNumReplicateItems)
+                diag("tudo-conferido", seg, okN and tostring(n) or "?")
+                if okN and type(n) == "number" and n > 0 then pcall(L.LerTudo) end
+                if seg == 150 then esperandoTudo = false end
+            end)
+        end
+        C_Timer.After(151, function() esperandoTudo = false end)
+        L.quandoPediuTudo = quando
+    end
+    pedir()
+end
+
 -- Eventos proprios.
 local nomesPendentes = false
-local ev = CreateFrame("Frame")
+ev = CreateFrame("Frame")
 for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "SKILL_LINES_CHANGED",
     "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_ADDED",
     "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
     "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED",
-    "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN" }) do
+    "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1, ...)
@@ -2342,6 +2716,16 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         L.LerMeusAnuncios()
         return
     end
+    if evento == "REPLICATE_ITEM_LIST_UPDATE" then
+        local okN, n = pcall(C_AuctionHouse.GetNumReplicateItems)
+        -- O jogo manda este aviso varias vezes enquanto prepara a lista: anota so quando ja tem itens.
+        if okN and type(n) == "number" and n > 0 and not lendoTudo then
+            diag("chegou-tudo", n, L.quandoPediuTudo and math.floor(GetTime() - L.quandoPediuTudo) or "-")
+        end
+        -- Le mesmo que o Leilao tenha fechado no meio (o pedido vale ate a resposta chegar).
+        if C_Timer then C_Timer.After(0.2, function() pcall(L.LerTudo) end) end
+        return
+    end
     if evento == "AUCTION_CANCELED" then
         if C_Timer then C_Timer.After(0.5, L.PedirMeusAnuncios) end
         return
@@ -2371,6 +2755,8 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         local minha = L.ComecarFundo(10 + math.random() * 20)
         if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses, minha) end) end
         if C_Timer then C_Timer.After(6, function() pcall(L.ProcurarLucro) end) end
+        -- Leilao inteiro: pede uma vez, 3 s depois de abrir (o clique da pessoa tambem pede; vale o primeiro).
+        if C_Timer then C_Timer.After(3, function() pcall(L.PedirTudo, "abriu") end) end
         if C_Timer then C_Timer.After(45, function() pcall(L.ProcurarLucro) end) end
         if not ns.Ligado("mercado_auto") then return end
         local function abrirSozinho()
@@ -2386,6 +2772,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         end
     else
         if evento == "AUCTION_HOUSE_CLOSED" then
+            diag("fechou")
             L.PararFundo()
             L.MarcarNeutro(false)
             L.LimparPesquisas()

@@ -1,7 +1,7 @@
 -- Guia Forever: dinheiro. Decide onde cada item rende mais (comerciante, Leilao ou desencantar)
 -- e o que fabricar para lucrar ou para subir a profissao.
--- Precos do Leilao vem do Naowh Forever (tabela do servidor + varredura que voce fizer no Leilao).
--- Sem o Naowh, tudo cai para "vender no comerciante" e nada quebra.
+-- Precos do Leilao sao do proprio Guia: o que ele ve no Leilao aberto, o que os amigos do grupo
+-- viram e o arquivo do robo (de hora em hora). Nao depende de nenhum outro addon.
 local ADDON, ns = ...
 local D = ns.D
 
@@ -20,11 +20,6 @@ local function chamar(f, ...)
     return pcall(f, ...)
 end
 
-local function naowh()
-    local N = _G.NaowhForever
-    if type(N) == "table" then return N end
-    return nil
-end
 
 function Din.Moedas(cobre)
     cobre = math.floor(tonumber(cobre) or 0)
@@ -193,59 +188,67 @@ end
 
 function Din.Liquido(bruto) return math.floor((bruto or 0) * CORTE) end
 
+-- Leilao inteiro lido pelo Guia (Leilao.lua, L.LerTudo): { [id] = { min, anuncios, preco de verdade } }.
+local varredura, varreduraTempo
+function Din.EsquecerVarredura() varredura, varreduraTempo = nil, nil end
+function Din.Varredura()
+    local v = MagoGuiaDB and MagoGuiaDB.varredura
+    if type(v) ~= "table" or type(v.txt) ~= "string" then return nil end
+    if varredura and varreduraTempo == v.tempo then return varredura, v.tempo end
+    local t = {}
+    for id, mn, n, p in string.gmatch(v.txt, "(%d+):(%d+):(%d+):?(%d*)") do
+        t[tonumber(id)] = { tonumber(mn), tonumber(n), tonumber(p) }
+    end
+    varredura, varreduraTempo = t, v.tempo
+    return t, v.tempo
+end
+
+-- Hora dos precos guardados: o mais novo entre o arquivo do robo e o Leilao inteiro lido aqui.
+-- O segundo valor ficou de quando o Guia lia outro addon; hoje e sempre nil.
 function Din.TempoPrecos()
     local P = _G.MagoGuiaPrecos
     local meu = type(P) == "table" and P.tempo or nil
-    local N = naowh()
-    local dele
-    if N and type(N.AuctionScanTime) == "function" then
-        local ok, t = pcall(N.AuctionScanTime)
-        if ok and type(t) == "number" then dele = t end
-    end
-    return meu, dele
+    local v = MagoGuiaDB and MagoGuiaDB.varredura
+    if type(v) == "table" and type(v.tempo) == "number" and v.tempo > (meu or 0) then meu = v.tempo end
+    return meu, nil
 end
 
 -- Preco liquido no Leilao (ja tirando os 5%), quantos anuncios existem, e se e confiavel.
--- Usa o preco mais novo: o do programa de precos ou o do Naowh (que inclui a sua varredura no Leilao).
+-- Usa o preco mais novo: o visto agora no Leilao, o de um amigo do grupo ou o do robo.
 function Din.Leilao(itemID, link)
     if not itemID then return nil end
     local preco, anuncios
-    local meu, dele = Din.TempoPrecos()
+    local meu = Din.TempoPrecos()
     local tab = Din.PrecosProprios()
     local x = tab and tab[itemID]
-    local N = naowh()
+    -- Leilao inteiro lido aqui, mais novo que o arquivo do robo: vale ele (com o preco de verdade em x[3]).
+    local robo = type(_G.MagoGuiaPrecos) == "table" and _G.MagoGuiaPrecos.tempo or 0
+    local vt, quandoV = Din.Varredura()
+    if vt and quandoV and quandoV > robo then x = vt[itemID] or x end
+    -- Quantos anuncios o robo contou: vale tambem para o preco ao vivo e o do grupo
+    -- (sem isso, a receita sumia da lista de lucro justo quando o preco era o mais novo).
+    local contados = x and x[2] or nil
     -- Preco visto agora no Leilao (o Guia pesquisa ao abrir): vale mais que qualquer arquivo.
     -- Rende o preco do seu anuncio; o 4o valor (para decidir guardar no banco e comprar) e o preco de mercado,
     -- sem o anuncio solto barato e sem o piso de 85% do anuncio.
     local visto, mercado
     if ns.Leilao and ns.Leilao.Visto then visto, mercado = ns.Leilao.Visto(itemID) end
     if visto and ns.Leilao.AmigoMaisNovo and ns.Leilao.AmigoMaisNovo(itemID) then visto = nil end   -- o mais novo ganha
-    if visto then return math.floor(visto * CORTE), nil, true, mercado or visto end
+    if visto then return math.floor(visto * CORTE), contados, true, mercado or visto end
     -- Preco que um amigo do grupo viu no Leilao, se for mais novo que o arquivo.
     local doGrupo, quandoGrupo = nil, nil
     if ns.Leilao and ns.Leilao.DoGrupo then doGrupo, quandoGrupo = ns.Leilao.DoGrupo(itemID) end
-    if doGrupo and quandoGrupo > math.max(meu or 0, dele or 0) then return math.floor(doGrupo * CORTE), nil, true, doGrupo end
-    if x and (not dele or (meu or 0) >= dele or not N) then
-        preco, anuncios = x[1], x[2]
-    elseif N then
-        local ok, p = chamar(N.AuctionPrice, itemID, link)
-        if ok and type(p) == "number" and p > 0 then
-            preco = p
-            local okL, a = chamar(N.AuctionListed, itemID)
-            anuncios = (okL and type(a) == "number") and a or nil
-        elseif x then
-            preco, anuncios = x[1], x[2]
-        end
-    end
+    if doGrupo and quandoGrupo > (meu or 0) then return math.floor(doGrupo * CORTE), contados, true, doGrupo end
+    if x then preco, anuncios = x[1], x[2] end
     if not preco or preco <= 0 then return nil end
     local confiavel = (anuncios == nil) or anuncios >= OFERTA_MINIMA
-    return math.floor(preco * CORTE), anuncios, confiavel, preco
+    return math.floor(preco * CORTE), anuncios, confiavel, (x and x[3]) or preco
 end
 
 function Din.TemPrecos()
     if type(_G.MagoGuiaPrecos) == "table" then return true end
-    local N = naowh()
-    return N ~= nil and type(N.AuctionPrice) == "function"
+    local g = MagoGuiaDB and MagoGuiaDB.precosGrupo
+    return type(g) == "table" and next(g) ~= nil
 end
 
 -- Nivel de Encantamento do personagem (0 se nao tem).
@@ -262,28 +265,88 @@ function Din.NivelEncantamento()
     return 0
 end
 
+-- O que sai ao desencantar, pelo nivel do item. Fatos do jogo (WoW Forever).
+-- Po, Essencia menor, Fragmento (ids). Verde: {de, ate, po, essencia, fragmento, %po, %essencia,
+-- po min, po max, essencia min, essencia max, essencia de arma quando muda}. Arma troca as chances de po e essencia.
+local DESENC_VERDE = {
+    { 5, 15, 10940, 10938, nil, 80, 20, 1, 2, 1, 2 },
+    { 16, 20, 10940, 10939, 10978, 75, 20, 2, 3, 1, 2 },
+    { 21, 25, 10940, 10998, 10978, 75, 15, 4, 6, 1, 2, 10939 },
+    { 26, 30, 11083, 11082, 11084, 75, 20, 1, 2, 1, 2, 10939 },
+    { 31, 35, 11083, 11134, 11138, 75, 20, 2, 5, 1, 2 },
+    { 36, 40, 11137, 11135, 11139, 75, 20, 1, 2, 1, 2 },
+    { 41, 45, 11137, 11174, 11177, 75, 20, 2, 5, 1, 2 },
+    { 46, 50, 11176, 11175, 11178, 75, 20, 1, 2, 1, 2 },
+    { 51, 55, 11176, 16202, 14343, 75, 22, 2, 5, 1, 2 },
+    { 56, 60, 16204, 16203, 14344, 75, 22, 1, 2, 1, 2 },
+    { 61, 65, 16204, 16203, 14344, 75, 22, 2, 5, 2, 3 },
+}
+-- Azul: um fragmento; Roxo: fragmento grande ou cristal.
+local DESENC_AZUL = { { 1, 25, 10978 }, { 26, 30, 11084 }, { 31, 35, 11138 }, { 36, 40, 11139 },
+    { 41, 45, 11177 }, { 46, 50, 11178 }, { 51, 55, 14343 }, { 56, 80, 14344 } }
+local DESENC_ROXO = { { 40, 45, 11177, 2, 4 }, { 46, 50, 11178, 2, 4 }, { 51, 55, 14343, 2, 4 },
+    { 56, 60, 20725, 1, 1 }, { 61, 88, 20725, 1, 2 } }
+-- Itens que o jogo nao deixa desencantar, e o que nunca desencanta (camisa, tabardo).
+local NAO_DESENCANTA = { [11287] = true, [11288] = true, [11289] = true, [20406] = true, [20407] = true, [20408] = true }
+local LUGAR_NUNCA = { INVTYPE_BODY = true, INVTYPE_TABARD = true }
+local ARMA, ARMADURA = 2, 4
+
+local function faixa(tab, nivel)
+    for _, f in ipairs(tab) do if nivel >= f[1] and nivel <= f[2] then return f end end
+end
+
+-- Pericia de Encantamento que o item pede.
+function Din.PericiaDesencantar(nivel, qualidade)
+    if not nivel or nivel < 1 or not qualidade then return nil end
+    if qualidade >= 3 and nivel <= 25 then return 25 end
+    if nivel <= 20 then return 1 end
+    return math.max(25, (math.ceil(nivel / 5) - 4) * 25)
+end
+
+-- Lista do que sai: { {id, chance (0 a 1), media} }.
+function Din.ResultadoDesencanto(classe, qualidade, nivel)
+    if not (classe and qualidade and nivel) then return nil end
+    if qualidade == 2 then
+        local f = faixa(DESENC_VERDE, nivel)
+        if not f then return nil end
+        local arma = classe == ARMA
+        local cPo, cEss = arma and f[7] or f[6], arma and f[6] or f[7]
+        local r = { { f[3], cPo / 100, (f[8] + f[9]) / 2 }, { (arma and f[12]) or f[4], cEss / 100, (f[10] + f[11]) / 2 } }
+        if f[5] then r[#r + 1] = { f[5], (100 - cPo - cEss) / 100, 1 } end
+        return r
+    elseif qualidade == 3 then
+        local f = faixa(DESENC_AZUL, nivel)
+        return f and { { f[3], 1, 1 } } or nil
+    elseif qualidade == 4 then
+        local f = faixa(DESENC_ROXO, nivel)
+        return f and { { f[3], 1, (f[4] + f[5]) / 2 } } or nil
+    end
+end
+
 -- Quanto rende desencantar (liquido), se o personagem consegue desencantar o item.
 function Din.Desencanto(i, link)
-    local N = naowh()
-    local P = N and N.Professions
-    local V = P and P.DisenchantValues
-    if not V or not i or not i.id then return nil end
+    if not i or not i.id or NAO_DESENCANTA[i.id] then return nil end
+    if i.classe ~= ARMA and i.classe ~= ARMADURA then return nil end
+    if LUGAR_NUNCA[i.lugar or ""] then return nil end
+    if type(i.qualidade) ~= "number" or i.qualidade < 2 or i.qualidade > 4 then return nil end
     local nivelEnc = Din.NivelEncantamento()
     if nivelEnc <= 0 then return nil end
-    local okT, aceita = chamar(V.ItemTakes, i.id, i.classe, i.qualidade, i.lugar)
-    if not okT or not aceita then return nil end
     local nivelItem = i.nivelItem
     if C_Item and C_Item.GetDetailedItemLevelInfo then
         local okD, nv = pcall(C_Item.GetDetailedItemLevelInfo, link or i.id)
         if okD and type(nv) == "number" then nivelItem = nv end
     end
-    local okR, precisa = chamar(V.RequiredSkill, nivelItem, i.qualidade)
-    if not okR or not precisa or nivelEnc < precisa then return nil end
-    local okP, lista = chamar(N.AuctionPriceList)
-    if not okP or type(lista) ~= "table" then return nil end
-    local okE, bruto = chamar(V.Expected, i.classe, i.qualidade, nivelItem, lista)
-    if not okE or type(bruto) ~= "number" then return nil end
-    return math.floor(bruto * CORTE)
+    local precisa = Din.PericiaDesencantar(nivelItem, i.qualidade)
+    if not precisa or nivelEnc < precisa then return nil end
+    local sai = Din.ResultadoDesencanto(i.classe, i.qualidade, nivelItem)
+    if not sai then return nil end
+    local total = 0
+    for _, r in ipairs(sai) do
+        local _, _, _, bruto = Din.Leilao(r[1])
+        if not bruto then return nil end   -- sem preco de algum resultado: nao chuta
+        total = total + r[2] * r[3] * bruto
+    end
+    return math.floor(total * CORTE)
 end
 
 ------------------------------------------------------------------------
@@ -361,7 +424,7 @@ end
 ------------------------------------------------------------------------
 local DIFICULDADE = { [0] = "laranja", [1] = "amarela", [2] = "verde", [3] = "cinza" }
 
--- Item que a receita fabrica (link ou ID), pelo jogo; o do Naowh (se houver) fica de reserva.
+-- Item que a receita fabrica (link ou ID), pelo jogo; o da tabela do Guia fica de reserva.
 local function saidaDaReceita(tsu, id, reserva)
     local ok, d = chamar(tsu.GetRecipeOutputItemData, id)
     if ok and type(d) == "table" and (d.hyperlink or d.itemID) then return d.hyperlink or d.itemID end
@@ -388,23 +451,37 @@ function Din.LerProfissaoAberta()
     local okL, ids = chamar(tsu.GetAllRecipeIDs)
     if not okL or type(ids) ~= "table" then d0("profissao-sem-receitas") return end
 
-    local N = naowh()
-    local P = N and N.Professions
-    local R = P and P.Recipes
-    local Pr = P and P.Prices
+    -- Materiais e item fabricado: tabela do Guia; o que nao estiver nela, o jogo diz (GetRecipeSchematic).
+    local proprias = linha and Din.AbrirReceitas(linha)
+    local porSpell = {}
+    for _, r in ipairs(proprias and proprias.recipes or {}) do porSpell[r.spell] = r end
 
     local lucro, subir, fazer = {}, {}, {}
     local fabricar = ns.Ligado and ns.Ligado("fabricacao") and ns.Itens and ns.Itens.FabricarParaMim
     for _, id in ipairs(ids) do
         local okR, info = chamar(tsu.GetRecipeInfo, id)
         if okR and type(info) == "table" and info.learned then
-            local saida
-            if R then local okO, o = chamar(R.OutputItem, id); if okO then saida = o end end
+            local r = porSpell[id]
+            local saida = r and r.item
+            local mats = proprias and proprias.reag[id]
+            if not saida or not mats then
+                local okS, sch = chamar(tsu.GetRecipeSchematic, id, false)
+                if okS and type(sch) == "table" then
+                    saida = saida or sch.outputItemID
+                    if not mats and type(sch.reagentSlotSchematics) == "table" then
+                        mats = {}
+                        for _, slot in ipairs(sch.reagentSlotSchematics) do
+                            local rg = slot.required ~= false and type(slot.reagents) == "table" and slot.reagents[1]
+                            if rg and rg.itemID then mats[#mats + 1] = rg.itemID; mats[#mats + 1] = slot.quantityRequired or 1 end
+                        end
+                        if (sch.quantityMin or 1) > 1 then mats.made = sch.quantityMin end
+                    end
+                end
+            end
             local entrada = { id = id, nome = info.name, saida = saida, dif = info.relativeDifficulty,
                 pode = info.numAvailable or 0 }
-            if Pr and saida then
-                local okV, v = chamar(Pr.RecipeProfit, id, saida, 1)
-                if okV and type(v) == "number" then entrada.lucro = v end
+            if saida and type(mats) == "table" and #mats > 0 then
+                entrada.lucro = Din.LucroReceita(saida, mats)
             end
             if entrada.lucro and entrada.lucro >= LUCRO_MINIMO then
                 local leilao, _, confiavel = Din.Leilao(saida)
@@ -588,22 +665,80 @@ local function lojaPaga(id)
 end
 Din.LojaPaga = lojaPaga
 
--- Quanto custa COMPRAR um material: comerciante se ele vende, senao o Leilao.
-local function custoCompra(id)
-    local N = naowh()
-    local P = N and N.Professions
-    local loja
-    if P and P.Vendors and type(P.Vendors.Price) == "function" then
-        local ok, v = pcall(P.Vendors.Price, id)
-        if ok and type(v) == "number" then loja = v end
+-- Materiais que os comerciantes vendem sem limite, em cobre por unidade (precos do jogo).
+-- Linhas, tintas, frascos, sal, temperos, carvao, fundente.
+local VENDE_NPC = {
+    [159] = 5, [1179] = 25, [2320] = 10, [2321] = 100, [2324] = 25, [2325] = 1000, [2604] = 50, [2678] = 2,
+    [2692] = 40, [2880] = 100, [3371] = 4, [3372] = 40, [3466] = 2000, [3713] = 160, [3857] = 500, [4289] = 50,
+    [4291] = 500, [4340] = 350, [4341] = 500, [4342] = 2500, [4399] = 200, [4400] = 2000, [4470] = 38,
+    [6217] = 124, [6260] = 50, [6261] = 1000, [8343] = 2000, [8925] = 500, [10290] = 2500, [14341] = 5000,
+    [18256] = 6000,
+}
+
+-- Preco no comerciante: o que o Guia viu num comerciante de verdade vale mais que a tabela.
+function Din.LojaVende(id)
+    local visto = MagoGuiaDB and MagoGuiaDB.lojaVende and MagoGuiaDB.lojaVende[id]
+    if type(visto) == "number" and visto > 0 then return visto end
+    return VENDE_NPC[id]
+end
+
+-- Ao abrir um comerciante: guarda o preco por unidade do que ele vende sem limite e so por dinheiro.
+function Din.AprenderLoja()
+    local n = 0
+    if type(GetMerchantNumItems) == "function" then
+        local ok, v = pcall(GetMerchantNumItems)
+        if ok and type(v) == "number" then n = v end
     end
-    if not loja and P and type(P.VendorPrices) == "table" then loja = P.VendorPrices[id] end
+    if n <= 0 then return end
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.lojaVende = MagoGuiaDB.lojaVende or {}
+    for k = 1, n do
+        local preco, qtd, disponivel, custoExtra
+        if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+            local ok, t = pcall(C_MerchantFrame.GetItemInfo, k)
+            if ok and type(t) == "table" then
+                preco, qtd, disponivel, custoExtra = t.price, t.stackCount, t.numAvailable, t.hasExtendedCost
+            end
+        end
+        if not preco and type(GetMerchantItemInfo) == "function" then
+            local ok, _, _, p, q, d, _, _, ext = pcall(GetMerchantItemInfo, k)
+            if ok then preco, qtd, disponivel, custoExtra = p, q, d, ext end
+        end
+        local id
+        if type(GetMerchantItemID) == "function" then
+            local ok, v = pcall(GetMerchantItemID, k)
+            if ok then id = v end
+        end
+        if id and type(preco) == "number" and preco > 0 and disponivel == -1 and not custoExtra then
+            MagoGuiaDB.lojaVende[id] = preco / math.max(1, qtd or 1)
+        end
+    end
+end
+
+-- Quanto custa COMPRAR um material: comerciante se ele vende, senao o Leilao.
+-- (custoCompra fica logo abaixo; Din.LucroReceita usa ele.)
+local function custoCompra(id)
+    local loja = Din.LojaVende(id)
     local _, _, _, bruto = Din.Leilao(id)
     if loja and (not bruto or loja <= bruto) then return loja, "loja" end
     if bruto then return bruto, "leilao" end
     return nil
 end
 Din.CustoCompra = custoCompra
+
+-- Lucro de fabricar uma vez, com o preco de agora: venda no Leilao (ja sem os 5%) menos o custo de comprar
+-- os materiais. mats = { id, qtd, id, qtd..., made = quantos saem }. nil se faltar preco de algo.
+function Din.LucroReceita(saida, mats)
+    local custo = 0
+    for k = 1, #mats, 2 do
+        local cada = custoCompra(mats[k])
+        if not cada then return nil end
+        custo = custo + cada * (mats[k + 1] or 1)
+    end
+    local liq, _, confiavel = Din.Leilao(saida)
+    if not liq or not confiavel then return nil end
+    return liq * (mats.made or 1) - custo, custo
+end
 
 local function quantos(id)
     if C_Item and C_Item.GetItemCount then
@@ -614,13 +749,59 @@ local function quantos(id)
 end
 Din.Quantos = quantos
 
+-- Graus de cada profissao: ate onde sobe e a partir de que ponto o instrutor ensina o proximo.
+-- Primeiros socorros, culinaria e pesca sobem para Perito por livro e para Artesao por missao (sem custo aqui).
+local GRAUS_INSTRUTOR = {
+    { cap = 150, skill = 50, cost = 500 },
+    { cap = 225, skill = 125, cost = 5000 },
+    { cap = 300, skill = 200, cost = 50000 },
+}
+local GRAUS_LIVRO = {
+    { cap = 150, skill = 50, cost = 500 },
+    { cap = 225, skill = 125 },
+    { cap = 300, skill = 225 },
+}
+local PROF_LIVRO = { [129] = true, [185] = true, [356] = true }
+
+-- As receitas do proprio Guia (D.receitas, em Dados.lua), abertas na primeira vez que alguem pede.
+local receitasAbertas = {}
+local function abrirReceitas(linha)
+    local txt = ns.D and ns.D.receitas and ns.D.receitas[linha]
+    if type(txt) ~= "string" then return nil end
+    local ja = receitasAbertas[linha]
+    if ja and ja.txt == txt then return ja end
+    local lista, reag = {}, {}
+    local FONTE = { t = "trainer", u = "unknown", o = "other" }
+    for parte in txt:gmatch("[^;]+") do
+        local c = {}
+        for v in (parte .. ","):gmatch("([^,]*),") do c[#c + 1] = v end
+        local spell = tonumber(c[1])
+        if spell then
+            local r = { spell = spell, item = tonumber(c[2]), skill = tonumber(c[4]) or 1,
+                yellow = tonumber(c[5]), grey = tonumber(c[6]), source = FONTE[c[7]] or "unknown", cost = tonumber(c[8]) }
+            lista[#lista + 1] = r
+            local m = {}
+            for k = 9, #c - 1, 2 do
+                local id, n = tonumber(c[k]), tonumber(c[k + 1])
+                if id then m[#m + 1] = id; m[#m + 1] = n or 1 end
+            end
+            if #m > 0 then
+                m.made = tonumber(c[3])
+                reag[spell] = m
+            end
+        end
+    end
+    local d = { recipes = lista, ranks = PROF_LIVRO[linha] and GRAUS_LIVRO or GRAUS_INSTRUTOR, reag = reag, txt = txt }
+    receitasAbertas[linha] = d
+    return d
+end
+Din.AbrirReceitas = abrirReceitas
+
 local function dadosReceitas(linha)
-    local N = naowh()
-    if not N then return nil end
-    local ok, todas = pcall(function() return N.RecipeData end)
-    if not ok or type(todas) ~= "table" then return nil end
-    local okR, reag = pcall(function() return N.Professions and N.Professions.RecipeReagents end)
-    return todas[linha], (okR and type(reag) == "table") and reag or {}
+    -- So a tabela do proprio Guia (Dados.lua). Nenhum outro addon.
+    local d = abrirReceitas(linha)
+    if d then return d, d.reag end
+    return nil
 end
 
 -- Para cada material: o maior nivel em que alguma receita da profissao (sabida ou nao) ainda da ponto.

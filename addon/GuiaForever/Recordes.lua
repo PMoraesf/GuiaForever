@@ -294,8 +294,13 @@ function R.Lista()
     for _, p in pairs((MagoGuiaDB and MagoGuiaDB.posse) or {}) do
         for id in pairs(p.itens or {}) do vistosIds[id] = true end
     end
+    -- Leilao inteiro lido pelo Guia, se for mais novo que o arquivo do robo: vale ele (a cada 15 min no Leilao).
+    local robo = type(_G.MagoGuiaPrecos) == "table" and _G.MagoGuiaPrecos.tempo or 0
+    local vt, quandoV = nil, nil
+    if Din.Varredura then vt, quandoV = Din.Varredura() end
+    if not (vt and quandoV and quandoV > robo) then vt = nil end
     for id in pairs(vistosIds) do
-        local x, br = tab[id], Din.BaseRecorde(id)
+        local x, br = (vt and vt[id]) or tab[id], Din.BaseRecorde(id)
         local tem = R.Tenho(id)
         if x and tem > 0 and x[2] >= 2 then
             local preco = R.PrecoNovo(id, x[1])
@@ -449,7 +454,23 @@ function R.Mostrar(forcar)
         janela.idade:SetText((min < 60 and (min .. " min atrás") or (math.floor(min / 60) .. " h atrás"))
             .. (quem and (" (" .. quem .. ")") or ""))
     end
+    R.Posicionar()
     janela:Show()
+end
+
+-- Com o leilao aberto, a caixa vai embaixo do Mercado do Guia (antes ficava por cima da lista do leilao).
+-- Fora do leilao, volta para a esquerda da tela.
+function R.Posicionar()
+    if not janela then return end
+    local ah, merc = _G.AuctionHouseFrame, _G.MagoGuiaLeilao
+    janela:ClearAllPoints()
+    if ah and ah:IsShown() and merc and merc:IsShown() then
+        janela:SetPoint("TOPLEFT", merc, "BOTTOMLEFT", 0, -6)
+    elseif ah and ah:IsShown() then
+        janela:SetPoint("TOPLEFT", ah, "TOPRIGHT", 8, 0)
+    else
+        janela:SetPoint("LEFT", UIParent, "LEFT", 24, 60)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -540,7 +561,13 @@ function R.AvisarAltas(lista)
         aviso.texto:SetText(nomeQ .. "  ·  " .. detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and ("  |cff9a9aa2e mais " .. (#quedas - 1) .. "|r") or ""))
         aviso:Show()
         if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
-        if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
+        -- Fica 60 s (antes 12: quem nao estava olhando perdia) e fica escrito no chat, com a hora.
+    if C_Timer then C_Timer.After(60, function() if aviso then aviso:Hide() end end) end
+    pcall(function()
+        local hora = type(date) == "function" and date("%H:%M") or ""
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffc740Guia|r " .. hora .. "  " .. tostring(aviso.titulo:GetText() or "")
+            .. ": " .. tostring(aviso.texto:GetText() or ""))
+    end)
         return true
     end
     local x = novos[1]
@@ -552,7 +579,13 @@ function R.AvisarAltas(lista)
     aviso.texto:SetText(nome .. " |cffffc740+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. R.MarcaProfissao(x.id) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
     aviso:Show()
     if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
-    if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
+    -- Fica 60 s (antes 12: quem nao estava olhando perdia) e fica escrito no chat, com a hora.
+    if C_Timer then C_Timer.After(60, function() if aviso then aviso:Hide() end end) end
+    pcall(function()
+        local hora = type(date) == "function" and date("%H:%M") or ""
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffc740Guia|r " .. hora .. "  " .. tostring(aviso.titulo:GetText() or "")
+            .. ": " .. tostring(aviso.texto:GetText() or ""))
+    end)
     return true
 end
 
