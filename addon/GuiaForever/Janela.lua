@@ -271,13 +271,16 @@ local function criarMini()
     return b
 end
 
-function J.Minimizar()
+-- auto = true: minimizada pelo proprio Guia (sem dica); reabre sozinha quando aparece dica.
+-- Minimizada pela pessoa (X ou /guia): so reabre quando ela clicar.
+function J.Minimizar(auto)
     if not quadro then return end
     if GameTooltip then GameTooltip:Hide() end
     criarMini()
     posicionarMini()
     quadro:Hide()
     db().escondida = true
+    db().autoMin = auto and true or nil
     atualizarMini()
     mini:Show()
 end
@@ -288,7 +291,25 @@ function J.Abrir()
     if mini then mini:Hide() end
     quadro:Show()
     db().escondida = nil
+    db().autoMin = nil
 end
+
+-- Sem dica nenhuma ("Tudo em dia"): a caixinha vira o botaozinho. Quando aparece uma dica, abre de novo.
+-- So age quando muda (tinha dica e acabou, ou o contrario): se a pessoa abrir na mao, fica aberta.
+local estavaVazia
+local function minimizarSemDica(recs)
+    local vazia = (not recs[1]) or (recs[1].chave == "tudo_ok" and not recs[2])
+    if vazia == estavaVazia then return end
+    estavaVazia = vazia
+    if ns.Ligado and not ns.Ligado("guia") then return end
+    if vazia then
+        if quadro:IsShown() then J.Minimizar(true) end
+    elseif db().escondida and db().autoMin then
+        J.Abrir()
+    end
+end
+J.MinimizarSemDica = minimizarSemDica
+function J.ReiniciarSemDica() estavaVazia = nil end
 
 -- Opcao "Guia da classe" ligada ou desligada na hora: some tudo ou volta como estava.
 function J.AplicarLigado(ligado)
@@ -300,7 +321,7 @@ function J.AplicarLigado(ligado)
         return
     end
     if db().escondida then
-        if not (mini and mini:IsShown()) then J.Minimizar() end
+        if not (mini and mini:IsShown()) then J.Minimizar(db().autoMin) end
     elseif not quadro:IsShown() then
         J.Abrir()
     end
@@ -455,7 +476,7 @@ function J.Criar()
     ajustarAltura()
     aplicarPosicao()
     if ns.Ligado and not ns.Ligado("guia") then f:Hide()
-    elseif db().escondida then J.Minimizar() else f:Show() end
+    elseif db().escondida then J.Minimizar(db().autoMin) else f:Show() end
     return f
 end
 
@@ -508,6 +529,7 @@ function J.Mostrar(recs)
         end
     end
     ajustarAltura()
+    minimizarSemDica(recs)
 end
 
 function J.Alternar()
