@@ -361,9 +361,22 @@ end
 ------------------------------------------------------------------------
 local DIFICULDADE = { [0] = "laranja", [1] = "amarela", [2] = "verde", [3] = "cinza" }
 
+-- Item que a receita fabrica (link ou ID), pelo jogo; o do Naowh (se houver) fica de reserva.
+local function saidaDaReceita(tsu, id, reserva)
+    local ok, d = chamar(tsu.GetRecipeOutputItemData, id)
+    if ok and type(d) == "table" and (d.hyperlink or d.itemID) then return d.hyperlink or d.itemID end
+    local okL, link = chamar(tsu.GetRecipeItemLink, id)
+    if okL and type(link) == "string" and link:find("item:") then return link end
+    local okS, sch = chamar(tsu.GetRecipeSchematic, id, false)
+    if okS and type(sch) == "table" and sch.outputItemID then return sch.outputItemID end
+    return reserva
+end
+
 function Din.LerProfissaoAberta()
     local tsu = C_TradeSkillUI
-    if not tsu or type(tsu.GetAllRecipeIDs) ~= "function" then return end
+    local d0 = ns.Leilao and ns.Leilao.Diag or function() end
+    d0("profissao-aberta")
+    if not tsu or type(tsu.GetAllRecipeIDs) ~= "function" then d0("profissao-sem-api") return end
     local okI, base = chamar(tsu.GetBaseProfessionInfo)
     local nomeProf = okI and type(base) == "table" and base.professionName or nil
     local linha = okI and type(base) == "table" and base.professionID or nil
@@ -371,16 +384,17 @@ function Din.LerProfissaoAberta()
         local okP, p = chamar(tsu.GetChildProfessionInfo)
         if okP and type(p) == "table" then nomeProf = p.professionName end
     end
-    if not nomeProf then return end
+    if not nomeProf then d0("profissao-sem-nome") return end
     local okL, ids = chamar(tsu.GetAllRecipeIDs)
-    if not okL or type(ids) ~= "table" then return end
+    if not okL or type(ids) ~= "table" then d0("profissao-sem-receitas") return end
 
     local N = naowh()
     local P = N and N.Professions
     local R = P and P.Recipes
     local Pr = P and P.Prices
 
-    local lucro, subir = {}, {}
+    local lucro, subir, fazer = {}, {}, {}
+    local fabricar = ns.Ligado and ns.Ligado("fabricacao") and ns.Itens and ns.Itens.FabricarParaMim
     for _, id in ipairs(ids) do
         local okR, info = chamar(tsu.GetRecipeInfo, id)
         if okR and type(info) == "table" and info.learned then
@@ -401,6 +415,9 @@ function Din.LerProfissaoAberta()
                 end
             end
             if entrada.dif == 0 or entrada.dif == 1 then subir[#subir + 1] = entrada end
+            if fabricar then
+                fazer[#fazer + 1] = { receita = id, nome = info.name, saida = saidaDaReceita(tsu, id, saida), pode = info.numAvailable or 0 }
+            end
         end
     end
     table.sort(lucro, function(a, b) return a.lucro > b.lucro end)
@@ -422,6 +439,23 @@ function Din.LerProfissaoAberta()
         reg.subir[k] = { nome = x.nome, cor = DIFICULDADE[x.dif] or "", pode = x.pode }
     end
     MagoGuiaCharDB.profs[nomeProf] = reg
+    local diag = ns.Leilao and ns.Leilao.Diag or function() end
+    diag("fabricar", nomeProf, fabricar and "ligado" or "desligado", #fazer)
+    if fabricar then
+        local okF, lista, faltou = pcall(fabricar, fazer)
+        -- O jogo ainda nao tinha os dados de algum item: le de novo daqui a pouco (uma vez).
+        if okF and faltou and not Din.releuFabricar and C_Timer then
+            Din.releuFabricar = true
+            C_Timer.After(1.5, function() pcall(Din.LerProfissaoAberta); Din.releuFabricar = nil end)
+        end
+        diag("fabricar-lista", okF and #(lista or {}) or tostring(lista))
+        if okF and ns.Itens.MostrarFabricar then
+            local okM, erro = pcall(ns.Itens.MostrarFabricar, lista or {})
+            diag("fabricar-janela", okM and "ok" or tostring(erro))
+        end
+    elseif ns.Itens and ns.Itens.EsconderFabricar then
+        ns.Itens.EsconderFabricar()
+    end
     if ns.Pedir then ns.Pedir("bolsas", 0.2) end
 end
 

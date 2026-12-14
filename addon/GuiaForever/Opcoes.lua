@@ -17,6 +17,7 @@ O.GRUPOS = {
         { chave = "guia_montaria", nome = "Montaria", dica = "Avisa quando dá para comprar a montaria e quanto ouro falta." },
         { chave = "guia_profissoes", nome = "Profissões", dica = "Sugere profissões e o que fabricar para subir." },
         { chave = "guia_equipar", nome = "Equipamento", dica = "Avisa quando um item da bolsa é melhor que o seu, pelos atributos da sua classe." },
+        { chave = "fabricacao", nome = "Fabricação de Itens", dica = "Ao abrir a janela da profissão, mostra ao lado os itens que você sabe fabricar e que ficam melhores que o seu equipamento no seu nível." },
         { chave = "guia_cuidados", nome = "Mana, comida e proteções", dica = "Avisa mana baixa, falta de comida e bebida e proteções da sua classe desligadas." },
         { chave = "guia_vendas", nome = "Lembretes de venda", dica = "Lembra de vender quando a bolsa enche ou o Leilão abre." },
     } },

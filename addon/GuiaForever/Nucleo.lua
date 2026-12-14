@@ -144,6 +144,7 @@ local MAPA = {
     AUCTION_HOUSE_CLOSED = "bolsas",
     TRADE_SKILL_SHOW = false,
     TRADE_SKILL_LIST_UPDATE = false,
+    TRADE_SKILL_CLOSE = false,
     PLAYER_REGEN_ENABLED = false,
     SKILL_LINES_CHANGED = "profissoes",
     ACTIONBAR_SLOT_CHANGED = "barra",
@@ -249,6 +250,15 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         ns.leilaoAberto = true
     elseif evento == "AUCTION_HOUSE_CLOSED" then
         ns.leilaoAberto = false
+    elseif evento == "PLAYER_EQUIPMENT_CHANGED" then
+        -- Trocou de equipamento com a profissao aberta: a lista da Fabricacao de Itens muda.
+        local q = _G.GuiaForeverFabricar
+        if q and q:IsShown() and ns.Dinheiro and C_Timer then
+            C_Timer.After(0.5, function() pcall(ns.Dinheiro.LerProfissaoAberta) end)
+        end
+    elseif evento == "TRADE_SKILL_CLOSE" then
+        if ns.Itens and ns.Itens.EsconderFabricar then pcall(ns.Itens.EsconderFabricar) end
+        return
     elseif evento == "TRADE_SKILL_SHOW" or evento == "TRADE_SKILL_LIST_UPDATE" then
         if ns.Dinheiro and not Det.EmCombate() then
             if C_Timer then C_Timer.After(0.5, function() pcall(ns.Dinheiro.LerProfissaoAberta) end) end
