@@ -380,6 +380,10 @@ L.PrecoRazoavel = precoRazoavel
 -- Preco visto agora: entra na fila e vai para o grupo junto com os outros (espera 3 s para juntar).
 local function compartilhar(id, preco)
     if not id or not preco or preco <= 0 then return end
+    -- Guarda tambem para voce: o preco que voce viu continua valendo depois de fechar o Leilao
+    -- (ate 6 horas, como o de um amigo), para o aviso de alta e o painel EM ALTA.
+    local g = precosGrupo()
+    if g then g[id] = { p = preco, t = agoraServidor(), de = "você" } end
     paraMandar[id] = preco
     if mandarMarcado or not C_Timer then return end
     mandarMarcado = true
