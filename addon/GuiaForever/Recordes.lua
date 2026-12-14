@@ -418,6 +418,19 @@ function R.Mostrar(forcar)
         end
     end
     janela.rodape:SetText(rod)
+    -- Vazia (nada em alta e nada nas ultimas 24 h): mostra o recado e some sozinha, sem ficar parada na tela.
+    if #lista == 0 and #hist == 0 and C_Timer then
+        janela.vaziaDesde = janela.vaziaDesde or GetTime()
+        local desde = janela.vaziaDesde
+        C_Timer.After(8, function()
+            if janela and janela:IsShown() and janela.vaziaDesde == desde then
+                janela.pedido, janela.vaziaDesde = nil, nil
+                janela:Hide()
+            end
+        end)
+    else
+        janela.vaziaDesde = nil
+    end
     R._ultimoRodape = rod
     janela.rodape:ClearAllPoints()
     janela.rodape:SetPoint("TOPLEFT", 12, y)
@@ -641,11 +654,20 @@ function R.MostrarAcao(forcar)
     local Din = ns.Dinheiro
     local function nomeDe(i) return (Din and Din.NomeItem and Din.NomeItem(i)) or ("item " .. tostring(i)) end
     if not id then
-        if forcar and ns.Dizer then
+        if forcar then
             local dias = 0
             for _, g in pairs((Din and Din.Giros and Din.Giros()) or {}) do if (g.dias or 0) > dias then dias = g.dias end end
-            ns.Dizer("Mercado de Ações: o robô de preços tem " .. dias .. (dias == 1 and " dia" or " dias")
-                .. " de Leilão guardados. Com 5 dias o Guia escolhe o item e começa a avisar.")
+            -- Pedido pela pessoa: abre a janela de sempre (antes so escrevia no chat e parecia que nao funcionou).
+            janelaAcao = janelaAcao or criarJanelaAcao()
+            if janelaAcao then
+                janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
+                janelaAcao.titulo:SetText("MERCADO DE AÇÕES")
+                janelaAcao.texto:SetText("Ainda juntando preços: " .. dias .. " de 5 dias de Leilão guardados.")
+                janelaAcao.conselho:SetText("|cff9a9aa2Com 5 dias o Guia escolhe o item e começa a avisar. Clique para fechar.|r")
+                janelaAcao:Show()
+            elseif ns.Dizer then
+                ns.Dizer("Mercado de Ações: " .. dias .. " de 5 dias de Leilão guardados. Com 5 dias o Guia escolhe o item e começa a avisar.")
+            end
         end
         return false
     end
@@ -937,7 +959,27 @@ local function montarLista()
                 r.pode and nil or { 0.6, 0.6, 0.6 }, r.nivel, r.prof)
         end
     end
+    -- Dois itens com o mesmo nome (versoes diferentes): mostra o nivel do item para diferenciar.
+    local vezes = {}
+    for _, l in ipairs(lista) do if l.id then vezes[l.nome] = (vezes[l.nome] or 0) + 1 end end
+    for _, l in ipairs(lista) do
+        if l.id and vezes[l.nome] > 1 then
+            local nv = R.NivelDoItem(l.id)
+            if nv then l.nome = l.nome .. "  |cff8a857c(nível " .. nv .. ")|r" end
+        end
+    end
     return R.Ordenar(lista, jpAba == "receitas")
+end
+
+function R.NivelDoItem(id)
+    if C_Item and C_Item.GetDetailedItemLevelInfo then
+        local ok, nv = pcall(C_Item.GetDetailedItemLevelInfo, id)
+        if ok and type(nv) == "number" and nv > 0 then return nv end
+    end
+    if GetItemInfo then
+        local ok, _, _, _, nv = pcall(GetItemInfo, id)
+        if ok and type(nv) == "number" and nv > 0 then return nv end
+    end
 end
 
 -- Ordena so as linhas de item (o "Voltar" e as pastas ficam como estao, no topo).
@@ -1089,7 +1131,8 @@ local function criarJanelaPrecos()
     jpBusca:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
     -- Topo das colunas: clique para ordenar (igual ao Leilao).
-    local colunas = { { "nome", "Item", 26, 200 }, { "preco", "Preço", 240, 80 }, { "nivel", "Nível", 328, 120 } }
+    -- Item a esquerda, informacao no meio, preco encostado na borda direita.
+    local colunas = { { "nome", "Item", 26, 250 }, { "nivel", "Nível", 282, 120 }, { "preco", "Preço", JP_LARG - 24 - 92, 90 } }
     for _, c in ipairs(colunas) do
         local h = CreateFrame("Button", nil, f)
         h:SetSize(c[4], 18)
@@ -1121,12 +1164,12 @@ local function criarJanelaPrecos()
         b.ic = b:CreateTexture(nil, "ARTWORK")
         b.ic:SetSize(18, 18); b.ic:SetPoint("LEFT", 2, 0)
         b.nome = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.nome:SetPoint("LEFT", 26, 0); b.nome:SetWidth(210); b.nome:SetJustifyH("LEFT")
+        b.nome:SetPoint("LEFT", 26, 0); b.nome:SetWidth(250); b.nome:SetJustifyH("LEFT")
         if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
         b.preco = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.preco:SetPoint("LEFT", 240, 0); b.preco:SetWidth(80); b.preco:SetJustifyH("RIGHT")
+        b.preco:SetPoint("RIGHT", -2, 0); b.preco:SetWidth(90); b.preco:SetJustifyH("RIGHT")
         b.fonte = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        b.fonte:SetPoint("LEFT", 328, 0); b.fonte:SetWidth(JP_LARG - 360); b.fonte:SetJustifyH("LEFT")
+        b.fonte:SetPoint("LEFT", 282, 0); b.fonte:SetWidth(JP_LARG - 24 - 282 - 96); b.fonte:SetJustifyH("LEFT")
         if b.fonte.SetWordWrap then b.fonte:SetWordWrap(false) end
         b:SetScript("OnClick", function(self)
             local l = self.dado

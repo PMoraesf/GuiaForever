@@ -1071,13 +1071,13 @@ local function criarLinha(E)
     b.nome = E.texto(b, "GameFontHighlightSmall", 220)
     b.nome:SetPoint("TOPLEFT", b.icone, "TOPRIGHT", 8, -1)
     if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
-    b.sub = E.texto(b, "GameFontDisableSmall", 230)
+    b.sub = E.texto(b, "GameFontDisableSmall", 206)
     b.sub:SetPoint("BOTTOMLEFT", b.icone, "BOTTOMRIGHT", 8, 1)
     if b.sub.SetWordWrap then b.sub:SetWordWrap(false) end
     b.valor = E.texto(b, "GameFontHighlightSmall", 96)
     b.valor:SetPoint("TOPRIGHT", -4, -4)
     b.valor:SetJustifyH("RIGHT")
-    b.valor2 = E.texto(b, "GameFontDisableSmall", 96)
+    b.valor2 = E.texto(b, "GameFontDisableSmall", 118)
     b.valor2:SetPoint("BOTTOMRIGHT", -4, 4)
     b.valor2:SetJustifyH("RIGHT")
     if b.valor2.SetWordWrap then b.valor2:SetWordWrap(false) end   -- texto da direita nunca quebra (ficava por cima)
@@ -1245,13 +1245,12 @@ local function idadeTexto()
     if doAmigo then t = tg end
     if t <= 0 or not GetServerTime then return "" end
     local min = math.floor((GetServerTime() - t) / 60)
-    if doAmigo then
-        if min < 1 then return "|cff66ff66preços de agora (" .. (de or "amigo") .. ")|r" end
-        if min < 60 then return min .. " min atrás (" .. (de or "amigo") .. ")" end
-    end
-    if min < 60 then return "preços de " .. math.max(min, 0) .. " min atrás" end
-    if min < 2880 then return "preços de " .. math.floor(min / 60) .. " h atrás" end
-    return "preços de " .. math.floor(min / 1440) .. " dias atrás"
+    -- Curto: o topo do Mercado tem pouco espaco (antes cortava em "preços de 12 min atrás...").
+    local quem = (doAmigo and de and de ~= "você") and (" (" .. de .. ")") or ""
+    if doAmigo and min < 1 then return "|cff66ff66preços de agora|r" .. quem end
+    if min < 60 then return "preços há " .. math.max(min, 0) .. " min" .. quem end
+    if min < 2880 then return "preços há " .. math.floor(min / 60) .. " h" .. quem end
+    return "preços há " .. math.floor(min / 1440) .. " dias"
 end
 
 -- Montagem: cada aba chama secao() e linha() em ordem; o painel cresce sozinho.
@@ -1711,7 +1710,11 @@ function L.PesquisarIds(ids)
             end
         end
     end
-    if #busca > 0 then L.Pesquisar(busca) end
+    -- O que esta na tela passa na frente da fila (antes ficava atras das pesquisas do Mercado
+    -- e a bolinha verde demorava a aparecer). Invertido para a primeira linha sair primeiro.
+    local invertida = {}
+    for k = #busca, 1, -1 do invertida[#invertida + 1] = busca[k] end
+    if #busca > 0 then L.Pesquisar(invertida, true) end
     return #busca
 end
 L.LeilaoAberto = leilaoAbertoAgora
@@ -1805,8 +1808,9 @@ local function abaProf()
             icone = iconeItem(x.r.item), itemID = x.r.item,
             nome = (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
             sub = (jaPode and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
-            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "se paga|r"),
-            valor2 = x.porPonto > 0 and "por ponto" or (x.vendeLeilao and "no Leilão" or "no NPC"),
+            -- Sem custo: vender o que fez paga os materiais. Diz isso numa frase so, nas duas linhas.
+            valor = x.porPonto > 0 and moedas(math.ceil(x.porPonto)) or (VERDE .. "sai de graça|r"),
+            valor2 = x.porPonto > 0 and "por ponto" or (x.vendeLeilao and "vendendo no Leilão" or "vendendo no NPC"),
             dica = dicaReceita(x),
         })
     end
@@ -1879,7 +1883,7 @@ local function abaProf()
             sub = ((x.parados and #x.parados > 0) and (VERDE .. "usa seu " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material") .. " parado|r  ·  ") or "")
                 .. ((x.pode or 0) > 0 and (VERDE .. "você já pode fazer " .. x.pode .. "|r  ·  ") or "") .. resumoMats(x),
             valor = VERDE .. "+" .. moedas(x.lucro) .. "|r",
-            valor2 = x.margem and ("de lucro cada (+" .. x.margem .. "%)") or "de lucro cada",
+            valor2 = x.margem and ("lucro cada, +" .. x.margem .. "%") or "lucro cada",
             dica = dicaReceita(x),
         })
     end
@@ -2167,6 +2171,10 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         return
     end
     if evento == "AUCTION_HOUSE_SHOW" then
+        -- O Leilao abre por cima da janela do Guia: o Guia desce para ficar visivel.
+        if C_Timer and ns.Janela and ns.Janela.SairDeBaixo then
+            C_Timer.After(0.2, function() pcall(ns.Janela.SairDeBaixo, _G.AuctionHouseFrame) end)
+        end
         if C_Timer and ns.Ligado("anuncios") then C_Timer.After(1.5, L.PedirMeusAnuncios) end
         if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses) end) end
         if C_Timer then C_Timer.After(6, function() pcall(L.ProcurarLucro) end) end
@@ -2186,6 +2194,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
     else
         if evento == "AUCTION_HOUSE_CLOSED" then
             L.LimparPesquisas()
+            if ns.Janela and ns.Janela.VoltarLugar then pcall(ns.Janela.VoltarLugar) end
             -- Abriu sozinho com o Leilao: fecha junto. Aberto pela pessoa (/guia mercado): fica.
             if abertoSozinho and painel and painel:IsShown() then
                 abertoSozinho = false

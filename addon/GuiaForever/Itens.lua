@@ -194,7 +194,7 @@ local function info(item)
     local okI, id = chamar(C_Item and C_Item.GetItemInfoInstant, item)
     return {
         id = okI and id or nil, nome = r[2], link = r[3], qualidade = r[4], nivelItem = r[5], nivelReq = r[6] or 0,
-        lugar = r[10], textura = r[11], preco = r[12] or 0, classe = r[13], sub = r[14],
+        lugar = r[10], textura = r[11], preco = r[12] or 0, classe = r[13], sub = r[14], pilha = r[9],   -- r[1] e o "ok" da chamada
     }
 end
 
@@ -547,11 +547,22 @@ so_preco_texto = function(i, link, vinculado, Din)
         local ok, v = pcall(Din.Leilao, i.id, link)
         if ok then leilao = v end
     end
-    if leilao and leilao > 0 then
-        if loja > 0 then return "PRECO", Din.Moedas(leilao) .. "  |cff8a857c(NPC " .. Din.Moedas(loja) .. ")|r" end
-        return "PRECO", Din.Moedas(leilao)
+    -- Preco por unidade: em pilha diz "cada" (o jogo mostra o NPC da pilha toda).
+    local cada = (type(i.pilha) == "number" and i.pilha > 1) and " cada" or ""
+    if cada == "" and C_Item and C_Item.GetItemMaxStackCount then
+        local okP, pilha = pcall(C_Item.GetItemMaxStackCount, i.id)
+        if okP and type(pilha) == "number" and pilha > 1 then cada = " cada" end
     end
-    if loja > 0 then return "PRECO", Din.Moedas(loja) .. "  |cff8a857c(NPC)|r" end
+
+    if leilao and leilao > 0 then
+        -- O que paga mais vem primeiro, com o lugar escrito.
+        if loja > 0 and loja >= leilao then
+            return "PRECO", Din.Moedas(loja) .. cada .. " no NPC  |cff8a857c(Leilão " .. Din.Moedas(leilao) .. ")|r"
+        end
+        if loja > 0 then return "PRECO", Din.Moedas(leilao) .. cada .. " no Leilão  |cff8a857c(NPC " .. Din.Moedas(loja) .. ")|r" end
+        return "PRECO", Din.Moedas(leilao) .. cada .. " no Leilão"
+    end
+    if loja > 0 then return "PRECO", Din.Moedas(loja) .. cada .. " no NPC" end
     return nil, nil
 end
 
@@ -736,7 +747,7 @@ local COR_DECISAO = {
     PRECO = { 0.85, 0.80, 0.70 },        -- creme: so o valor, sem recomendar nada
 }
 local ROTULO = { VENDER = "VENDA NO NPC", LEILAO = "VENDA NO LEILÃO", DESENCANTAR = "DESENCANTE", EQUIPAR = "EQUIPAR",
-    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO", LIXO = "LIXO", PRECO = "PREÇO" }
+    FUTURO = "GUARDAR", GUARDAR = "GUARDAR", BANCO = "GUARDE NO BANCO", LIXO = "LIXO", PRECO = "VALE" }
 local function hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255)) end
 local CORES = {}
 for k, c in pairs(COR_DECISAO) do CORES[k] = hex(c) .. ROTULO[k] .. "|r" end
@@ -956,18 +967,34 @@ local function leilaoConfiavel(id)
     return nil
 end
 
+-- Preco do Leilao que da para acreditar contra o NPC: mais de 20x o NPC so vale se o item gira
+-- (o robo viu vender). Senao e preco pedido que ninguem paga (ex.: Veste do Aprendiz a 3o, NPC 1c).
+local function crivel(id, leilao, npcCada)
+    local Din = ns.Dinheiro
+    if Din and Din.PrecoCrivel then return Din.PrecoCrivel(id, leilao, npcCada) end
+    -- Sem a regra do Dinheiro: a mesma conta, so pelo giro.
+    if not leilao or not npcCada or npcCada <= 0 or leilao <= npcCada * 20 then return true end
+    local g = Din and Din.Giro and Din.Giro(id)
+    return g ~= nil and (g.giro or 0) > 0
+end
+It.PrecoCrivel = crivel
+
 function It.AnotarVenda(id, nome, qtd, npcCada, lixo)
     if not id or not (ns.Ligado and ns.Ligado("fiscal")) or type(MagoGuiaDB) ~= "table" then return end
     local l = MagoGuiaDB.fiscal
     if type(l) ~= "table" then l = {}; MagoGuiaDB.fiscal = l end
     local agora = agoraF()
-    l[#l + 1] = { id = id, n = nome, q = qtd or 1, npc = npcCada or 0, lei = leilaoConfiavel(id), t = agora, lixo = lixo or nil }
+    local lei = leilaoConfiavel(id)
+    if not crivel(id, lei, npcCada) then lei = nil end
+    l[#l + 1] = { id = id, n = nome, q = qtd or 1, npc = npcCada or 0, lei = lei, t = agora, lixo = lixo or nil }
     local corte = agora - FISCAL_DIAS * 86400
     while #l > 0 and ((l[1].t or 0) < corte or #l > FISCAL_MAX) do table.remove(l, 1) end
 end
 
 -- Linhas do relatorio. "Errou" = hoje o Leilao paga pelo menos 20% (e 5 cobre) a mais que o NPC pagou.
 function It.RelatorioFiscal()
+    -- Na janela: moedas com cor (o resto do Guia usa assim), no chat antigo era "de cobre".
+    local moedas = (ns.Dinheiro and ns.Dinheiro.Moedas) or moedas
     local l = (type(MagoGuiaDB) == "table" and MagoGuiaDB.fiscal) or {}
     if #l == 0 then return { "Fiscal: nenhuma venda do Guia anotada ainda. Ela começa a contar a partir de agora." } end
     local itens, ordem = {}, {}
@@ -977,12 +1004,15 @@ function It.RelatorioFiscal()
         if not x then x = { id = v.id, n = v.n, q = 0, npc = 0, naHora = 0, lixo = v.lixo }; itens[v.id] = x; ordem[#ordem + 1] = x end
         x.q = x.q + (v.q or 1)
         x.npc = x.npc + (v.npc or 0) * (v.q or 1)
-        if v.lei and v.lei > (v.npc or 0) then x.naHora = x.naHora + (v.lei - (v.npc or 0)) * (v.q or 1) end
+        if v.lei and v.lei > (v.npc or 0) and crivel(v.id, v.lei, v.npc) then x.naHora = x.naHora + (v.lei - (v.npc or 0)) * (v.q or 1) end
         total = total + (v.q or 1); npcTotal = npcTotal + (v.npc or 0) * (v.q or 1)
     end
-    local comPreco, acertos, leilaoTotal, erros = 0, 0, 0, {}
+    local comPreco, acertos, leilaoTotal, erros, foraNormal = 0, 0, 0, {}, 0
     for _, x in ipairs(ordem) do
         local hoje = leilaoConfiavel(x.id)
+        if hoje and not crivel(x.id, hoje, x.npc / math.max(x.q, 1)) then
+            hoje, foraNormal = nil, foraNormal + 1
+        end
         if hoje then
             comPreco = comPreco + 1
             local cada = x.npc / math.max(x.q, 1)
@@ -997,12 +1027,13 @@ function It.RelatorioFiscal()
     end
     table.sort(erros, function(a, b) return a.perda > b.perda end)
     local t = {}
-    t[#t + 1] = "Fiscal (últimos " .. FISCAL_DIAS .. " dias): o Guia vendeu " .. total .. (total == 1 and " item" or " itens") .. " no NPC por " .. moedas(math.floor(npcTotal)) .. "."
+    t[#t + 1] = "Nos últimos " .. FISCAL_DIAS .. " dias o Guia vendeu " .. total .. (total == 1 and " item" or " itens") .. " no NPC por " .. moedas(math.floor(npcTotal)) .. "."
     if comPreco == 0 then
         t[#t + 1] = "Ainda sem preço do Leilão para comparar. Abra o Leilão ou espere os preços chegarem."
         return t
     end
     t[#t + 1] = "Acertou em " .. acertos .. " de " .. comPreco .. " itens com preço no Leilão hoje."
+        .. (foraNormal > 0 and ("\n|cff8a857c" .. foraNormal .. (foraNormal == 1 and " item ficou" or " itens ficaram") .. " de fora: anunciado caro no Leilão, mas ninguém compra.|r") or "")
     if #erros == 0 then
         t[#t + 1] = "Nenhuma venda teria rendido bem mais no Leilão. Decisões compensaram."
         return t
@@ -1014,9 +1045,9 @@ function It.RelatorioFiscal()
         local x = erros[k]
         local nome = x.n
         if not nome and C_Item and C_Item.GetItemInfo then local ok, nm = pcall(C_Item.GetItemInfo, x.id); if ok then nome = nm end end
-        t[#t + 1] = "  " .. (nome or ("item " .. x.id)) .. " x" .. x.q .. ": NPC " .. moedas(math.floor(x.cada)) .. ", Leilão hoje " .. moedas(x.hoje)
-            .. " (+" .. moedas(math.floor(x.perda)) .. ")" .. (x.lixo and "  (você marcou como lixo)" or "")
-            .. (x.naHora > 0 and "  (já valia mais no Leilão na hora)" or "")
+        t[#t + 1] = "  " .. (nome or ("item " .. x.id)) .. " x" .. x.q .. ":  NPC " .. moedas(math.floor(x.cada)) .. " · Leilão hoje " .. moedas(x.hoje)
+            .. "  |cff66ff66+" .. moedas(math.floor(x.perda)):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|r"
+            .. ((x.lixo or x.naHora > 0) and ("\n      |cff8a857c" .. (x.lixo and "você marcou como lixo" or "já valia mais no Leilão na hora") .. "|r") or "")
     end
     if #erros > 5 then t[#t + 1] = "  e mais " .. (#erros - 5) .. "." end
     return t

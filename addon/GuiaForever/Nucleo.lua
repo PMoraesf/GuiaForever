@@ -572,7 +572,12 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         if not ns.Ligado("fiscal") then dizer("O fiscal das vendas está desligado nas opções.") return end
         if ns.Itens and ns.Itens.RelatorioFiscal then
             local ok, linhas = pcall(ns.Itens.RelatorioFiscal)
-            if ok and linhas then for _, l in ipairs(linhas) do dizer(l) end end
+            if ok and linhas then
+                local J = ns.Janela
+                if not (J and J.MostrarRelatorio and J.MostrarRelatorio("FISCAL DAS VENDAS", linhas)) then
+                    for _, l in ipairs(linhas) do dizer(l) end
+                end
+            end
         end
         return
     end

@@ -292,6 +292,20 @@ end
 -- Decisao: onde vender. i = info do item (Itens), qtd = pilha.
 -- Devolve codigo (VENDER, LEILAO, DESENCANTAR) e texto com os valores.
 ------------------------------------------------------------------------
+-- Preco do Leilao que da para acreditar contra o NPC. Item branco ou cinza anunciado a mais de 20x o NPC
+-- so vale se o robo viu girar; senao e preco pedido que ninguem paga (Veste do Aprendiz a 3o, NPC 1c).
+-- Verde para cima fica de fora: equipamento bom vende muito acima do NPC e nao tem giro.
+function Din.PrecoCrivel(id, leilao, npc, qualidade)
+    if not leilao or not npc or npc <= 0 or leilao <= npc * 20 then return true end
+    if qualidade == nil and id and C_Item and C_Item.GetItemQualityByID then
+        local ok, q = pcall(C_Item.GetItemQualityByID, id)
+        if ok then qualidade = q end
+    end
+    if type(qualidade) == "number" and qualidade >= 2 then return true end
+    local g = Din.Giro(id)
+    return g ~= nil and (g.giro or 0) > 0
+end
+
 function Din.OndeVender(i, link, motivo)
     -- Dica de bater o olho: o que fazer e quanto rende por unidade. Nada de frase.
     local loja = i.preco or 0
@@ -302,6 +316,7 @@ function Din.OndeVender(i, link, motivo)
     -- NPC so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
     -- O Leilao so vale se, depois da taxa para anunciar, ainda pagar mais que o NPC.
     local melhorLeilao = leilao and confiavel and (leilao - Din.Deposito(i.id, loja)) > loja
+        and Din.PrecoCrivel(i.id, leilao, loja, i.qualidade)
     if desenc and desenc > loja and (not melhorLeilao or desenc > leilao) and (desenc - loja) >= 50 then
         return "DESENCANTAR", Din.Moedas(desenc) .. "  " .. npc
     end
@@ -822,8 +837,11 @@ function Din.LinhasMats(x)
     for _, m in ipairs(x.mats or {}) do
         local nome = nomeItem(m.id) or "(carregando nome)"
         local cor = (m.tem or 0) >= (m.n or 1) and "|cff66ff66" or "|cffffb43d"
-        local onde = (m.onde == "loja") and "compre no NPC · " or ""
-        t[#t + 1] = "\n" .. cor .. m.n .. " " .. nome .. "|r  " .. CINZA_DICA .. onde .. "tem " .. (m.tem or 0) .. "|r"
+        -- "tem 0" nao aparece: o laranja ja diz que falta (e a linha cabe numa so).
+        local partes = {}
+        if m.onde == "loja" then partes[#partes + 1] = "compre no NPC" end
+        if (m.tem or 0) > 0 then partes[#partes + 1] = "tem " .. m.tem end
+        t[#t + 1] = "\n" .. cor .. m.n .. " " .. nome .. "|r" .. (#partes > 0 and ("  " .. CINZA_DICA .. table.concat(partes, " · ") .. "|r") or "")
     end
     return table.concat(t)
 end

@@ -45,14 +45,14 @@ O.GRUPOS = {
         { chave = "precos_grupo", nome = "Trocar preços com o grupo", dica = "Quando você ou um amigo do grupo com o Guia abre o Leilão, os preços vistos vão para todos. Cada um fica com o mais novo." },
         { chave = "precos_todos", nome = "Trocar preços com todos do Guia", dica = "Um canal escondido junta todo mundo do seu reino que tem o Guia, mesmo fora do grupo. Quem abre o Leilão manda os preços para todos. Quem entra no jogo recebe os mais novos." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato." },
-        { chave = "banco", nome = "GUARDE NO BANCO", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
+        { chave = "banco", nome = "Guarde no banco", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
         { chave = "fiscal", nome = "Fiscal das vendas", dica = "Anota o que o Guia vende no NPC e depois compara com o Leilão: mostra se a decisão compensou. Veja com /guia fiscal." },
     } },
     { chave = "avisos", nome = "Avisos", texto = "Quando um material seu sobe de preço.", coluna = 2, itens = {
         { chave = "alta_aviso", nome = "Aviso no meio da tela", dica = "Aparece ao entrar, no /reload ou ao abrir o Leilão." },
         { chave = "alta_som", nome = "Som do aviso", tambem = "alta_aviso", dica = "Toca um som junto com o aviso." },
         { chave = "alta_queda", nome = "Avisar quando cair", tambem = "alta_aviso", dica = "Um material seu que estava em alta caiu 10% ou saiu da alta: o Guia avisa, para você vender antes de cair mais." },
-        { chave = "alta_painel", nome = "Painel EM ALTA na esquerda", dica = "Lista os seus materiais em alta, com quanto rendem." },
+        { chave = "alta_painel", nome = "Painel Em alta na esquerda", dica = "Lista os seus materiais em alta, com quanto rendem." },
         { chave = "acoes", nome = "Mercado de Ações", padrao = false,
           dica = "O Guia escolhe o item que mais vende no Leilão e acompanha o preço. Caiu 10% do normal: compre. Subiu 10%: venda o que você tem. Se outro item passar a vender mais, ele troca e avisa. Veja com /guia acoes." },
     } },
@@ -285,10 +285,11 @@ local function quadradinho(b, E, tam)
     b.borda = CreateFrame("Frame", nil, b)
     b.borda:SetAllPoints(b.quadro)
     E.moldura(b.borda, E.OURO[1], E.OURO[2], E.OURO[3], 0.8)
+    -- Marcado = o visto do proprio jogo, maior que o quadrado (antes um pontinho quase igual ao vazio).
     b.marca = b:CreateTexture(nil, "OVERLAY")
-    b.marca:SetSize(tam - 8, tam - 8)
-    b.marca:SetPoint("CENTER", b.quadro, "CENTER")
-    E.cor(b.marca, E.OURO[1], E.OURO[2], E.OURO[3], 1)
+    b.marca:SetSize(tam + 8, tam + 8)
+    b.marca:SetPoint("CENTER", b.quadro, "CENTER", 1, 1)
+    b.marca:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
 end
 
 -- estado: "ligado", "desligado" ou "apagado" (o grupo ou a dependencia esta desligada)
@@ -372,6 +373,10 @@ local function criar()
     janela:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     janela:Hide()
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MagoGuiaOpcoes") end
+    -- Fundo opaco: abre por cima das outras janelas e o texto delas nao pode aparecer atras.
+    local base = janela:CreateTexture(nil, "BACKGROUND", nil, 0)
+    base:SetAllPoints()
+    E.cor(base, 0.03, 0.035, 0.05, 1)
     local fundo = janela:CreateTexture(nil, "BACKGROUND", nil, 1)
     fundo:SetAllPoints()
     E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)

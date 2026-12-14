@@ -167,6 +167,16 @@ local function aplicarPosicao()
     end
 end
 
+-- Janela do Leilao por cima do Guia: o Guia desce para logo abaixo dela e volta quando o Leilao fecha.
+local desviado = false
+local function caixa(f)
+    local e = (f.GetEffectiveScale and f:GetEffectiveScale()) or 1
+    local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+    if not (l and r and t and b) then return nil end
+    return l * e, r * e, t * e, b * e
+end
+local ABAS_DO_LEILAO = 34   -- as abas Comprar/Vender/Leiloes ficam penduradas embaixo da janela do Leilao
+
 local function salvarPosicao()
     if not quadro then return end
     local ponto, _, relativo, x, y = quadro:GetPoint(1)
@@ -481,6 +491,7 @@ function J.Criar()
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        desviado = false
         salvarPosicao()
     end)
     f:SetScript("OnMouseUp", function(_, botao)
@@ -511,6 +522,27 @@ end
 ------------------------------------------------------------------------
 -- Conteudo: 1 principal e ate 2 menores.
 ------------------------------------------------------------------------
+function J.SairDeBaixo(outro)
+    if not quadro or not outro or not (quadro.IsShown and quadro:IsShown()) then return false end
+    local okA, l1, r1, t1, b1 = pcall(caixa, quadro)
+    local okB, l2, r2, t2, b2 = pcall(caixa, outro)
+    if not (okA and l1 and okB and l2) then return false end
+    local folga = ABAS_DO_LEILAO * ((outro.GetEffectiveScale and outro:GetEffectiveScale()) or 1)
+    if l1 < r2 and r1 > l2 and b1 < t2 and t1 > b2 - folga then
+        quadro:ClearAllPoints()
+        quadro:SetPoint("TOPLEFT", outro, "BOTTOMLEFT", 0, -ABAS_DO_LEILAO)
+        desviado = true
+        return true
+    end
+    return false
+end
+
+function J.VoltarLugar()
+    if not desviado then return end
+    desviado = false
+    aplicarPosicao()
+end
+
 function J.Titulo(t)
     if titulo then titulo:SetText(t) else J.tituloPendente = t end
 end
@@ -700,6 +732,47 @@ end
 ------------------------------------------------------------------------
 -- Janela de copia do diagnostico (o chat do jogo nao deixa copiar texto).
 ------------------------------------------------------------------------
+-- Janela de relatorio (Fiscal e afins): mesmo visual das outras, fecha no X ou com Esc.
+local relatorio
+function J.MostrarRelatorio(titulo, linhas)
+    local ok = pcall(function()
+        if not relatorio then
+            local f = CreateFrame("Frame", "GuiaForeverRelatorio", UIParent)
+            f:SetWidth(460)
+            f:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
+            f:SetFrameStrata("DIALOG")
+            f:SetClampedToScreen(true)
+            f:SetMovable(true)
+            f:EnableMouse(true)
+            f:RegisterForDrag("LeftButton")
+            f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+            f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+            local fundo = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+            fundo:SetAllPoints()
+            degrade(fundo, FUNDO_CIMA, FUNDO_BAIXO)
+            moldura(f, 1, 0.78, 0.25, 1)
+            local brilho = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+            brilho:SetPoint("TOPLEFT", 1, -1); brilho:SetPoint("TOPRIGHT", -1, -1); brilho:SetHeight(34)
+            cor(brilho, 1, 0.78, 0.25, 0.10)
+            f.titulo = texto(f, "GameFontNormal", nil, 1, 0.78, 0.25)
+            f.titulo:SetPoint("TOPLEFT", 12, -10)
+            local fechar = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+            fechar:SetSize(22, 22); fechar:SetPoint("TOPRIGHT", -3, -3)
+            fechar:SetScript("OnClick", function() f:Hide() end)
+            f.corpo = texto(f, "GameFontHighlightSmall", 436)
+            f.corpo:SetPoint("TOPLEFT", 12, -40)
+            if f.corpo.SetSpacing then f.corpo:SetSpacing(3) end
+            if UISpecialFrames then table.insert(UISpecialFrames, "GuiaForeverRelatorio") end
+            relatorio = f
+        end
+        relatorio.titulo:SetText(titulo or "")
+        relatorio.corpo:SetText(table.concat(linhas or {}, "\n"))
+        relatorio:SetHeight(altura(relatorio.corpo) + 56)
+        relatorio:Show()
+    end)
+    return ok
+end
+
 local copia, caixa
 
 function J.MostrarCopia(texto)
