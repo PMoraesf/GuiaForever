@@ -301,7 +301,7 @@ function R.Lista()
             -- Com uma semana de giro: em alta = bem acima do preco normal, num item que vende.
             -- Sem giro ainda: o criterio antigo (perto do maior preco ja visto).
             local g = Din.Giro and Din.Giro(id)
-            if g and g.dias >= 5 then
+            if g and g.giro and g.dias >= 5 then
                 if Din.EmAlta(id, preco) then
                     t[#t + 1] = { id = id, preco = preco, base = g.normal, n = x[2], tem = tem }
                 end
@@ -567,7 +567,7 @@ local janelaAcao
 
 -- Quanto o item movimenta: % do estoque que sai por dia x unidades no menor preco x preco normal.
 function R.NotaAcao(id, g)
-    if not g or g.dias < 5 or g.giro < 20 or g.normal < ACAO_PRECO_MIN or (g.emMinimo or 0) < 20 then return nil end
+    if not g or not g.giro or g.dias < 5 or g.giro < 20 or g.normal < ACAO_PRECO_MIN or (g.emMinimo or 0) < 20 then return nil end
     local Din = ns.Dinheiro
     local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
     if not tab or not tab[id] or tab[id][2] < 3 then return nil end

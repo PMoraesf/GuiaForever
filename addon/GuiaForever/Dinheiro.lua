@@ -106,7 +106,11 @@ end
 ------------------------------------------------------------------------
 -- Giro (robo): preco normal da semana, quanto do estoque sai por dia e quantas unidades ficam no minimo.
 -- So existe para materiais empilhaveis e depois de alguns dias de fotos.
+-- Formato: "item:normal:giro:dias:emMinimo[:giroCerto:diasMedidos]". Os dois ultimos vieram depois:
+-- com eles, giro so vale com 3 dias medidos pela regra de vendas atual; antes disso fica nil (desconhecido,
+-- que e diferente de zero: zero quer dizer "ninguem compra"). giroCerto = so as vendas certas (o minimo).
 ------------------------------------------------------------------------
+local DIAS_MEDIDOS_MINIMOS = 3
 local DIAS_MINIMOS = 5      -- antes disso o Guia nao tem semana para comparar
 local GIRO_MINIMO = 20      -- % do estoque que precisa sair por dia para valer guardar
 local GUARDAR_ABAIXO = 0.80 -- preco de agora 20% abaixo do normal: guarde
@@ -130,8 +134,17 @@ function Din.Giro(id)
     local chave = c or "meio"
     if not giroTab or giroCasa ~= chave or giroTexto ~= texto then
         giroTab, giroCasa, giroTexto = {}, chave, texto
-        for i, nm, g, d, qm in string.gmatch(texto, "(%d+):(%d+):(%d+):(%d+):(%d+)") do
-            giroTab[tonumber(i)] = { normal = tonumber(nm), giro = tonumber(g), dias = tonumber(d), emMinimo = tonumber(qm) }
+        for parte in string.gmatch(texto, "[^,]+") do
+            local i, nm, g, d, qm, rest = string.match(parte, "^(%d+):(%d+):(%d+):(%d+):(%d+)(.*)$")
+            if i then
+                local e = { normal = tonumber(nm), giro = tonumber(g), dias = tonumber(d), emMinimo = tonumber(qm) }
+                local gc, med = string.match(rest, "^:(%d+):(%d+)")
+                if med then
+                    e.diasMedidos = tonumber(med)
+                    if e.diasMedidos < DIAS_MEDIDOS_MINIMOS then e.giro = nil else e.giroCerto = tonumber(gc) end
+                end
+                giroTab[tonumber(i)] = e
+            end
         end
     end
     return giroTab[id]
@@ -165,7 +178,7 @@ end
 -- Estoque parado (giro baixo) nunca manda guardar: esperar nao adianta.
 function Din.Guardar(id, bruto)
     local g = Din.Giro(id)
-    if not g or not bruto or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
+    if not g or not bruto or not g.giro or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
     if bruto <= g.normal * math.min(GUARDAR_ABAIXO, 1 - Din.DescontoExigido(g.normal)) then return g end
     return nil
 end
@@ -173,7 +186,7 @@ end
 -- Em alta? Preco de agora bem acima do normal, num item que vende.
 function Din.EmAlta(id, bruto)
     local g = Din.Giro(id)
-    if not g or not bruto or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
+    if not g or not bruto or not g.giro or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
     if bruto >= g.normal * math.max(ALTA_ACIMA, 1 + Din.DescontoExigido(g.normal)) and bruto - g.normal >= 10 then return g end
     return nil
 end
@@ -648,7 +661,7 @@ end
 -- Sem giro (equipamento nao empilha, ou poucos dias de fotos): vale o numero de anuncios.
 function Din.BoaSaida(id)
     local g = Din.Giro(id)
-    if g and g.dias >= DIAS_MINIMOS then return g.giro >= GIRO_MINIMO end
+    if g and g.giro and g.dias >= DIAS_MINIMOS then return g.giro >= GIRO_MINIMO end
     return true
 end
 
@@ -659,7 +672,7 @@ function Din.MaterialParado(id)
     local tem = math.max((R and R.Tenho and R.Tenho(id)) or 0, quantos(id) or 0)
     if tem <= 0 then return false end
     local g = Din.Giro(id)
-    if g and g.dias >= DIAS_MINIMOS and g.giro < GIRO_MINIMO then return true end
+    if g and g.giro and g.dias >= DIAS_MINIMOS and g.giro < GIRO_MINIMO then return true end
     local liq, _, confiavel = Din.Leilao(id)
     local npc = lojaPaga(id)
     if npc > 0 and (not liq or not confiavel or liq <= npc) then return true end
