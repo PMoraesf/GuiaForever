@@ -460,6 +460,16 @@ end
 
 -- Com o leilao aberto, a caixa vai embaixo do Mercado do Guia (antes ficava por cima da lista do leilao).
 -- Fora do leilao, volta para a esquerda da tela.
+function R.AoFecharLeilao()
+    if not janela then return end
+    if janela.pedido then
+        R.Posicionar()
+        if C_Timer then C_Timer.After(0.3, function() pcall(R.Posicionar) end) end
+    else
+        janela:Hide()
+    end
+end
+
 function R.Posicionar()
     if not janela then return end
     local ah, merc = _G.AuctionHouseFrame, _G.MagoGuiaLeilao
@@ -469,7 +479,13 @@ function R.Posicionar()
     elseif ah and ah:IsShown() then
         janela:SetPoint("TOPLEFT", ah, "TOPRIGHT", 8, 0)
     else
-        janela:SetPoint("LEFT", UIParent, "LEFT", 24, 60)
+        -- Fora do Leilao: no canto, logo acima da janela do Guia (nunca no meio da tela).
+        local guia = _G.MagoGuiaJanela
+        if guia and guia:IsShown() then
+            janela:SetPoint("BOTTOMLEFT", guia, "TOPLEFT", 0, 6)
+        else
+            janela:SetPoint("LEFT", UIParent, "LEFT", 24, 60)
+        end
     end
 end
 

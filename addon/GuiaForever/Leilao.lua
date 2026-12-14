@@ -2777,6 +2777,9 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
             L.MarcarNeutro(false)
             L.LimparPesquisas()
             if ns.Janela and ns.Janela.VoltarLugar then pcall(ns.Janela.VoltarLugar) end
+            -- A janela "Em alta" saia do lado do Leilao e ficava no meio da tela.
+            -- Aberta sozinha pelo Leilao: fecha junto. Aberta por voce (/guia recordes): vai para o canto.
+            if ns.Recordes and ns.Recordes.AoFecharLeilao then pcall(ns.Recordes.AoFecharLeilao) end
             -- Abriu sozinho com o Leilao: fecha junto. Aberto pela pessoa (/guia mercado): fica.
             if abertoSozinho and painel and painel:IsShown() then
                 abertoSozinho = false
