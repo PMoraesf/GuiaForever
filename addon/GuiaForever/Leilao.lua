@@ -641,6 +641,9 @@ proximaPesquisa = function()
     if pesquisa or postando or not leilaoAbertoAgora() then return end
     -- Pausado: so passa a pesquisa que a propria pessoa pediu com o clique.
     if GetTime() < pausaAte and not (fila[1] and fila[1].doClique) then return end
+    -- Tela de comprar ou vender aberta: nada de pesquisa automatica (o botao Criar Leilao apagaria e
+    -- acenderia). Fica na fila e sai quando a pessoa volta para a lista (o passo de fundo confere a cada 2 s).
+    if L.TelaOcupada and L.TelaOcupada() and not (fila[1] and fila[1].doClique) then return end
     local item = table.remove(fila, 1)
     while item and (L.PrecoAgora(item) or (item.fundo and L.Fresco and L.Fresco(item.id))) do item = table.remove(fila, 1) end
     if not item then return end
