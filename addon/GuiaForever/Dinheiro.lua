@@ -216,6 +216,7 @@ function Din.Leilao(itemID, link)
     local N = naowh()
     -- Preco visto agora no Leilao (o Guia pesquisa ao abrir): vale mais que qualquer arquivo.
     local visto = ns.Leilao and ns.Leilao.Visto and ns.Leilao.Visto(itemID)
+    if visto and ns.Leilao.AmigoMaisNovo and ns.Leilao.AmigoMaisNovo(itemID) then visto = nil end   -- o mais novo ganha
     if visto then return math.floor(visto * CORTE), nil, true, visto end
     -- Preco que um amigo do grupo viu no Leilao, se for mais novo que o arquivo.
     local doGrupo, quandoGrupo = nil, nil

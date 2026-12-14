@@ -274,6 +274,7 @@ function R.PrecoNovo(id, doArquivo)
     local Din = ns.Dinheiro
     local L = ns.Leilao
     local agora = L and L.Agora and L.Agora(id)
+    if agora and L.AmigoMaisNovo and L.AmigoMaisNovo(id) then agora = nil end   -- o mais novo ganha
     if agora then return agora, "agora" end
     if L and L.DoGrupo then
         local gp, gt, gde = L.DoGrupo(id)
@@ -781,6 +782,7 @@ function R.PrecoComFonte(id)
     local Din, L = ns.Dinheiro, ns.Leilao
     local agoraS = GetServerTime and GetServerTime() or 0
     local agora = L and L.Agora and L.Agora(id)
+    if agora and L.AmigoMaisNovo and L.AmigoMaisNovo(id) then agora = nil end   -- o mais novo ganha
     if agora then return agora, "você, agora" end
     local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
     local x = tab and tab[id]

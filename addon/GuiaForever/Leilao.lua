@@ -64,12 +64,27 @@ local VALIDADE = 120          -- segundos que um preco de agora continua valendo
 local vivo = {}               -- id -> { preco (menor por unidade, nil se ninguem vende), meu, quando, respondeu }
 local fila = {}               -- itens esperando pesquisa
 local pesquisa                -- { item, loc, mercadoria, chave, quando }
+-- Leilao neutro (Aguanegra): preco de outra casa. Nao grava nem manda como se fosse da sua faccao.
+local neutro = false
 local postando                -- { item, loc, preco, recebe, qtd, como }
 local visto = {}              -- id -> { anuncio (preco que o Guia anunciaria), quando }: dura 1 hora, para a dica da bolsa
 local conhecidos = {}         -- id -> item da bolsa (para aproveitar pesquisas de outros addons)
 local tentativas = {}         -- id -> quantas vezes a pesquisa falhou
 local aguardando             -- anuncio que o jogo pediu para confirmar: espera o segundo clique
 local confirmarBarato = {}    -- id -> momento do primeiro clique quando o preco de agora esta muito baixo
+
+-- Registro curto do que a pesquisa do Leilao fez (ultimos 80 passos), para conferir no jogo.
+-- Fica em MagoGuiaDB.diagLeilao (gravado no /reload ou ao sair).
+local function diag(...)
+    if type(MagoGuiaDB) ~= "table" then return end
+    local t = MagoGuiaDB.diagLeilao
+    if type(t) ~= "table" then t = {}; MagoGuiaDB.diagLeilao = t end
+    local partes = { tostring(GetServerTime and GetServerTime() or 0) }
+    for k = 1, select("#", ...) do partes[#partes + 1] = tostring((select(k, ...))) end
+    t[#t + 1] = table.concat(partes, " ")
+    while #t > 80 do table.remove(t, 1) end
+end
+L.Diag = diag
 
 local function leilaoAbertoAgora()
     local ah = _G.AuctionHouseFrame
@@ -374,6 +389,7 @@ L.EnviarPrecos = enviar
 
 -- Precos que voce viu no Leilao na ultima hora: { {id, preco}, ... } e a hora (a mais antiga, para nao parecer mais novo).
 local function meusRecentes()
+    if neutro then return nil end
     local lista, maisVelho = {}, math.huge
     for id, v in pairs(vivo) do
         if v.respondeu and v.preco and GetTime() - v.quando <= 3600 then
@@ -416,6 +432,14 @@ local function responderPedido(quem)
 end
 
 -- Preco absurdo (10 vezes mais caro ou mais barato que a base do robo) e ignorado: protege de brincadeira.
+local function leilaoNeutro()
+    if not (UnitExists and UnitExists("npc")) then return false end
+    local ok, f = pcall(UnitFactionGroup, "npc")
+    return ok and f ~= "Alliance" and f ~= "Horde"
+end
+function L.Neutro() return neutro end
+function L.MarcarNeutro(v) neutro = v and true or false; L.statusCanal.neutro = neutro end
+
 local function precoRazoavel(id, p)
     local tab = ns.Dinheiro and ns.Dinheiro.PrecosProprios and ns.Dinheiro.PrecosProprios()
     local base = tab and tab[id] and tab[id][1]
@@ -426,7 +450,7 @@ L.PrecoRazoavel = precoRazoavel
 
 -- Preco visto agora: entra na fila e vai para o grupo junto com os outros (espera 3 s para juntar).
 local function compartilhar(id, preco)
-    if not id or not preco or preco <= 0 then return end
+    if not id or not preco or preco <= 0 or neutro then return end
     -- Guarda tambem para voce: o preco que voce viu continua valendo depois de fechar o Leilao
     -- (ate 6 horas, como o de um amigo), para o aviso de alta e o painel EM ALTA.
     local g = precosGrupo()
@@ -569,10 +593,16 @@ local function terminarPesquisa(viu)
     local p = pesquisa
     if not p then return end
     pesquisa = nil
+    diag(viu and "viu" or "sem-resposta", p.item.id, string.format("%.1fs", GetTime() - (p.quando or GetTime())))
     if not viu then
         -- Sem resposta: tenta de novo mais tarde (ate 3 vezes). Nunca anuncia sem ver o Leilao.
         tentativas[p.item.id] = (tentativas[p.item.id] or 0) + 1
-        if tentativas[p.item.id] < 3 then fila[#fila + 1] = p.item end
+        if tentativas[p.item.id] < 3 then fila[#fila + 1] = p.item
+        elseif p.item.fundo and type(MagoGuiaDB) == "table" then
+            -- Nunca respondeu: nao e mercadoria. Fica 7 dias fora da pesquisa de fundo.
+            MagoGuiaDB.semMercado = MagoGuiaDB.semMercado or {}
+            MagoGuiaDB.semMercado[p.item.id] = GetServerTime and GetServerTime() or 0
+        end
         atualizarDepois()
         if C_Timer then C_Timer.After(1, proximaPesquisa) end
         return
@@ -604,7 +634,7 @@ proximaPesquisa = function()
     -- Pausado: so passa a pesquisa que a propria pessoa pediu com o clique.
     if GetTime() < pausaAte and not (fila[1] and fila[1].doClique) then return end
     local item = table.remove(fila, 1)
-    while item and L.PrecoAgora(item) do item = table.remove(fila, 1) end
+    while item and (L.PrecoAgora(item) or (item.fundo and L.Fresco and L.Fresco(item.id))) do item = table.remove(fila, 1) end
     if not item then return end
     local loc = (not item.chave) and localDe(item) or nil
     if not item.chave and not loc then return proximaPesquisa() end
@@ -635,8 +665,11 @@ proximaPesquisa = function()
         return proximaPesquisa()
     end
     pesquisa = { item = item, loc = loc, mercadoria = mercadoria, chave = chave, quando = GetTime() }
+    diag("pesquisa", item.id, item.fundo and "fundo" or (item.doClique and "clique" or "fila"))
     local minha = pesquisa
-    if C_Timer then C_Timer.After(3, function() if pesquisa == minha then terminarPesquisa(false) end end) end
+    -- Visto no jogo: o Leilao as vezes nao responde a primeira pesquisa de um item, e a repeticao logo em seguida
+    -- responde em menos de meio segundo. A de fundo tenta de novo depois de 1,5 s; a do clique espera 3 s.
+    if C_Timer then C_Timer.After(item.fundo and 1.5 or 3, function() if pesquisa == minha then terminarPesquisa(false) end end) end
 end
 
 -- Coloca itens na fila de pesquisa (os que ainda nao tem preco de agora).
@@ -667,6 +700,20 @@ function L.ResultadoPesquisa(evento, a1)
             if anuncio then visto[a1] = { anuncio = anuncio, quando = GetTime() } end
         end
         atualizarDepois()
+        return
+    end
+    if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" and type(a1) == "number" and (not p or a1 ~= p.item.id) then
+        -- Mercadoria que a pessoa (ou outro addon) pesquisou e o Guia nao conhecia: o preco vale para o grupo
+        -- tambem. Nao entra em `conhecidos` (nao e da bolsa) e nunca vira anuncio.
+        local item = { id = a1, mercadoria = true }
+        local menor, meu = menorDeAgora({ mercadoria = true, item = item })
+        if menor then
+            vivo[a1] = { preco = menor, meu = meu, outros = menorDosOutros({ mercadoria = true, item = item }),
+                faixas = faixasDe({ mercadoria = true, item = item }), quando = GetTime(), respondeu = true }
+            chegouPreco()
+            compartilhar(a1, menor)
+            atualizarDepois()
+        end
         return
     end
     if not p then return end
@@ -842,6 +889,13 @@ end
 function L.Agora(id)
     local v = id and vivo[id]
     if v and v.preco and v.preco > 0 and GetTime() - (v.quando or 0) <= 3600 then return v.preco end
+end
+
+-- Um amigo viu o item depois de voce? O preco do grupo guarda sempre o mais novo (o seu entra como "você"),
+-- entao basta ver de quem e. Compara hora do servidor com hora do servidor.
+function L.AmigoMaisNovo(id)
+    local p, _, de = L.DoGrupo(id)
+    return p ~= nil and de ~= "você"
 end
 
 function L.Visto(id)
@@ -1551,8 +1605,7 @@ end
 
 -- Ao abrir o Leilao: alem da bolsa, pesquisa seus materiais do banco e dos outros personagens
 -- e os materiais que os outros jogadores do Guia tem.
-function L.PesquisarInteresses()
-    if not leilaoAbertoAgora() or not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return 0 end
+local function listaInteresses()
     local ids, ja = {}, {}
     local function por(id) if id and not ja[id] and #ids < MAX_INTERESSE then ja[id] = true; ids[#ids + 1] = id end end
     if ns.Ligado and ns.Ligado("acoes") and MagoGuiaDB and MagoGuiaDB.acoes then por(MagoGuiaDB.acoes.id) end
@@ -1563,16 +1616,137 @@ function L.PesquisarInteresses()
             if ate < agora then interesses[id] = nil else por(id) end
         end
     end
+    -- So mercadorias: item que nao empilha, ou que nunca respondeu a pesquisa (7 dias), fica de fora.
+    local so = {}
+    local sem = type(MagoGuiaDB) == "table" and MagoGuiaDB.semMercado or {}
+    local agoraS = GetServerTime and GetServerTime() or 0
+    for _, id in ipairs(ids) do
+        local okS, pilha = pcall(C_Item.GetItemMaxStackCount, id)
+        local recusado = sem[id] and agoraS - sem[id] < 7 * 86400
+        if not (okS and pilha == 1) and not recusado then so[#so + 1] = id end
+    end
+    return so
+end
+
+------------------------------------------------------------------------
+-- Atualizacao continua: com o Leilao aberto, o Guia repesquisa devagar os itens de interesse,
+-- sempre o preco mais velho primeiro, e manda para o grupo. Regras para nao atrapalhar:
+--  - so pesquisa quando a fila esta vazia e a pessoa ficou 10 s sem mexer no Leilao
+--    (pesquisar, comprar, ou mover o mouse / rolar a lista em cima da janela do Leilao);
+--  - nunca com a tela de comprar ou vender aberta;
+--  - no maximo 1 pesquisa a cada 2 s, e so do item cujo preco (seu ou de um amigo) tem mais de 3 min;
+--  - Leilao neutro: nao atualiza (o preco de la nao vale para a sua faccao).
+------------------------------------------------------------------------
+local FRESCO = 180
+local RITMO = 2
+local OCIOSO = 10
+local ultimoCursor
+local geracao = 0
+
+-- Idade (em segundos) do preco mais novo que o Guia tem do item: o seu de agora ou o do grupo.
+local function idadeDoPreco(id)
+    local v = vivo[id]
+    local idade = (v and v.respondeu) and (GetTime() - (v.quando or 0)) or math.huge
+    local p, t = L.DoGrupo(id)
+    if p and t then idade = math.min(idade, agoraServidor() - t) end
+    return idade
+end
+function L.Fresco(id) return idadeDoPreco(id) <= FRESCO end
+
+-- A pessoa esta comprando ou vendendo pela tela do jogo?
+local function telaOcupada()
+    local ah, modos = _G.AuctionHouseFrame, _G.AuctionHouseFrameDisplayMode
+    local m = ah and ah.displayMode
+    if not (m and modos) then return false end
+    return m == modos.CommoditiesBuy or m == modos.ItemBuy or m == modos.CommoditiesSell or m == modos.ItemSell
+end
+L.TelaOcupada = telaOcupada
+
+-- A pessoa pesquisou ou comprou: o Guia espera 10 s parado antes de voltar a pesquisar sozinho.
+function L.PessoaUsou(motivo)
+    if GetTime() >= pausaAte then diag("pausa", motivo or "?") end
+    pausarPesquisas(OCIOSO)
+end
+local ganchos = {}
+local function engatar(tab, nome)
+    local chave = tostring(tab) .. nome
+    if ganchos[chave] or type(tab) ~= "table" or type(tab[nome]) ~= "function" or not hooksecurefunc then return end
+    if pcall(hooksecurefunc, tab, nome, function() L.PessoaUsou(nome) end) then ganchos[chave] = true end
+end
+-- So as acoes da propria pessoa: os metodos da tela do jogo (o Guia pesquisa direto, sem passar por eles)
+-- e as compras (o Guia nunca compra).
+function L.EngatarPessoa()
+    local ah = _G.AuctionHouseFrame
+    engatar(ah, "QueryItem")
+    if ah and ah.HookScript and not ganchos.roda then
+        -- Rolar a lista com a roda do mouse (sem mover o cursor) tambem conta.
+        if pcall(ah.HookScript, ah, "OnMouseWheel", function() L.PessoaUsou("roda") end) then ganchos.roda = true end
+    end
+    engatar(ah, "SendBrowseQuery")
+    for _, nome in ipairs({ "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase", "PlaceBid" }) do engatar(C_AuctionHouse, nome) end
+end
+
+-- Mouse mexendo (ou rolando) em cima da janela do Leilao conta como a pessoa usando.
+local function conferirMouse()
+    local ah = _G.AuctionHouseFrame
+    if not (GetCursorPosition and MouseIsOver and ah) then return end
+    local okP, x, y = pcall(GetCursorPosition)
+    if not okP or not x then return end
+    local pos = math.floor(x) .. ":" .. math.floor(y)
+    local okM, emCima = pcall(MouseIsOver, ah)
+    if ultimoCursor and pos ~= ultimoCursor and okM and emCima then L.PessoaUsou("mouse") end
+    ultimoCursor = pos
+end
+
+local function passoDeFundo(minha)
+    if minha ~= geracao or not leilaoAbertoAgora() then return end
+    if C_Timer then C_Timer.After(RITMO, function() passoDeFundo(minha) end) end
+    conferirMouse()
+    -- Fila parada depois de uma pausa: destrava (sem depender do timer da pausa).
+    if not pesquisa and not postando and #fila > 0 and GetTime() >= pausaAte then proximaPesquisa() return end
+    if neutro or pesquisa or postando or #fila > 0 or GetTime() < pausaAte or telaOcupada() then return end
+    if not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return end
+    local melhor, idadeMelhor
+    for _, id in ipairs(listaInteresses()) do
+        if (tentativas[id] or 0) < 3 then
+            local idade = idadeDoPreco(id)
+            if idade > FRESCO and (not idadeMelhor or idade > idadeMelhor) then melhor, idadeMelhor = id, idade end
+        end
+    end
+    if not melhor then return end
+    local okK, chave = pcall(C_AuctionHouse.MakeItemKey, melhor)
+    if okK and chave then
+        L.Pesquisar({ { id = melhor, nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(melhor) or ("item " .. melhor),
+            chave = chave, mercadoria = true, fundo = true } })
+    end
+end
+
+-- Abriu o Leilao: nova "geracao" (abrir e fechar rapido nunca deixa dois ciclos rodando).
+function L.ComecarFundo(atraso)
+    geracao = geracao + 1
+    local minha = geracao
+    if C_Timer then C_Timer.After(atraso or 0, function() passoDeFundo(minha) end) end
+    return minha
+end
+function L.PararFundo() geracao = geracao + 1 end
+function L.Geracao() return geracao end
+
+function L.PesquisarInteresses(minha)
+    if minha and minha ~= geracao then return 0 end
+    if neutro or not leilaoAbertoAgora() or not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return 0 end
+    local ids = listaInteresses()
+    diag("interesses", #ids)
     local busca = {}
     for _, id in ipairs(ids) do
-        if not L.PrecoAgora({ id = id }) and not L.Buscando({ id = id }) then
+        if not L.PrecoAgora({ id = id }) and not L.Buscando({ id = id }) and not L.Fresco(id) then
             local okK, chave = pcall(C_AuctionHouse.MakeItemKey, id)
             if okK and chave then
                 busca[#busca + 1] = { id = id, nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(id) or ("item " .. id),
-                    chave = chave, mercadoria = true }
+                    chave = chave, mercadoria = true, fundo = true }
             end
         end
     end
+    diag("interesses-pesquisar", #busca)
     if #busca > 0 then L.Pesquisar(busca) end
     return #busca
 end
@@ -2116,12 +2290,16 @@ end
 local nomesPendentes = false
 local ev = CreateFrame("Frame")
 for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "SKILL_LINES_CHANGED",
-    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_ADDED",
+    "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
     "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED",
     "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1, ...)
+    -- A primeira resposta de uma pesquisa pode vir como ..._ADDED e as seguintes como ..._UPDATED: as duas valem.
+    if evento == "COMMODITY_SEARCH_RESULTS_ADDED" then evento = "COMMODITY_SEARCH_RESULTS_UPDATED" end
+    if evento == "ITEM_SEARCH_RESULTS_ADDED" then evento = "ITEM_SEARCH_RESULTS_UPDATED" end
     if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" or evento == "ITEM_SEARCH_RESULTS_UPDATED" then
         L.ResultadoPesquisa(evento, a1)
         return
@@ -2176,7 +2354,11 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
             C_Timer.After(0.2, function() pcall(ns.Janela.SairDeBaixo, _G.AuctionHouseFrame) end)
         end
         if C_Timer and ns.Ligado("anuncios") then C_Timer.After(1.5, L.PedirMeusAnuncios) end
-        if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses) end) end
+        L.MarcarNeutro(leilaoNeutro())
+        diag("abriu", L.Neutro() and "neutro" or "faccao")
+        pcall(L.EngatarPessoa)
+        local minha = L.ComecarFundo(10 + math.random() * 20)
+        if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses, minha) end) end
         if C_Timer then C_Timer.After(6, function() pcall(L.ProcurarLucro) end) end
         if C_Timer then C_Timer.After(45, function() pcall(L.ProcurarLucro) end) end
         if not ns.Ligado("mercado_auto") then return end
@@ -2193,6 +2375,8 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         end
     else
         if evento == "AUCTION_HOUSE_CLOSED" then
+            L.PararFundo()
+            L.MarcarNeutro(false)
             L.LimparPesquisas()
             if ns.Janela and ns.Janela.VoltarLugar then pcall(ns.Janela.VoltarLugar) end
             -- Abriu sozinho com o Leilao: fecha junto. Aberto pela pessoa (/guia mercado): fica.
