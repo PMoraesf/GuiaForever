@@ -697,11 +697,14 @@ function R.EsconderAcao() if janelaAcao then janelaAcao:Hide() end end
 -- Preco de cada item: o que voce viu agora no Leilao, o de um amigo com o Guia (mais novo que o robo)
 -- ou o do robo (foto da Blizzard). Mostra de onde veio e ha quanto tempo.
 ------------------------------------------------------------------------
-local JP_LARG, JP_ALT, JP_LINHAS, JP_ALT_LINHA = 470, 452, 16, 22
+local JP_LARG, JP_ALT, JP_LINHAS, JP_ALT_LINHA = 520, 470, 15, 22
 local CLASSE_RECEITA = 9
 local jp, jpAba, jpLinhas, jpBusca, jpTitulo, jpInfo, jpAbas = nil, "pesquisa", {}, nil, nil, nil, {}
 local jpRolagem, jpLista = 0, {}
 local jpCategoria, jpSub = nil, nil
+-- Ordem da lista (clique no topo da coluna, igual ao Leilao): col = "nome", "preco" ou "nivel".
+local jpOrdem = { col = nil, desc = false, profVez = 0 }
+local jpCab = {}
 local nomesPedidos = {}
 local nomesGuardados = {}  -- id -> nome (uma vez achado, nao some mais: a lista nao fica pulando)
 local cacheItens = nil   -- { {id, tipo, subtipo, icone, classe, sub}, ... }
@@ -859,10 +862,10 @@ R.ReceitasQueFaltam = receitasQueFaltam
 -- Monta a lista da aba atual: cada linha { id, icone, nome, preco, fonte, cor, voltar/abrir }.
 local function montarLista()
     local lista = {}
-    local function linhaItem(x, extra, corNome)
+    local function linhaItem(x, extra, corNome, nivel, prof)
         local preco, fonte = R.PrecoComFonte(x.id)
         lista[#lista + 1] = { id = x.id, icone = x.icone, nome = nomeDe(x.id) or ("item " .. x.id), preco = preco,
-            fonte = (extra and (extra .. "  ") or "") .. (fonte or ""), cor = corNome }
+            fonte = (extra and (extra .. "  ") or "") .. (fonte or ""), cor = corNome, nivel = nivel, prof = prof }
     end
     if jpAba == "pesquisa" then
         local busca = jpBusca and jpBusca:GetText()
@@ -909,11 +912,63 @@ local function montarLista()
             lista[1] = { titulo = "Nenhuma receita da sua profissão para aprender no Leilão agora." }
         end
         for _, r in ipairs(rs) do
-            linhaItem(r.x, (r.nivel > 0 and ("nível " .. r.nivel) or "") .. (r.pode and "" or " (ainda não)"),
-                r.pode and nil or { 0.6, 0.6, 0.6 })
+            linhaItem(r.x, (r.prof and (r.prof .. " ") or "") .. (r.nivel > 0 and ("nível " .. r.nivel) or "") .. (r.pode and "" or " (ainda não)"),
+                r.pode and nil or { 0.6, 0.6, 0.6 }, r.nivel, r.prof)
         end
     end
-    return lista
+    return R.Ordenar(lista, jpAba == "receitas")
+end
+
+-- Ordena so as linhas de item (o "Voltar" e as pastas ficam como estao, no topo).
+function R.Ordenar(lista, receitas)
+    local fixas, itens = {}, {}
+    for _, l in ipairs(lista) do if l.id then itens[#itens + 1] = l else fixas[#fixas + 1] = l end end
+    if #itens < 2 then return lista end
+    local col = jpOrdem.col or (receitas and "nivel" or "nome")
+    local desc = jpOrdem.desc
+    local function nome(l) return (l.nome or ""):lower() end
+    local rank = {}
+    if col == "nome" and receitas then
+        -- Nome nas receitas: uma profissao de cada vez vem primeiro (a cada clique, a proxima).
+        local profs, ja = {}, {}
+        for _, l in ipairs(itens) do local p = l.prof or ""; if not ja[p] then ja[p] = true; profs[#profs + 1] = p end end
+        table.sort(profs)
+        local n = #profs
+        for k, p in ipairs(profs) do rank[p] = (k - 1 - (jpOrdem.profVez % n)) % n end
+    end
+    table.sort(itens, function(a, b)
+        if col == "preco" then
+            local pa, pb = a.preco, b.preco
+            if pa and not pb then return true end
+            if pb and not pa then return false end
+            if pa and pb and pa ~= pb then if desc then return pa > pb end return pa < pb end
+        elseif col == "nivel" then
+            local na, nb = a.nivel or 0, b.nivel or 0
+            if na ~= nb then if desc then return na > nb end return na < nb end
+        elseif col == "nome" and receitas then
+            local ra, rb = rank[a.prof or ""] or 0, rank[b.prof or ""] or 0
+            if ra ~= rb then return ra < rb end
+        elseif col == "nome" and desc then
+            if nome(a) ~= nome(b) then return nome(a) > nome(b) end
+        end
+        if nome(a) ~= nome(b) then return nome(a) < nome(b) end
+        return a.id < b.id
+    end)
+    for _, l in ipairs(itens) do fixas[#fixas + 1] = l end
+    return fixas
+end
+
+-- Clique no topo de uma coluna: mesma coluna inverte (no Nome das receitas, passa para a proxima profissao).
+function R.ClicarColuna(col)
+    local receitas = jpAba == "receitas"
+    local atual = jpOrdem.col or (receitas and "nivel" or "nome")
+    if col == atual then
+        if col == "nome" and receitas then jpOrdem.profVez = jpOrdem.profVez + 1 else jpOrdem.desc = not jpOrdem.desc end
+    else
+        jpOrdem.col, jpOrdem.desc, jpOrdem.profVez = col, false, 0
+    end
+    jpRolagem = 0
+    if R.PintarPrecos then R.PintarPrecos() end
 end
 
 local function pintar()
@@ -951,6 +1006,20 @@ local function pintar()
         if nome == jpAba then b:LockHighlight() else b:UnlockHighlight() end
     end
     jpBusca:SetShown(jpAba == "pesquisa")
+    local receitas = jpAba == "receitas"
+    local atual = jpOrdem.col or (receitas and "nivel" or "nome")
+    local temItem = false
+    for _, l in ipairs(jpLista) do if l.id then temItem = true; break end end
+    for col, h in pairs(jpCab) do
+        h:SetShown(temItem and (col ~= "nivel" or receitas))
+        local seta = ""
+        if col == atual then
+            if col == "nome" and receitas then seta = " (outra profissão)" else seta = jpOrdem.desc and " (maior)" or " (menor)" end
+            if col == "nome" and not receitas then seta = jpOrdem.desc and " (Z-A)" or " (A-Z)" end
+        end
+        h.txt:SetText(h.rotulo .. seta)
+        if col == atual then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
+    end
 end
 R.PintarPrecos = pintar
 
@@ -997,10 +1066,34 @@ local function criarJanelaPrecos()
     jpBusca:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     jpBusca:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
+    -- Topo das colunas: clique para ordenar (igual ao Leilao).
+    local colunas = { { "nome", "Item", 26, 200 }, { "preco", "Preço", 240, 80 }, { "nivel", "Nível", 328, 120 } }
+    for _, c in ipairs(colunas) do
+        local h = CreateFrame("Button", nil, f)
+        h:SetSize(c[4], 18)
+        h:SetPoint("TOPLEFT", 12 + c[3], -88)
+        h.txt = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        h.txt:SetAllPoints(h)
+        h.txt:SetJustifyH(c[1] == "preco" and "RIGHT" or "LEFT")
+        h.rotulo = c[2]
+        local hl = h:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(h); hl:SetColorTexture(1, 0.82, 0.3, 0.1)
+        h:SetScript("OnClick", function() R.ClicarColuna(c[1]) end)
+        h:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Clique para ordenar por " .. c[2]:lower())
+            GameTooltip:AddLine(c[1] == "nome" and "Nas receitas: cada clique põe outra profissão primeiro." or "Clique de novo para inverter.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        jpCab[c[1]] = h
+    end
+
     for k = 1, JP_LINHAS do
         local b = CreateFrame("Button", nil, f)
         b:SetSize(JP_LARG - 24, JP_ALT_LINHA)
-        b:SetPoint("TOPLEFT", 12, -88 - (k - 1) * JP_ALT_LINHA)
+        b:SetPoint("TOPLEFT", 12, -108 - (k - 1) * JP_ALT_LINHA)
         local hl = b:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(b); hl:SetColorTexture(1, 0.82, 0.3, 0.08)
         b.ic = b:CreateTexture(nil, "ARTWORK")
@@ -1069,7 +1162,7 @@ end
 -- qual: "pesquisa", "categoria" ou "receitas".
 function R.AbrirPrecos(qual)
     criarJanelaPrecos()
-    if qual and qual ~= jpAba then jpRolagem = 0 end
+    if qual and qual ~= jpAba then jpRolagem = 0; jpOrdem.col, jpOrdem.desc, jpOrdem.profVez = nil, false, 0 end
     jpAba = qual or jpAba
     cacheItens, cacheReceita = nil, {}
     jp:Show()
