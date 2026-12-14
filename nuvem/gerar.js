@@ -1,16 +1,21 @@
-// Robo de precos do Guia Forever (roda no GitHub, de meia em meia hora).
+// Robo de precos do Guia Forever (roda no GitHub; a Blizzard solta uma foto nova do Leilao por hora).
 // Baixa todas as casas de leilao do WoW Forever no servico da Blizzard, atualiza a linha de base
 // e os recordes de cada casa e grava um arquivo de precos por faccao, pronto para o addon.
 // A chave vem dos segredos do GitHub (BLIZZARD_ID e BLIZZARD_SEGREDO) e nunca e mostrada.
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 
 const REGIAO = "us";
 const RULESET = 1;
 const SAIDA = path.resolve(process.argv[2] || "saida");
 const HISTORICO = path.join(SAIDA, "historico.json");
 const GIRO = path.join(SAIDA, "giro.json");   // quantidade e giro por dia (so materiais empilhaveis)
+const ANUNCIOS = path.join(SAIDA, "anuncios.json.gz");  // anuncios da foto anterior de cada casa (para achar as vendas)
+const PROFUNDIDADE = 0.03;   // preco "de verdade" da foto: o das unidades que ficam nos 3% mais baratos do estoque
+const VENDA_FOLGA = 1.02;    // anuncio que sumiu custando ate 2% acima do menor de agora: foi comprado
+const HORAS_MAX = 6;         // foto mais velha que isso nao serve para medir venda (buraco grande demais)
 const DIAS_GUARDADOS = 14;
 const DIAS_CONTA = 7;        // preco normal e giro olham a ultima semana
 const FAIXA_MINIMA = 1.05;   // "no preco minimo" = ate 5% acima do menor
@@ -62,14 +67,62 @@ function resumir(lista, saida, mercadoria) {
     x.n += 1;
     x.q += qtd;
     if (mercadoria) x.merc = true;
-    (porItem[item] || (porItem[item] = [])).push([cada, qtd]);
+    (porItem[item] || (porItem[item] = [])).push([cada, qtd, a.id, a.time_left]);
   }
   for (const [item, l] of Object.entries(porItem)) {
     const x = saida[item];
     x.qm = 0;
     for (const [cada, qtd] of l) if (cada <= x.min * FAIXA_MINIMA) x.qm += qtd;
+    // Preco robusto: um anuncio sozinho de 1 unidade nao manda no preco da foto.
+    l.sort((a, b) => a[0] - b[0]);
+    const alvo = Math.max(1, Math.ceil(x.q * PROFUNDIDADE));
+    let soma = 0;
+    x.p = l[l.length - 1][0];
+    for (const [cada, qtd] of l) { soma += qtd; if (soma >= alvo) { x.p = cada; break; } }
+    // Para medir vendas, fica de fora o anuncio com menos de 1 hora: ele expira antes da proxima foto
+    // e sumir nao quer dizer que vendeu.
+    if (mercadoria) x.lista = l.filter((a) => a[3] !== "SHORT").map(([cada, qtd, id]) => [id, qtd, cada]);
   }
 }
+
+// Vendas entre duas fotos, anuncio por anuncio (so materiais empilhaveis).
+//  - o anuncio continua e a quantidade caiu: alguem comprou parte;
+//  - o anuncio sumiu e custava ate 2% acima do menor de agora: foi comprado
+//    (quem cancela ou deixa expirar costuma estar mais caro que o mercado; cancelar para baixar o preco
+//    tambem fica de fora, porque o anuncio velho estava acima do novo menor);
+//  - o item sumiu todo: so conta o que estava ate 15% acima do menor da foto anterior.
+// antes: { item: [[id, qtd, preco], ...] }; precos: resumo da foto nova. Devolve { item: unidades vendidas }.
+function vendas(antes, precos) {
+  const r = {};
+  for (const [item, lista] of Object.entries(antes)) {
+    const x = precos[item];
+    const agora = new Map();
+    if (x && x.lista) for (const [id, qtd] of x.lista) agora.set(id, qtd);
+    let menorAntes = Infinity;
+    for (const a of lista) if (a[2] < menorAntes) menorAntes = a[2];
+    const teto = x ? x.min * VENDA_FOLGA : menorAntes * 1.15;
+    let v = 0;
+    for (const [id, qtd, preco] of lista) {
+      const q = agora.get(id);
+      if (q != null) { if (q < qtd) v += qtd - q; }
+      else if (preco <= teto) v += qtd;
+    }
+    r[item] = v;
+  }
+  return r;
+}
+
+// Guarda os anuncios em texto curto: "id36.qtd.preco;..." por item.
+const empacotar = (precos) => {
+  const o = {};
+  for (const [k, x] of Object.entries(precos)) if (x.lista) o[k] = x.lista.map(([id, q, c]) => id.toString(36) + "." + q + "." + c).join(";");
+  return o;
+};
+const desempacotar = (o) => {
+  const r = {};
+  for (const [k, t] of Object.entries(o || {})) r[k] = t ? t.split(";").map((s) => { const [id, q, c] = s.split("."); return [parseInt(id, 36), +q, +c]; }) : [];
+  return r;
+};
 
 async function baixarCasa(id) {
   const precos = {};
@@ -101,43 +154,62 @@ function atualizar(hist, precos, agora) {
   }
 }
 
-// Giro: guarda, por dia, a soma dos menores precos, quantas fotos, a soma das unidades a venda e
-// quanto sumiu do Leilao (vendido, expirado ou cancelado). Item que some todo da foto conta como saida total.
-// g: { item: { u: unidades na foto anterior, d: [[dia, somaMin, fotos, somaQ, saida, somaQm]] } }
-function atualizarGiro(g, precos, agora) {
+// Giro: guarda, por dia, a soma dos menores precos, quantas fotos, a soma das unidades a venda,
+// as unidades vendidas, a soma das unidades no minimo, as horas medidas e os precos robustos de cada foto.
+// g: { item: { d: [[dia, somaMin, fotos, somaQ, vendidas, somaQm, horas, precos]] } }
+//  precos: lista do dia de hoje; nos dias que ja passaram vira um numero so (o preco do meio do dia).
+//  Dias antigos (antes da conta anuncio por anuncio) nao tem horas: valem como estavam.
+// vend: { item: unidades vendidas desde a foto anterior } ou null (sem foto anterior boa); horas: tempo entre as fotos.
+function atualizarGiro(g, precos, agora, vend, horas) {
   const dia = Math.floor(agora / 86400);
   const balde = (e) => {
     let b = e.d[e.d.length - 1];
-    if (!b || b[0] !== dia) { b = [dia, 0, 0, 0, 0, 0]; e.d.push(b); while (e.d.length > DIAS_GUARDADOS) e.d.shift(); }
+    if (!b || b[0] !== dia) {
+      for (const velho of e.d) if (Array.isArray(velho[7])) velho[7] = mediana(velho[7]);
+      b = [dia, 0, 0, 0, 0, 0, 0, []]; e.d.push(b); while (e.d.length > DIAS_GUARDADOS) e.d.shift();
+    }
+    // Dia que comecou com a conta antiga: a saida antiga (estoque que sumiu) nao se mistura com as vendas novas.
+    if (b.length < 8) { b[4] = 0; b[6] = 0; b[7] = []; }
     return b;
   };
   for (const [k, x] of Object.entries(precos)) {
     if (!x.merc) continue;
-    const e = g[k] || (g[k] = { u: null, d: [] });
+    const e = g[k] || (g[k] = { d: [] });
+    delete e.u;
     const b = balde(e);
-    if (e.u != null && e.u > x.q) b[4] += e.u - x.q;
     b[1] += x.min; b[2] += 1; b[3] += x.q; b[5] += x.qm || 0;
-    e.u = x.q;
+    if (Array.isArray(b[7])) b[7].push(x.p || x.min);
+    if (vend) { b[4] += vend[k] || 0; b[6] += horas; }
+  }
+  // Item que sumiu do Leilao: as vendas dele ainda contam.
+  if (vend) for (const [k, v] of Object.entries(vend)) {
+    if (precos[k] && precos[k].merc) continue;
+    const e = g[k];
+    if (!e) continue;
+    const b = balde(e);
+    b[4] += v; b[6] += horas;
   }
   for (const [k, e] of Object.entries(g)) {
-    if (precos[k] && precos[k].merc) continue;
-    if (e.u) { balde(e)[4] += e.u; e.u = 0; }
     // Item que nao aparece ha mais de 14 dias sai do arquivo.
     if (e.d.length && e.d[e.d.length - 1][0] < dia - DIAS_GUARDADOS) delete g[k];
   }
 }
 
 // Resumo para o addon: "item:normal:giro%:dias:emMinimo"
-//  normal = preco do meio dos ultimos 7 dias; giro = quanto do estoque sai por dia (em %);
-//  emMinimo = unidades no preco minimo (media da semana).
+//  normal = preco do meio dos ultimos 7 dias (cada dia vale o preco do meio das suas fotos);
+//  giro = quanto do estoque e vendido por dia (em %); emMinimo = unidades no preco minimo (media da semana).
+const precoDoDia = (b) => (Array.isArray(b[7]) ? (b[7].length ? mediana(b[7]) : null) : (typeof b[7] === "number" ? b[7] : null)) ?? b[1] / b[2];
+// Vendas por dia: com horas medidas, conta proporcional (24 h); dia antigo vale como estava.
+const vendaDoDia = (b) => (b.length >= 8 ? (b[6] >= 1 ? (b[4] / b[6]) * 24 : null) : b[4]);
 function textoGiro(g) {
   const partes = [];
   for (const k of Object.keys(g).map(Number).sort((a, b) => a - b)) {
     const d = g[k].d.filter((b) => b[2] > 0).slice(-DIAS_CONTA);
     if (!d.length) continue;
-    const normal = mediana(d.map((b) => b[1] / b[2]));
+    const normal = mediana(d.map(precoDoDia));
     const qMedia = d.reduce((s, b) => s + b[3] / b[2], 0) / d.length;
-    const saidaDia = d.reduce((s, b) => s + b[4], 0) / d.length;
+    const vendasDias = d.map(vendaDoDia).filter((v) => v != null);
+    const saidaDia = vendasDias.length ? mediana(vendasDias) : 0;
     const qmMedia = d.reduce((s, b) => s + b[5] / b[2], 0) / d.length;
     const giro = qMedia > 0 ? Math.min(999, Math.round((saidaDia / qMedia) * 100)) : 0;
     partes.push(k + ":" + Math.round(normal) + ":" + giro + ":" + d.length + ":" + Math.round(qmMedia));
@@ -152,48 +224,85 @@ async function principal() {
   fs.mkdirSync(SAIDA, { recursive: true });
   const agora = Math.floor(Date.now() / 1000);
   const hist = fs.existsSync(HISTORICO) ? JSON.parse(fs.readFileSync(HISTORICO, "utf8")) : { inicio: agora, casas: {} };
+  hist.mod = hist.mod || {};
   const giro = fs.existsSync(GIRO) ? JSON.parse(fs.readFileSync(GIRO, "utf8")) : {};
+  let anuncios = {};
+  if (fs.existsSync(ANUNCIOS)) {
+    try { anuncios = JSON.parse(zlib.gunzipSync(fs.readFileSync(ANUNCIOS)).toString("utf8")); } catch (e) { console.log("Anuncios anteriores ilegiveis: recomeca a conta de vendas."); }
+  }
 
   const indice = await pedir("/data/wow/ruleset/" + RULESET + "/auctions/");
   const todas = (indice.dados.auctions || []).map((c) => ({ id: c.id, nome: c.name || "" }));
-  // Baixa tudo primeiro. Se a Blizzard ainda nao soltou foto nova, nao publica nada.
+  // Baixa tudo primeiro. Cada casa so entra na conta quando a Blizzard soltou foto nova dela.
   const baixado = {};
-  let maisNovo = 0;
+  let maisNovo = 0, novas = 0;
   for (const [faccao, palavra] of FACCOES) {
-    const porCasa = {};
+    const porCasa = {}, nova = {};
     let modificado = 0;
     for (const c of todas.filter((c) => c.nome.includes(palavra))) {
       const d = await baixarCasa(c.id);
       if (!Object.keys(d.precos).length) continue;
       porCasa[c.id] = d.precos;
+      nova[c.id] = d.modificado || 0;
+      if (hist.mod[c.id] && d.modificado && d.modificado <= hist.mod[c.id]) delete nova[c.id];
+      else novas++;
       if (d.modificado > modificado) modificado = d.modificado;
     }
-    baixado[faccao] = { porCasa, modificado };
+    baixado[faccao] = { porCasa, nova, modificado };
     if (modificado > maisNovo) maisNovo = modificado;
   }
-  if (maisNovo && hist.ultimo && maisNovo <= hist.ultimo) { console.log("Sem foto nova da Blizzard ainda."); return; }
+  if (!novas) { console.log("Sem foto nova da Blizzard ainda."); return; }
 
   let total = 0;
   for (const [faccao] of FACCOES) {
-    const { porCasa, modificado } = baixado[faccao];
+    const { porCasa, nova, modificado } = baixado[faccao];
     const ids = Object.keys(porCasa);
     if (!ids.length) { console.log(faccao + ": nenhuma casa com anuncios."); continue; }
+
+    // Vendas de cada casa com foto nova (comparando com a foto anterior da mesma casa).
+    const vendasPorCasa = {};
+    for (const id of Object.keys(nova)) {
+      const precos = porCasa[id];
+      const ant = anuncios[id];
+      let vend = null, horas = 0;
+      if (ant && ant.t && nova[id] > ant.t && nova[id] - ant.t <= HORAS_MAX * 3600e3) {
+        vend = vendas(desempacotar(ant.i), precos);
+        horas = (nova[id] - ant.t) / 3600e3;
+        vendasPorCasa[id] = { vend, horas };
+      }
+      atualizar(hist.casas[id] || (hist.casas[id] = {}), precos, agora);
+      atualizarGiro(giro[id] || (giro[id] = {}), precos, agora, vend, horas);
+      anuncios[id] = { t: nova[id], i: empacotar(precos) };
+      if (nova[id]) hist.mod[id] = nova[id];
+    }
 
     // Preco do meio entre as casas da faccao, para quem ainda nao descobriu a propria casa.
     const meio = {};
     const itens = new Set();
     for (const id of ids) for (const k of Object.keys(porCasa[id])) itens.add(k);
     for (const k of itens) {
-      const mins = [], ns = [], qs = [], qms = [];
+      const mins = [], ns = [], qs = [], qms = [], ps = [];
       let merc = false;
-      for (const id of ids) { const x = porCasa[id][k]; if (x) { mins.push(x.min); ns.push(x.n); qs.push(x.q); qms.push(x.qm); merc = merc || !!x.merc; } }
-      meio[k] = { min: mediana(mins), n: mediana(ns), q: mediana(qs), qm: mediana(qms), merc };
+      for (const id of ids) { const x = porCasa[id][k]; if (x) { mins.push(x.min); ns.push(x.n); qs.push(x.q); qms.push(x.qm); ps.push(x.p || x.min); merc = merc || !!x.merc; } }
+      meio[k] = { min: mediana(mins), n: mediana(ns), q: mediana(qs), qm: mediana(qms), p: mediana(ps), merc };
     }
-    for (const id of ids) atualizar(hist.casas[id] || (hist.casas[id] = {}), porCasa[id], agora);
     const chaveMeio = "meio-" + faccao;
-    atualizar(hist.casas[chaveMeio] || (hist.casas[chaveMeio] = {}), meio, agora);
-    for (const id of ids) atualizarGiro(giro[id] || (giro[id] = {}), porCasa[id], agora);
-    atualizarGiro(giro[chaveMeio] || (giro[chaveMeio] = {}), meio, agora);
+    if (Object.keys(nova).length) {
+      // Vendas do "meio": por hora, o do meio entre as casas que mediram.
+      let vendMeio = null;
+      const medidas = Object.values(vendasPorCasa);
+      if (medidas.length) {
+        vendMeio = {};
+        const chaves = new Set();
+        for (const m of medidas) for (const k of Object.keys(m.vend)) chaves.add(k);
+        for (const k of chaves) {
+          const v = medidas.filter((m) => k in m.vend).map((m) => m.vend[k] / m.horas);
+          vendMeio[k] = mediana(v);
+        }
+      }
+      atualizar(hist.casas[chaveMeio] || (hist.casas[chaveMeio] = {}), meio, agora);
+      atualizarGiro(giro[chaveMeio] || (giro[chaveMeio] = {}), meio, agora, vendMeio, 1);
+    }
 
     const tempo = Math.floor((modificado || Date.now()) / 1000);
     let lua = "-- Precos do Leilao do WoW Forever, gerados pelo robo do Guia Forever. Nao edite.\n";
@@ -202,20 +311,22 @@ async function principal() {
     lua += "  faccao = \"" + faccao + "\",\n  casas = {\n";
     for (const id of ids) lua += "    [" + id + "] = \"" + textoPrecos(porCasa[id]) + "\",\n";
     lua += "  },\n  bases = {\n";
-    for (const id of ids) lua += "    [" + id + "] = \"" + textoBase(hist.casas[id]) + "\",\n";
-    lua += "  },\n  base = \"" + textoBase(hist.casas[chaveMeio]) + "\",\n";
+    for (const id of ids) lua += "    [" + id + "] = \"" + textoBase(hist.casas[id] || {}) + "\",\n";
+    lua += "  },\n  base = \"" + textoBase(hist.casas[chaveMeio] || {}) + "\",\n";
     // Giro com 6 espacos de recuo: o atualizador antigo dos PCs so le linhas com 4 e nao se confunde.
     lua += "  giros = {\n";
     for (const id of ids) lua += "      [" + id + "] = \"" + textoGiro(giro[id] || {}) + "\",\n";
     lua += "  },\n  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
     fs.writeFileSync(path.join(SAIDA, "precos-" + faccao + ".lua"), lua);
     total += itens.size;
-    console.log(faccao + ": " + ids.length + " casas, " + itens.size + " itens.");
+    console.log(faccao + ": " + ids.length + " casas (" + Object.keys(nova).length + " com foto nova, " +
+      Object.keys(vendasPorCasa).length + " com vendas medidas), " + itens.size + " itens.");
   }
   if (!total) throw new Error("Nenhuma casa de leilao respondeu.");
   hist.ultimo = maisNovo;
   fs.writeFileSync(HISTORICO, JSON.stringify(hist));
   fs.writeFileSync(GIRO, JSON.stringify(giro));
+  fs.writeFileSync(ANUNCIOS, zlib.gzipSync(JSON.stringify(anuncios)));
   fs.writeFileSync(path.join(SAIDA, "tempo.txt"), String(Math.floor(maisNovo / 1000)));
 }
 
