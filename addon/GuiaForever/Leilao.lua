@@ -99,6 +99,32 @@ function L.Buscando(item)
     return false
 end
 
+-- Preco justo dos outros vendedores: pula anuncio solto muito barato (pouca quantidade).
+-- E o preco em que os outros juntam pelo menos 5% das unidades a venda.
+-- faixas: { {preco, quantidade dos outros}, ... } do mais barato ao mais caro.
+local FATIA_JUSTA = 0.05
+local function precoJusto(faixas)
+    if type(faixas) ~= "table" or #faixas == 0 then return nil end
+    local total = 0
+    for _, f in ipairs(faixas) do total = total + f[2] end
+    local alvo, soma = math.max(1, math.ceil(total * FATIA_JUSTA)), 0
+    for _, f in ipairs(faixas) do
+        soma = soma + f[2]
+        if soma >= alvo then return f[1], f[1] > faixas[1][1] end
+    end
+    return faixas[#faixas][1], false
+end
+L.PrecoJusto = precoJusto
+
+-- Piso: nunca anunciar abaixo de 85% do preco normal do robo (nao quebra o mercado).
+local PISO_NORMAL = 0.85
+local function pisoDe(id)
+    local Din = ns.Dinheiro
+    local g = Din and Din.Giro and id and Din.Giro(id)
+    if g and g.normal and g.normal > 0 and (g.dias or 0) >= 2 then return math.floor(g.normal * PISO_NORMAL), g.normal end
+end
+L.Piso = pisoDe
+
 -- Preco de anuncio a partir do que o Leilao mostrou: (preco por unidade, explicacao).
 local function precoPara(item, v)
     if v and v.preco then
@@ -106,7 +132,19 @@ local function precoPara(item, v)
         local passo = 1
         local okC, cobre = pcall(C_AuctionHouse.SupportsCopperValues)
         if not (okC and cobre) then passo = 100 end
-        return arredondar(v.preco - passo), "logo abaixo do menor preço de agora (" .. moedas(v.preco) .. ")"
+        local ref, pulou = precoJusto(v.faixas)
+        ref = ref or v.preco
+        local preco = arredondar(ref - passo)
+        local como = pulou
+            and ("logo abaixo de " .. moedas(ref) .. " (ignorei quem vende pouquinho a " .. moedas(v.preco) .. ")")
+            or ("logo abaixo do menor preço de agora (" .. moedas(ref) .. ")")
+        local piso, normal = pisoDe(item.id)
+        if piso and preco < piso then
+            preco = arredondar(piso)
+            como = "perto do preço normal (" .. moedas(normal) .. "): o mais barato de agora (" .. moedas(ref)
+                .. ") está bem abaixo e quebraria o mercado"
+        end
+        return preco, como
     end
     local ref = precoDoArquivo(item)
     if not ref then return nil end
@@ -883,6 +921,13 @@ end
 -- Situacao de um anuncio: "barato" (alguem vende abaixo), "ok" (o seu e o mais barato), nil (sem dado).
 local function situacao(m, outros)
     if not m.cada or m.qtd <= 0 then return nil end
+    -- Concorrente de verdade: ignora anuncio solto a preco de lixo.
+    local v = vivo[m.id]
+    local justo = v and precoJusto(v.faixas)
+    if justo then outros = justo end
+    -- O seu ja esta no piso (85% do normal): baixar mais quebraria o mercado. Nao avisa.
+    local piso = pisoDe(m.id)
+    if piso and m.cada <= piso then return "ok" end
     if outros and outros < m.cada then return "barato" end
     if outros or (vivo[m.id] and vivo[m.id].respondeu) then return "ok" end
 end
@@ -894,9 +939,10 @@ function L.ConferirAnuncio(id)
     if not m or not v then return end
     local c = caderno()
     if c and c[id] then c[id].outros = v.outros; c[id].quando = GetServerTime and GetServerTime() or 0 end
-    if situacao(m, v.outros) == "barato" and avisadoBarato[id] ~= v.outros and ns.Ligado("anuncios") then
-        avisadoBarato[id] = v.outros
-        avisar("alguém está vendendo " .. m.nome .. " por " .. moedas(v.outros) .. ", mais barato que os seus "
+    local concorre = precoJusto(v.faixas) or v.outros
+    if situacao(m, v.outros) == "barato" and avisadoBarato[id] ~= concorre and ns.Ligado("anuncios") then
+        avisadoBarato[id] = concorre
+        avisar("alguém está vendendo " .. m.nome .. " por " .. moedas(concorre) .. ", mais barato que os seus "
             .. moedas(m.cada) .. ". Veja na aba Anúncios do Mercado.")
     end
 end
