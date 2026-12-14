@@ -14,6 +14,7 @@ local function dizer(texto)
         print("Guia Forever: " .. texto)
     end
 end
+ns.Dizer = dizer
 
 ------------------------------------------------------------------------
 -- Atualizacao (unica, com atraso curto, nunca em combate)
@@ -498,6 +499,7 @@ local function ajuda()
     dizer("/guia opcoes  escolhe o que o Guia faz (ou clique na engrenagem da caixa)")
     dizer("/guia recordes  mostra seus materiais em alta no Leilão")
     dizer("/guia mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
+    dizer("/guia acoes  mostra o Mercado de Ações (ligue em /guia opcoes)")
     dizer("/guia fiscal  mostra se as vendas no NPC compensaram, comparando com o Leilão")
     dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
     dizer("/guia reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
@@ -519,6 +521,14 @@ SlashCmdList["MAGOGUIA"] = function(msg)
             dizer("O Mercado está desligado. Ligue em /guia opcoes.")
         elseif ns.Leilao then
             ns.Leilao.Alternar()
+        end
+        return
+    end
+    if msg == "acoes" or msg == "ações" or msg == "acao" or msg == "ação" then
+        if not ns.Ligado("acoes") then
+            dizer("O Mercado de Ações está desligado. Ligue em /guia opcoes, no grupo Avisos.")
+        elseif ns.Recordes and ns.Recordes.MostrarAcao then
+            ns.Recordes.MostrarAcao(true)
         end
         return
     end

@@ -111,7 +111,15 @@ local DIAS_MINIMOS = 5      -- antes disso o Guia nao tem semana para comparar
 local GIRO_MINIMO = 20      -- % do estoque que precisa sair por dia para valer guardar
 local GUARDAR_ABAIXO = 0.80 -- preco de agora 20% abaixo do normal: guarde
 local ALTA_ACIMA = 1.25     -- preco de agora 25% acima do normal: em alta
-local giroTab, giroCasa
+local giroTab, giroCasa, giroTexto
+
+-- Todos os giros da sua casa (id -> giro), para quem precisa olhar o Leilao inteiro.
+function Din.Giros()
+    local P = _G.MagoGuiaPrecos
+    if type(P) ~= "table" then return {} end
+    Din.Giro(0)   -- monta a tabela da casa certa
+    return giroTab or {}
+end
 
 function Din.Giro(id)
     local P = _G.MagoGuiaPrecos
@@ -120,8 +128,8 @@ function Din.Giro(id)
     local texto = (c and type(P.giros) == "table" and P.giros[c]) or P.giro
     if type(texto) ~= "string" then return nil end
     local chave = c or "meio"
-    if not giroTab or giroCasa ~= chave then
-        giroTab, giroCasa = {}, chave
+    if not giroTab or giroCasa ~= chave or giroTexto ~= texto then
+        giroTab, giroCasa, giroTexto = {}, chave, texto
         for i, nm, g, d, qm in string.gmatch(texto, "(%d+):(%d+):(%d+):(%d+):(%d+)") do
             giroTab[tonumber(i)] = { normal = tonumber(nm), giro = tonumber(g), dias = tonumber(d), emMinimo = tonumber(qm) }
         end

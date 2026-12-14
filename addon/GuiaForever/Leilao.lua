@@ -1423,6 +1423,7 @@ function L.PesquisarInteresses()
     if not leilaoAbertoAgora() or not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return 0 end
     local ids, ja = {}, {}
     local function por(id) if id and not ja[id] and #ids < MAX_INTERESSE then ja[id] = true; ids[#ids + 1] = id end end
+    if ns.Ligado and ns.Ligado("acoes") and MagoGuiaDB and MagoGuiaDB.acoes then por(MagoGuiaDB.acoes.id) end
     if not ns.Ligado or ns.Ligado("alta_aviso") then for _, id in ipairs(L.MeusMateriais()) do por(id) end end
     if ns.Ligado("precos_todos") or ns.Ligado("precos_grupo") then
         local agora = GetTime()

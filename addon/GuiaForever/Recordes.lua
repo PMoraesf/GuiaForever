@@ -262,6 +262,21 @@ local function criar()
     janela.rodape = E.texto(janela, "GameFontDisableSmall", LARGURA - 24)
 end
 
+-- O preco mais novo de um item: o que voce viu agora no Leilao, depois o de um amigo
+-- (se mais novo que o arquivo), depois o arquivo.
+function R.PrecoNovo(id, doArquivo)
+    local Din = ns.Dinheiro
+    local L = ns.Leilao
+    local agora = L and L.Agora and L.Agora(id)
+    if agora then return agora, "agora" end
+    if L and L.DoGrupo then
+        local gp, gt, gde = L.DoGrupo(id)
+        local meu = Din and Din.TempoPrecos and Din.TempoPrecos()
+        if gp and gt and gt > (meu or 0) then return gp, gde end
+    end
+    return doArquivo, nil
+end
+
 -- Lista dos seus materiais em recorde agora.
 function R.Lista()
     local Din = ns.Dinheiro
@@ -276,17 +291,7 @@ function R.Lista()
         local x, br = tab[id], Din.BaseRecorde(id)
         local tem = R.Tenho(id)
         if x and tem > 0 and x[2] >= 2 then
-            -- O preco mais novo: o que voce viu agora no Leilao, depois o de um amigo (se mais novo que o arquivo), depois o arquivo.
-            local preco = x[1]
-            local L = ns.Leilao
-            local agora = L and L.Agora and L.Agora(id)
-            if agora then
-                preco = agora
-            elseif L and L.DoGrupo then
-                local gp, gt = L.DoGrupo(id)
-                local meu = Din.TempoPrecos and Din.TempoPrecos()
-                if gp and gt and gt > (meu or 0) then preco = gp end
-            end
+            local preco = R.PrecoNovo(id, x[1])
             -- Com uma semana de giro: em alta = bem acima do preco normal, num item que vende.
             -- Sem giro ainda: o criterio antigo (perto do maior preco ja visto).
             local g = Din.Giro and Din.Giro(id)
@@ -306,8 +311,48 @@ function R.Lista()
     return t
 end
 
+function R._rodape() return R._ultimoRodape end
+
 function R.Esconder()
     if janela then janela:Hide() end
+end
+
+-- Historico: as altas das ultimas 24 horas ficam anotadas, mesmo depois de vender o material.
+local HIST_HORAS, HIST_MAX = 24, 8
+function R.AnotarHistorico(lista)
+    MagoGuiaDB = MagoGuiaDB or {}
+    local h = MagoGuiaDB.altaHist or {}
+    MagoGuiaDB.altaHist = h
+    local agora = (GetServerTime and GetServerTime()) or 0
+    for _, x in ipairs(lista or {}) do
+        local e = h[x.id]
+        if not e or x.preco > e.preco or agora - e.t > HIST_HORAS * 3600 then
+            h[x.id] = { preco = x.preco, base = x.base, t = agora }
+        end
+    end
+end
+
+function R.Historico(fora)
+    local h = MagoGuiaDB and MagoGuiaDB.altaHist
+    if type(h) ~= "table" then return {} end
+    local agora = (GetServerTime and GetServerTime()) or 0
+    local t = {}
+    for id, e in pairs(h) do
+        if agora - (e.t or 0) > HIST_HORAS * 3600 then
+            h[id] = nil
+        elseif not (fora and fora[id]) then
+            t[#t + 1] = { id = id, preco = e.preco, base = e.base, t = e.t }
+        end
+    end
+    table.sort(t, function(a, b) if a.t ~= b.t then return a.t > b.t end return a.id < b.id end)
+    while #t > HIST_MAX do table.remove(t) end
+    return t
+end
+
+local function haQuanto(t)
+    local min = math.max(0, math.floor((((GetServerTime and GetServerTime()) or 0) - (t or 0)) / 60))
+    if min < 60 then return "há " .. min .. " min" end
+    return "há " .. math.floor(min / 60) .. " h"
 end
 
 local aviso   -- o quadro do aviso de alta (criado mais abaixo)
@@ -320,6 +365,8 @@ function R.Mostrar(forcar)
     if not janela then criar() end
     if not janela then return end
     local lista = R.Lista()
+    pcall(R.AnotarHistorico, lista)
+    if ns.Ligado and ns.Ligado("acoes") then pcall(R.MostrarAcao, false) end
     if not ns.Ligado or ns.Ligado("alta_aviso") then pcall(R.AvisarAltas, lista) end
     if not forcar and ns.Ligado and not ns.Ligado("alta_painel") then janela:Hide() return end
     if #lista == 0 and not forcar then janela:Hide() return end
@@ -345,15 +392,29 @@ function R.Mostrar(forcar)
     end
     local n = math.min(MAX_LINHAS, #lista)
     local y = -36 - n * ALT_LINHA - 6
+    local rod
     if #lista == 0 then
-        janela.rodape:SetText("Nenhum material seu em alta agora.")
+        rod = "Nenhum material seu em alta agora."
     else
-        janela.rodape:SetText("Vendendo tudo: |cff66ff66" .. moedas(total) .. "|r. Anuncie pelo Mercado, no Leilão.")
+        rod = "Vendendo tudo: |cff66ff66" .. moedas(total) .. "|r. Anuncie pelo Mercado, no Leilão."
     end
+    local agoraEm = {}
+    for _, x in ipairs(lista) do agoraEm[x.id] = true end
+    local hist = R.Historico(agoraEm)
+    if #hist > 0 then
+        rod = rod .. "\n\n|cffffc740Altas das últimas 24 h:|r"
+        for _, e in ipairs(hist) do
+            local subiu = (e.base and e.base > 0) and math.floor((e.preco / e.base - 1) * 100 + 0.5) or nil
+            rod = rod .. "\n" .. (Din.NomeItem(e.id) or ("item " .. e.id)) .. "  " .. moedas(e.preco)
+                .. (subiu and ("  |cffffc740+" .. subiu .. "%|r") or "") .. "  |cff9a9aa2" .. haQuanto(e.t) .. "|r"
+        end
+    end
+    janela.rodape:SetText(rod)
+    R._ultimoRodape = rod
     janela.rodape:ClearAllPoints()
     janela.rodape:SetPoint("TOPLEFT", 12, y)
     local okH, h = pcall(janela.rodape.GetStringHeight, janela.rodape)
-    janela:SetHeight(-y + ((okH and h) or 24) + 12)
+    janela:SetHeight(-y + ((okH and type(h) == "number" and h) or 24) + 12)
     -- Idade do preco mais novo: o arquivo do robo ou o que um amigo viu no Leilao (o que for mais novo).
     local P = _G.MagoGuiaPrecos
     local quando, quem = P and P.tempo, nil
@@ -472,6 +533,156 @@ function R.AvisarAltas(lista)
     if C_Timer then C_Timer.After(12, function() if aviso then aviso:Hide() end end) end
     return true
 end
+
+------------------------------------------------------------------------
+-- Mercado de Acoes: um item so, o que mais movimenta dinheiro no Leilao da sua casa.
+-- Caiu 10% do preco normal: compre (revendendo no normal, ainda sobra lucro depois dos 5% do Leilao).
+-- Subiu 10%: venda o que voce tem. Uma vez por dia o Guia confere se outro item passou a vender mais.
+------------------------------------------------------------------------
+R.ACAO_PASSO = 0.10       -- 10% abaixo ou acima do normal
+local ACAO_PRECO_MIN = 20  -- item muito barato: 10% nao vale o trabalho
+local ACAO_TROCA = 1.25    -- so troca de item se o novo movimentar 25% mais
+local janelaAcao
+
+-- Quanto o item movimenta: % do estoque que sai por dia x unidades no menor preco x preco normal.
+function R.NotaAcao(id, g)
+    if not g or g.dias < 5 or g.giro < 20 or g.normal < ACAO_PRECO_MIN or (g.emMinimo or 0) < 20 then return nil end
+    local Din = ns.Dinheiro
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    if not tab or not tab[id] or tab[id][2] < 3 then return nil end
+    return math.min(g.giro, 200) * g.emMinimo * g.normal
+end
+
+-- Escolhe (ou confirma) o item. Devolve o item, e o anterior quando trocou.
+function R.EscolherAcao()
+    local Din = ns.Dinheiro
+    if not Din or not Din.Giros then return nil end
+    MagoGuiaDB = MagoGuiaDB or {}
+    local a = MagoGuiaDB.acoes
+    local hoje = math.floor(((GetServerTime and GetServerTime()) or 0) / 86400)
+    if a and a.dia == hoje and Din.Giro(a.id) then return a.id end
+    local melhor, nota = nil, 0
+    for id, g in pairs(Din.Giros()) do
+        local n = R.NotaAcao(id, g)
+        if n and (n > nota or (n == nota and melhor and id < melhor)) then melhor, nota = id, n end
+    end
+    if not melhor then return a and a.id or nil end
+    local atual = a and R.NotaAcao(a.id, Din.Giro(a.id))
+    local antes, primeira
+    if not a then
+        a = { id = melhor }
+        primeira = true
+    elseif a.id ~= melhor and (not atual or nota > atual * ACAO_TROCA) then
+        antes = a.id
+        a = { id = melhor }
+    end
+    a.dia = hoje
+    MagoGuiaDB.acoes = a
+    return a.id, antes, primeira
+end
+
+-- Situacao do item agora: "compre", "venda", "espere" (ou nil sem dados).
+function R.SituacaoAcao(id)
+    local Din = ns.Dinheiro
+    local g = Din and Din.Giro and Din.Giro(id)
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    if not g or not tab or not tab[id] then return nil end
+    local preco, deQuem = R.PrecoNovo(id, tab[id][1])
+    if not preco or preco <= 0 then return nil end
+    local s = { id = id, preco = preco, normal = g.normal, de = deQuem, tem = R.Tenho(id) }
+    s.var = preco / g.normal - 1
+    s.lucro = math.floor(g.normal * 0.95) - preco
+    if s.var <= -R.ACAO_PASSO and s.lucro > 0 then s.sinal = "compre"
+    elseif s.var >= R.ACAO_PASSO then s.sinal = "venda"
+    else s.sinal = "espere" end
+    return s
+end
+
+local function criarJanelaAcao()
+    local E = ns.Janela and ns.Janela.estilo
+    if not E then return nil end
+    local f = CreateFrame("Button", "GuiaForeverAcoes", UIParent)
+    f:SetSize(380, 66)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -212)
+    f:SetFrameStrata("HIGH")
+    local fundo = f:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints()
+    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
+    E.moldura(f, 0.4, 0.8, 1, 1)
+    f.icone = f:CreateTexture(nil, "ARTWORK")
+    f.icone:SetSize(34, 34)
+    f.icone:SetPoint("LEFT", 10, 0)
+    f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.titulo = E.texto(f, "GameFontNormal", 310, 0.4, 0.8, 1)
+    f.titulo:SetPoint("TOPLEFT", f, "TOPLEFT", 54, -8)
+    f.texto = E.texto(f, "GameFontHighlightSmall", 310)
+    f.texto:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
+    f.conselho = E.texto(f, "GameFontHighlightSmall", 310)
+    f.conselho:SetPoint("TOPLEFT", f.texto, "BOTTOMLEFT", 0, -3)
+    f:SetScript("OnClick", function(self) self:Hide() end)
+    f:Hide()
+    return f
+end
+
+-- Mostra a janela do Mercado de Acoes. forcar = pedido da pessoa (/guia acoes): mostra sempre e fica ate clicar.
+-- Sozinho: so quando o sinal muda (ou anda mais 10% na mesma direcao) e na troca de item.
+function R.MostrarAcao(forcar)
+    local id, antes, primeira = R.EscolherAcao()
+    local Din = ns.Dinheiro
+    local function nomeDe(i) return (Din and Din.NomeItem and Din.NomeItem(i)) or ("item " .. tostring(i)) end
+    if not id then
+        if forcar and ns.Dizer then
+            local dias = 0
+            for _, g in pairs((Din and Din.Giros and Din.Giros()) or {}) do if (g.dias or 0) > dias then dias = g.dias end end
+            ns.Dizer("Mercado de Ações: o robô de preços tem " .. dias .. (dias == 1 and " dia" or " dias")
+                .. " de Leilão guardados. Com 5 dias o Guia escolhe o item e começa a avisar.")
+        end
+        return false
+    end
+    local s = R.SituacaoAcao(id)
+    if not s then return false end
+    local a = MagoGuiaDB.acoes
+    local avisar = forcar or antes ~= nil or primeira
+    if s.sinal == "espere" then
+        a.sinal, a.preco = nil, nil
+    elseif a.sinal ~= s.sinal then
+        a.sinal, a.preco = s.sinal, s.preco
+        if s.sinal == "compre" or s.tem > 0 then avisar = true end
+    elseif (s.sinal == "compre" and s.preco <= a.preco * (1 - R.ACAO_PASSO))
+        or (s.sinal == "venda" and s.preco >= a.preco * (1 + R.ACAO_PASSO)) then
+        a.preco = s.preco
+        if s.sinal == "compre" or s.tem > 0 then avisar = true end
+    end
+    if not avisar then return false end
+    janelaAcao = janelaAcao or criarJanelaAcao()
+    if not janelaAcao then return false end
+    local okI, icone = pcall(C_Item.GetItemIconByID, id)
+    janelaAcao.icone:SetTexture(okI and icone or 134400)
+    local pct = math.floor(math.abs(s.var) * 100 + 0.5)
+    local varTxt = (s.var >= 0 and ("|cffffc740+" .. pct .. "%|r") or ("|cff66ccff-" .. pct .. "%|r"))
+    janelaAcao.titulo:SetText(antes and ("ITEM DO MERCADO DE AÇÕES ALTERADO: " .. nomeDe(id)) or ("MERCADO DE AÇÕES: " .. nomeDe(id)))
+    janelaAcao.texto:SetText("agora " .. moedas(s.preco) .. " " .. varTxt .. "  ·  normal " .. moedas(s.normal)
+        .. (s.de and ("  |cff9a9aa2(" .. s.de .. ")|r") or ""))
+    local c
+    if s.sinal == "compre" then
+        c = "|cff66ff66COMPRE|r: revendendo no normal, sobra ~" .. moedas(s.lucro) .. " cada (já tirados os 5% do Leilão)."
+    elseif s.sinal == "venda" then
+        c = s.tem > 0 and ("|cffffc740VENDA|r as " .. s.tem .. " que você tem: ~" .. moedas(math.floor(s.preco * s.tem * 0.95)) .. ".")
+            or "|cffffc740Caro agora|r: não compre. Espere voltar ao normal."
+    else
+        c = "|cff9a9aa2ESPERE|r: perto do normal. O Guia avisa quando cair ou subir 10%."
+    end
+    if antes then c = "Antes era " .. nomeDe(antes) .. ". " .. c end
+    janelaAcao.conselho:SetText(c)
+    janelaAcao:Show()
+    if not forcar then
+        if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
+        if C_Timer then C_Timer.After(15, function() if janelaAcao then janelaAcao:Hide() end end) end
+    end
+    return true
+end
+
+function R.EsconderAcao() if janelaAcao then janelaAcao:Hide() end end
 
 ------------------------------------------------------------------------
 -- Eventos
