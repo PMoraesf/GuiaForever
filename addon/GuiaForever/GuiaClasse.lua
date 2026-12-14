@@ -402,7 +402,8 @@ function G.Ligar()
     ev = CreateFrame("Frame")
     for _, nome in ipairs({ "PLAYER_LEVEL_UP", "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "BAG_UPDATE_DELAYED",
         "PLAYER_MONEY", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "MERCHANT_SHOW",
-        "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED" }) do
+        "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED",
+        "PLAYER_EQUIPMENT_CHANGED" }) do
         pcall(ev.RegisterEvent, ev, nome)
     end
     -- Aviso de mana baixa na caixinha (so para quem usa mana; em combate fica escondido).
@@ -431,7 +432,14 @@ function G.Ligar()
         if evento == "TRAINER_SHOW" or evento == "TRAINER_UPDATE" then
             pcall(G.LerInstrutor)
         end
-        G.Pedir(evento == "BAG_UPDATE_DELAYED" and 1 or 0.3)
+        if evento == "BAG_UPDATE_DELAYED" or evento == "PLAYER_EQUIPMENT_CHANGED" then
+            -- Trocar equipamento mexe na bolsa e no corpo em momentos diferentes: rele logo e de novo 2 s depois,
+            -- para o aviso "Equipe ..." sumir assim que o item for vestido ou sair da bolsa.
+            G.Pedir(0.5)
+            C_Timer.After(2, function() G.Pedir(0.1) end)
+            return
+        end
+        G.Pedir(0.3)
     end)
     G.Pedir(1)
     C_Timer.After(5, function() G.Pedir(0.1) end)
