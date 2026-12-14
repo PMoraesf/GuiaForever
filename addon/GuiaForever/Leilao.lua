@@ -13,6 +13,7 @@ local MAX_SECOES = 4
 local PRECO_ABAIXO = 0.98   -- sem ninguem vendendo agora: 2% abaixo do preco de mercado do arquivo
 
 local painel, linhas, secoes, resumo, botaoTodos, abas, subAbas, cabecalho
+local abertoSozinho = false   -- o painel abriu sozinho com o Leilao: fecha junto com ele
 local aba, profEscolhida = "bolsa", 197
 local itensAtuais = {}
 
@@ -1841,6 +1842,7 @@ function L.PesquisarNoLeilao(nome, itemID, preco)
 end
 
 function L.Abrir(qualAba)
+    abertoSozinho = false
     if not painel then criar() end
     if not painel then return end
     if qualAba then aba = qualAba end
@@ -1925,14 +1927,27 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if C_Timer and ns.Ligado("anuncios") then C_Timer.After(1.5, L.PedirMeusAnuncios) end
         if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses) end) end
         if not ns.Ligado("mercado_auto") then return end
-        if C_Timer then C_Timer.After(0.1, function() L.Abrir("bolsa") end) else L.Abrir("bolsa") end
+        local function abrirSozinho()
+            local jaAberto = painel and painel:IsShown()
+            L.Abrir("bolsa")
+            abertoSozinho = not jaAberto
+        end
+        if C_Timer then C_Timer.After(0.1, abrirSozinho) else abrirSozinho() end
     elseif evento == "GET_ITEM_INFO_RECEIVED" then
         if painel and painel:IsShown() and not nomesPendentes and C_Timer then
             nomesPendentes = true
             C_Timer.After(0.6, function() nomesPendentes = false; L.Atualizar() end)
         end
     else
-        if evento == "AUCTION_HOUSE_CLOSED" then L.LimparPesquisas() end
+        if evento == "AUCTION_HOUSE_CLOSED" then
+            L.LimparPesquisas()
+            -- Abriu sozinho com o Leilao: fecha junto. Aberto pela pessoa (/guia mercado): fica.
+            if abertoSozinho and painel and painel:IsShown() then
+                abertoSozinho = false
+                painel:Hide()
+                return
+            end
+        end
         if painel and painel:IsShown() then L.Atualizar() end
     end
 end)
