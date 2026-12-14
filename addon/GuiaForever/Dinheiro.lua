@@ -137,12 +137,36 @@ function Din.Giro(id)
     return giroTab[id]
 end
 
+-- Desconto exigido por faixa de preco (como no TSM): no item barato, 10% e so 1 ou 2 cobres e o aviso
+-- vira barulho. Quanto mais barato o item, maior a diferenca que o Guia exige para dizer "compre" ou "guarde".
+function Din.DescontoExigido(normal)
+    normal = normal or 0
+    if normal < 100 then return 0.30 end      -- menos de 1 prata
+    if normal < 1000 then return 0.20 end     -- menos de 10 pratas
+    if normal < 10000 then return 0.15 end    -- menos de 1 ouro
+    return 0.10
+end
+
+-- Preco que o NPC paga (guardado entre as sessoes: nunca muda). Sem pedir nada ao jogo.
+function Din.PrecoNPC(id)
+    if not id then return nil end
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.npc = MagoGuiaDB.npc or {}
+    local salvo = MagoGuiaDB.npc[id]
+    if salvo then return salvo end
+    if GetItemInfo then
+        local ok, nome, _, _, _, _, _, _, _, _, _, venda = pcall(GetItemInfo, id)
+        if ok and nome and type(venda) == "number" then MagoGuiaDB.npc[id] = venda; return venda end
+    end
+    return nil
+end
+
 -- Vale guardar no banco? Preco de agora (bruto, por unidade) bem abaixo do normal e o item vende bem.
 -- Estoque parado (giro baixo) nunca manda guardar: esperar nao adianta.
 function Din.Guardar(id, bruto)
     local g = Din.Giro(id)
     if not g or not bruto or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
-    if bruto <= g.normal * GUARDAR_ABAIXO then return g end
+    if bruto <= g.normal * math.min(GUARDAR_ABAIXO, 1 - Din.DescontoExigido(g.normal)) then return g end
     return nil
 end
 
@@ -150,7 +174,7 @@ end
 function Din.EmAlta(id, bruto)
     local g = Din.Giro(id)
     if not g or not bruto or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
-    if bruto >= g.normal * ALTA_ACIMA and bruto - g.normal >= 10 then return g end
+    if bruto >= g.normal * math.max(ALTA_ACIMA, 1 + Din.DescontoExigido(g.normal)) and bruto - g.normal >= 10 then return g end
     return nil
 end
 
@@ -390,9 +414,11 @@ function Din.Recomendacoes(e, add)
             local ok, plano = pcall(Din.PlanoProfissao, pf.linha, n.nivel, n.max)
             local x = ok and plano and plano.subir[1]
             if x then
-                add("subir_prof", 34, "Para subir " .. pf.nome .. " (" .. n.nivel .. "): faça " .. x.nome
-                    .. " até o nível " .. x.ate .. ". Precisa: " .. Din.TextoMats(x) .. "."
-                    .. (x.aprender > 0 and (" Aprenda no instrutor (" .. Din.Moedas(x.aprender) .. ").") or ""))
+                -- Primeiro o que fazer; embaixo a profissao e um material por linha.
+                add("subir_prof", 34, "Faça " .. x.nome .. "\n" .. CINZA_DICA .. pf.nome .. " " .. n.nivel .. " até " .. x.ate .. "|r"
+                    .. Din.LinhasMats(x)
+                    .. (x.aprender > 0 and ("\n" .. CINZA_DICA .. "Aprenda no instrutor (" .. Din.Moedas(x.aprender) .. ")|r") or ""),
+                    nil, nil, "subir " .. pf.nome .. " (" .. x.nome .. ")")
             end
             local g = ok and plano and plano.proximoGrau
             if g and n.nivel >= g.skill then
@@ -446,8 +472,21 @@ function Din.ProfsDoPersonagem()
 end
 
 local nomesPedidos = {}
+-- Nomes ja achados ficam guardados entre as sessoes (o mesmo guardado da janela de precos): nada de "?".
+local function nomesGuardados()
+    if type(MagoGuiaDB) ~= "table" then return nil end
+    local idioma = (GetLocale and GetLocale()) or "?"
+    local g = MagoGuiaDB.nomesItens
+    if type(g) ~= "table" or g.idioma ~= idioma or type(g.n) ~= "table" then
+        g = { idioma = idioma, n = {} }; MagoGuiaDB.nomesItens = g
+    end
+    return g.n
+end
+
 local function nomeItem(id)
     if not id then return nil end
+    local g = nomesGuardados()
+    if g and g[id] then return g[id] end
     local nome
     if C_Item and C_Item.GetItemNameByID then
         local ok, n = pcall(C_Item.GetItemNameByID, id)
@@ -461,6 +500,7 @@ local function nomeItem(id)
         nomesPedidos[id] = true
         pcall(C_Item.RequestLoadItemDataByID, id)
     end
+    if g and type(nome) == "string" and nome ~= "" then g[id] = nome end
     return nome
 end
 Din.NomeItem = nomeItem
@@ -776,6 +816,18 @@ function Din.ListaCompras(linha, nivel, alvo)
 end
 
 -- Texto curto de materiais: "2 Tecido de Linho (tem 5)".
+-- Um material por linha: verde = ja tem o bastante para uma vez; laranja = falta.
+function Din.LinhasMats(x)
+    local t = {}
+    for _, m in ipairs(x.mats or {}) do
+        local nome = nomeItem(m.id) or "(carregando nome)"
+        local cor = (m.tem or 0) >= (m.n or 1) and "|cff66ff66" or "|cffffb43d"
+        local onde = (m.onde == "loja") and "compre no NPC · " or ""
+        t[#t + 1] = "\n" .. cor .. m.n .. " " .. nome .. "|r  " .. CINZA_DICA .. onde .. "tem " .. (m.tem or 0) .. "|r"
+    end
+    return table.concat(t)
+end
+
 function Din.TextoMats(x)
     local t = {}
     for _, m in ipairs(x.mats or {}) do

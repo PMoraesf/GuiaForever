@@ -137,9 +137,9 @@ end
 ------------------------------------------------------------------------
 function R.Gerar(e)
     local lista = {}
-    local function add(chave, prio, texto, fixa, icone)
+    local function add(chave, prio, texto, fixa, icone, curto)
         if ns.Opcoes and not ns.Opcoes.RecPermitida(chave) then return end
-        lista[#lista + 1] = { chave = chave, prio = prio, texto = texto, fixa = fixa, icone = icone }
+        lista[#lista + 1] = { chave = chave, prio = prio, texto = texto, fixa = fixa, icone = icone, curto = curto }
     end
     -- Icone da magia pelo grau 1 da tabela (o jogo devolve a textura pelo ID).
     local function iconeDe(chave)

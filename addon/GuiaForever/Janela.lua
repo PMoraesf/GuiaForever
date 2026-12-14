@@ -540,7 +540,8 @@ function J.Mostrar(recs)
         local s, rec = sec[i], recs[i + 1]
         if rec then
             local prefixo = rec.ocioso and "" or "|cffc9a35aDepois:|r "
-            s.fs:SetText(prefixo .. rec.texto)
+            -- Proximos passos em uma linha curta (o texto inteiro aparece quando virar o principal).
+            s.fs:SetText(prefixo .. (rec.curto or rec.texto))
             aplicarIcone(s.ic, rec)
             s.ic:ClearAllPoints()
             if anterior then

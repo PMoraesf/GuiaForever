@@ -26,6 +26,14 @@ local function avisar(t)
     if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia Forever:|r " .. t) end
 end
 
+-- "A taxa come o lucro": avisa uma vez por item (antes repetia a cada clique).
+local avisadoNPC = {}
+local function avisarNPC(nome, id, deposito)
+    if avisadoNPC[id] then return end
+    avisadoNPC[id] = true
+    avisar(nome .. " passou para Venda no NPC (a taxa para anunciar, " .. moedas(deposito) .. ", comia o lucro).")
+end
+
 ------------------------------------------------------------------------
 -- Anunciar
 ------------------------------------------------------------------------
@@ -570,6 +578,7 @@ local function terminarPesquisa(viu)
         return
     end
     tentativas[p.item.id] = nil
+    if C_Timer then C_Timer.After(0.2, function() if L.AvisarLucro then pcall(L.AvisarLucro) end end) end
     local menor, meu = menorDeAgora(p)
     vivo[p.item.id] = { preco = menor, meu = meu, outros = menorDosOutros(p), faixas = faixasDe(p), quando = GetTime(), respondeu = true }
     chegouPreco()
@@ -685,6 +694,7 @@ local function fimDoAnuncio(deuCerto)
     if C_Timer then C_Timer.After(0.5, proximaPesquisa) end
 end
 L.FimDoAnuncio = fimDoAnuncio
+L.ParaAnunciar = function() return itensAtuais end
 L.Postando = function() return postando end
 
 local function postar(item, loc, mercadoria, preco, como)
@@ -707,7 +717,7 @@ local function postar(item, loc, mercadoria, preco, como)
     end
     if deposito and deposito >= recebe - (item.lojaCada or 0) * qtd then
         -- Aprendeu a taxa de verdade: na proxima leitura o item vai sozinho para a lista do NPC.
-        avisar(item.nome .. ": a taxa para anunciar (" .. moedas(deposito) .. ") come o lucro. Passei para a venda no NPC.")
+        avisarNPC(item.nome, item.id, deposito)
         atualizarDepois()
         return
     end
@@ -1322,6 +1332,22 @@ local function abaBolsa()
     por(r.desencantar, "DESENCANTAR", function(x) return (x.desencanto or 0) * (x.qtd or 1) end)
     por(r.vender, "VENDER", function(x) return (x.lojaCada or 0) * (x.qtd or 1) end)
     por(r.banco, "BANCO", function(x) return (x.normalCada or 0) * (x.qtd or 1) end)
+    -- Com o preco de agora, a taxa para anunciar come o lucro: o item vai para o NPC no painel tambem,
+    -- igual ao que o chat diz (antes o painel continuava mandando anunciar).
+    if aberto and ns.Dinheiro and ns.Dinheiro.Deposito then
+        local fica = {}
+        for _, x in ipairs(grupos.LEILAO) do
+            local preco = L.PrecoPara(x)
+            local loja = x.lojaCada or 0
+            if preco and loja > 0 and math.floor(preco * 0.95) - ns.Dinheiro.Deposito(x.id, loja) <= loja then
+                x.destino, x.valorTotal, x.semLucro = "VENDER", loja * (x.qtd or 1), true
+                grupos.VENDER[#grupos.VENDER + 1] = x
+            else
+                fica[#fica + 1] = x
+            end
+        end
+        grupos.LEILAO = fica
+    end
     for _, g in pairs(grupos) do table.sort(g, function(a, b) return a.valorTotal > b.valorTotal end) end
     itensAtuais = grupos.LEILAO
 
@@ -1334,6 +1360,28 @@ local function abaBolsa()
     }
     local algum = false
     local totalAgora = 0
+    -- Lucro garantido no topo: comprar no Leilao e vender no NPC na hora.
+    if aberto then
+        local lucro = L.LucroGarantido()
+        if #lucro > 0 then
+            algum = true
+            secao(VERDE .. "LUCRO GARANTIDO|r", CINZA .. "compre no Leilão e venda no NPC|r")
+            for _, x in ipairs(lucro) do
+                local nome = (ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(x.id)) or ("item " .. x.id)
+                local okI, _, _, _, _, icone = pcall(C_Item.GetItemInfoInstant, x.id)
+                local d = {
+                    icone = okI and icone or nil,
+                    nome = nome .. (x.qtd > 1 and (CINZA .. "  x" .. x.qtd .. "|r") or ""),
+                    sub = CINZA .. "compre até " .. moedas(x.preco) .. ", NPC paga " .. moedas(x.npc) .. "|r",
+                    valor = VERDE .. "+" .. moedas(x.total) .. "|r",
+                    dica = { "Está no Leilão mais barato do que o NPC paga.", "Clique para abrir no Leilão. Compre até "
+                        .. moedas(x.preco) .. " cada e venda no NPC: sobram " .. moedas(x.total) .. " no total." },
+                }
+                d.clique = function() L.PesquisarNoLeilao(nome, x.id, x.preco) end
+                if not linha(d) then break end
+            end
+        end
+    end
     for _, o in ipairs(ordem) do
         local g = grupos[o[1]]
         if #g > 0 then
@@ -1355,9 +1403,11 @@ local function abaBolsa()
                         rende = (x.lojaCada or 0) * qtd
                         d.valor = VERDE_LOJA .. moedas(rende) .. "|r"
                     elseif preco then
+                        -- Um preco grande (o de anunciar) e, escrito embaixo, quanto voce recebe.
                         rende = math.floor(preco * qtd * 0.95)
-                        d.sub = CINZA .. "anuncia a " .. moedas(preco) .. (qtd > 1 and " cada" or "") .. "|r"
-                        d.valor = VERDE .. moedas(rende) .. "|r"
+                        d.valor = DOURADO .. moedas(preco) .. "|r"
+                        d.valor2 = qtd > 1 and "cada" or ""
+                        d.sub = CINZA .. "você recebe " .. moedas(rende) .. "|r"
                     elseif L.Buscando(x) then
                         d.sub = CINZA .. "vendo o preço de agora...|r"
                     else
@@ -1369,6 +1419,8 @@ local function abaBolsa()
                     d.valor2 = "normal"
                     d.dica = { "O preço está baixo hoje, mas este item vende bem. Guarde no banco: o Guia avisa quando ele subir." }
                     rende = 0
+                elseif x.semLucro then
+                    d.sub = CINZA .. "a taxa do Leilão come o lucro|r"
                 else
                     d.sub = ""
                 end
@@ -1410,7 +1462,7 @@ local function abaBolsa()
         C_Timer.After(0.1, function() L.Pesquisar(conferir) end)
     end
     if totalAgora > totalLoja then
-        textoFinal("Total: " .. VERDE .. moedas(totalAgora) .. "|r" .. CINZA .. "   (tudo no NPC: " .. moedas(totalLoja) .. ")|r")
+        textoFinal("Você recebe: " .. VERDE .. moedas(totalAgora) .. "|r" .. CINZA .. "   (tudo no NPC: " .. moedas(totalLoja) .. ")|r")
     end
 end
 
@@ -1524,6 +1576,116 @@ function L.PesquisarInteresses()
     end
     if #busca > 0 then L.Pesquisar(busca) end
     return #busca
+end
+
+------------------------------------------------------------------------
+-- Lucro garantido: item no Leilao mais barato do que o NPC paga por ele (compra e vende na hora).
+-- 1. Com o Leilao aberto, aprende devagar quanto o NPC paga por cada item do robo (fica guardado).
+-- 2. Escolhe os itens em que o robo viu preco abaixo do NPC e confere no Leilao ao vivo.
+-- 3. So mostra o que o Leilao confirmou agora, com quantas unidades e quanto sobra.
+------------------------------------------------------------------------
+local LUCRO_MAX_PESQUISAS = 15
+local LUCRO_MINIMO = 2          -- cobres por unidade, no minimo
+local avisadoLucro = {}         -- id -> preco ja avisado no chat
+local aprendendoNPC = false
+
+-- Sobra por unidade comprando a "preco" e vendendo ao NPC: precisa de pelo menos 2c e 5% do preco.
+local function sobraNPC(preco, npc)
+    if not preco or not npc or npc <= 0 then return 0 end
+    local sobra = npc - preco
+    if sobra < math.max(LUCRO_MINIMO, math.ceil(preco * 0.05)) then return 0 end
+    return sobra
+end
+L.SobraNPC = sobraNPC
+
+-- Aprende o preco do NPC dos itens do robo, 20 por segundo, so com o Leilao aberto.
+function L.AprenderNPC()
+    local Din = ns.Dinheiro
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    if aprendendoNPC or not tab or not Din.PrecoNPC then return end
+    aprendendoNPC = true
+    local faltam = {}
+    for id in pairs(tab) do if not (MagoGuiaDB and MagoGuiaDB.npc and MagoGuiaDB.npc[id]) then faltam[#faltam + 1] = id end end
+    local i, voltas = 1, 0
+    local function lote()
+        if not leilaoAbertoAgora() then aprendendoNPC = false; return end
+        local pedidos = 0
+        while i <= #faltam and pedidos < 10 do
+            local id = faltam[i]
+            if not Din.PrecoNPC(id) and C_Item and C_Item.RequestLoadItemDataByID then
+                pcall(C_Item.RequestLoadItemDataByID, id); pedidos = pedidos + 1
+            end
+            i = i + 1
+        end
+        if i > #faltam then
+            -- Segunda volta: le os que chegaram depois do pedido.
+            voltas = voltas + 1
+            if voltas >= 2 then aprendendoNPC = false; return end
+            i = 1
+        end
+        if C_Timer then C_Timer.After(0.5, lote) else aprendendoNPC = false end
+    end
+    lote()
+end
+
+-- Itens em que o robo viu preco abaixo do NPC (os de maior sobra primeiro).
+function L.CandidatosLucro()
+    local Din = ns.Dinheiro
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    local t = {}
+    for id, x in pairs(tab or {}) do
+        local npc = MagoGuiaDB and MagoGuiaDB.npc and MagoGuiaDB.npc[id]
+        local sobra = sobraNPC(x[1], npc)
+        if sobra > 0 then t[#t + 1] = { id = id, sobra = sobra } end
+    end
+    table.sort(t, function(a, b) if a.sobra ~= b.sobra then return a.sobra > b.sobra end return a.id < b.id end)
+    local ids = {}
+    for k = 1, math.min(#t, LUCRO_MAX_PESQUISAS) do ids[k] = t[k].id end
+    return ids
+end
+
+-- O que o Leilao confirmou agora: { id, preco (maior que ainda da lucro), qtd, total, npc }.
+function L.LucroGarantido()
+    local r = {}
+    for _, id in ipairs(L.CandidatosLucro()) do
+        local v = vivo[id]
+        local npc = MagoGuiaDB and MagoGuiaDB.npc and MagoGuiaDB.npc[id]
+        if v and v.respondeu and GetTime() - (v.quando or 0) <= 3600 and npc then
+            local qtd, total, ate = 0, 0, nil
+            if v.faixas and #v.faixas > 0 then
+                for _, f in ipairs(v.faixas) do
+                    local s = sobraNPC(f[1], npc)
+                    if s > 0 then qtd = qtd + f[2]; total = total + s * f[2]; ate = f[1] end
+                end
+            elseif v.preco and sobraNPC(v.preco, npc) > 0 then
+                qtd, total, ate = 1, sobraNPC(v.preco, npc), v.preco
+            end
+            if qtd > 0 then r[#r + 1] = { id = id, preco = ate, qtd = qtd, total = total, npc = npc } end
+        end
+    end
+    table.sort(r, function(a, b) return a.total > b.total end)
+    return r
+end
+
+-- Com o Leilao aberto: confere ao vivo os candidatos e avisa no chat (uma vez por item e preco).
+function L.ProcurarLucro()
+    if not leilaoAbertoAgora() then return end
+    L.AprenderNPC()
+    local ids = L.CandidatosLucro()
+    if #ids > 0 and L.PesquisarIds then L.PesquisarIds(ids) end
+end
+
+function L.AvisarLucro()
+    if not ns.Ligado or not ns.Ligado("mercado") then return end
+    for _, x in ipairs(L.LucroGarantido()) do
+        if avisadoLucro[x.id] ~= x.preco then
+            avisadoLucro[x.id] = x.preco
+            local nome = (ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(x.id)) or ("item " .. x.id)
+            avisar("lucro garantido: " .. nome .. " está no Leilão por até " .. moedas(x.preco) .. " e o NPC paga "
+                .. moedas(x.npc) .. ". Comprando as " .. x.qtd .. " e vendendo no NPC sobram " .. moedas(x.total)
+                .. ". Veja na aba Vender do Mercado.")
+        end
+    end
 end
 
 -- Janela de precos com o Leilao aberto: pesquisa o preco de agora dos itens que estao na tela.
@@ -2007,6 +2169,8 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
     if evento == "AUCTION_HOUSE_SHOW" then
         if C_Timer and ns.Ligado("anuncios") then C_Timer.After(1.5, L.PedirMeusAnuncios) end
         if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses) end) end
+        if C_Timer then C_Timer.After(6, function() pcall(L.ProcurarLucro) end) end
+        if C_Timer then C_Timer.After(45, function() pcall(L.ProcurarLucro) end) end
         if not ns.Ligado("mercado_auto") then return end
         local function abrirSozinho()
             local jaAberto = painel and painel:IsShown()

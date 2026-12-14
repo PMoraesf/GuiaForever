@@ -600,8 +600,10 @@ function R.SituacaoAcao(id)
     local s = { id = id, preco = preco, normal = g.normal, de = deQuem, tem = R.Tenho(id) }
     s.var = preco / g.normal - 1
     s.lucro = math.floor(g.normal * 0.95) - preco
-    if s.var <= -R.ACAO_PASSO and s.lucro > 0 then s.sinal = "compre"
-    elseif s.var >= R.ACAO_PASSO then s.sinal = "venda"
+    -- Desconto por faixa: item barato precisa de diferenca maior (nunca menos que 10%).
+    s.passo = math.max(R.ACAO_PASSO, Din.DescontoExigido and Din.DescontoExigido(g.normal) or 0)
+    if s.var <= -s.passo and s.lucro > 0 then s.sinal = "compre"
+    elseif s.var >= s.passo then s.sinal = "venda"
     else s.sinal = "espere" end
     return s
 end
@@ -656,8 +658,8 @@ function R.MostrarAcao(forcar)
     elseif a.sinal ~= s.sinal then
         a.sinal, a.preco = s.sinal, s.preco
         if s.sinal == "compre" or s.tem > 0 then avisar = true end
-    elseif (s.sinal == "compre" and s.preco <= a.preco * (1 - R.ACAO_PASSO))
-        or (s.sinal == "venda" and s.preco >= a.preco * (1 + R.ACAO_PASSO)) then
+    elseif (s.sinal == "compre" and s.preco <= a.preco * (1 - s.passo))
+        or (s.sinal == "venda" and s.preco >= a.preco * (1 + s.passo)) then
         a.preco = s.preco
         if s.sinal == "compre" or s.tem > 0 then avisar = true end
     end
@@ -766,7 +768,25 @@ function R.PrecoComFonte(id)
         local gp, gt, gde = L.DoGrupo(id)
         if gp and gt and (not x or gt > tRobo) then return gp, haQuantoTexto(agoraS - gt) .. " (" .. (gde or "amigo") .. ")" end
     end
-    if x then return x[1], "robô, " .. haQuantoTexto(agoraS - tRobo) end
+    if x then return x[1], "robô, " .. haQuantoTexto(agoraS - tRobo), "robo", x[2] end
+end
+
+-- Linha da janela de precos: (preco, texto da direita, apagado).
+-- Preco do robo nao repete a idade em cada linha (fica no rodape). Visto agora por voce: bolinha verde.
+-- Poucos anuncios (menos de 3) e mais de 20 vezes o que o NPC paga: preco fora do normal, linha apagada.
+local VERDE_BOLA = "|TInterface\\COMMON\\Indicator-Green:12:12|t"   -- bolinha verde (o texto do jogo nao tem o caractere)
+function R.LinhaPreco(id)
+    local preco, fonte, tipo, anuncios = R.PrecoComFonte(id)
+    if not preco then return nil, "" end
+    if fonte == "você, agora" then return preco, VERDE_BOLA .. " agora" end
+    if tipo ~= "robo" then return preco, fonte or "" end
+    if anuncios and anuncios < 3 then
+        local npc = ns.Dinheiro and ns.Dinheiro.PrecoNPC and ns.Dinheiro.PrecoNPC(id)
+        if npc and npc > 0 and preco > npc * 20 then
+            return preco, (anuncios == 1 and "só 1 anúncio" or ("só " .. anuncios .. " anúncios")) .. ", fora do normal", true
+        end
+    end
+    return preco, ""
 end
 
 -- Todos os itens com preco (do robo e dos amigos), com tipo e subtipo do jogo.
@@ -863,9 +883,10 @@ R.ReceitasQueFaltam = receitasQueFaltam
 local function montarLista()
     local lista = {}
     local function linhaItem(x, extra, corNome, nivel, prof)
-        local preco, fonte = R.PrecoComFonte(x.id)
+        local preco, fonte, apagado = R.LinhaPreco(x.id)
         lista[#lista + 1] = { id = x.id, icone = x.icone, nome = nomeDe(x.id) or ("item " .. x.id), preco = preco,
-            fonte = (extra and (extra .. "  ") or "") .. (fonte or ""), cor = corNome, nivel = nivel, prof = prof }
+            fonte = (extra and (extra .. "  ") or "") .. (fonte or ""), cor = apagado and { 0.5, 0.5, 0.5 } or corNome,
+            apagado = apagado, nivel = nivel, prof = prof }
     end
     if jpAba == "pesquisa" then
         local busca = jpBusca and jpBusca:GetText()
@@ -987,6 +1008,7 @@ local function pintar()
             local c = l.cor or ((l.abrir or l.abrirSub or l.voltar) and { 1, 0.82, 0.25 } or (l.titulo and { 0.7, 0.7, 0.7 }) or { 0.95, 0.95, 0.92 })
             b.nome:SetTextColor(c[1], c[2], c[3])
             b.preco:SetText(l.preco and moedas(l.preco) or "")
+            if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
             b.fonte:SetText(l.fonte or "")
         end
     end
@@ -1000,8 +1022,8 @@ local function pintar()
     local P = _G.MagoGuiaPrecos
     local tRobo = type(P) == "table" and P.tempo
     jpInfo:SetText((carregando and "Carregando nomes...  " or "")
-        .. (aberto and "Leilão aberto: buscando o preço de agora.  " or "Abra o Leilão para ver o preço de agora.  ")
-        .. (tRobo and ("Robô: " .. haQuantoTexto((GetServerTime and GetServerTime() or 0) - tRobo)) or "Sem preços do robô ainda"))
+        .. (tRobo and ("Preços do robô " .. haQuantoTexto((GetServerTime and GetServerTime() or 0) - tRobo) .. ".  ") or "Sem preços do robô ainda.  ")
+        .. (aberto and (VERDE_BOLA .. " = visto agora por você no Leilão.") or "Abra o Leilão para ver o de agora."))
     for nome, b in pairs(jpAbas) do
         if nome == jpAba then b:LockHighlight() else b:UnlockHighlight() end
     end
