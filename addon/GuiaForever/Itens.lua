@@ -435,6 +435,9 @@ local function minhasProfs()
     return t
 end
 It.LimparProfs = function() cacheProfs = nil end
+It.MinhasProfs = minhasProfs
+It.ProfDaReceita = PROF_DA_RECEITA
+It.NomeProf = NOME_PROF
 
 -- Nome da sua profissao que usa este material, ou nil.
 function It.ProfissaoQueUsa(i)

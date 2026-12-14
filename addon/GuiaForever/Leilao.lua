@@ -532,6 +532,13 @@ function L.DoGrupo(id)
     if x and agoraServidor() - (x.t or 0) <= VALE_GRUPO then return x.p, x.t, x.de end
 end
 
+-- Itens com preco de amigos ainda valendo (para a janela de precos).
+function L.IdsDoGrupo()
+    local g, t = precosGrupo(), {}
+    for id, x in pairs(g or {}) do if agoraServidor() - (x.t or 0) <= VALE_GRUPO then t[#t + 1] = id end end
+    return t
+end
+
 -- Hora e autor do preco de grupo mais novo (para o topo do Mercado).
 function L.GrupoMaisNovo()
     local g = precosGrupo()

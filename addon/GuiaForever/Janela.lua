@@ -402,6 +402,34 @@ function J.Criar()
         ancoraNivel = eng
     end
 
+    -- Tres botoezinhos de precos: lupa (pesquisa), moeda (por categoria) e papel (receitas).
+    local BOTOES_PRECO = {
+        { "receitas", "Interface\\Icons\\INV_Scroll_03", "Receitas", "Receitas da sua profissão que você ainda não aprendeu, por nível, com o preço do Leilão." },
+        { "categoria", "Interface\\Icons\\INV_Misc_Coin_01", "Preço por Item", "Lista parecida com a do Leilão: escolha a categoria e veja o preço de cada item." },
+        { "pesquisa", "Interface\\Icons\\INV_Misc_Spyglass_02", "Pesquisa de Preço", "Digite o nome de um item e veja o preço." },
+    }
+    for _, bp in ipairs(BOTOES_PRECO) do
+        local b = CreateFrame("Button", nil, f)
+        b:SetSize(16, 16)
+        b:SetPoint("RIGHT", ancoraNivel, "LEFT", -5, 0)
+        local tx = b:CreateTexture(nil, "ARTWORK")
+        tx:SetAllPoints(b); tx:SetTexture(bp[2]); tx:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(b); hl:SetColorTexture(1, 1, 1, 0.25)
+        b:SetScript("OnClick", function() if ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos(bp[1]) end end)
+        b:SetScript("OnEnter", function(self)
+            if GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(bp[3])
+                GameTooltip:AddLine(bp[4], 1, 1, 1, true)
+                GameTooltip:AddLine("Preço do último Leilão visto por você ou por um amigo com o Guia; se não tiver, o do robô.", 0.7, 0.7, 0.7, true)
+                GameTooltip:Show()
+            end
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        ancoraNivel = b
+    end
+
     nivelTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     nivelTxt:SetPoint("RIGHT", ancoraNivel, "LEFT", -6, 0)
     nivelTxt:SetTextColor(0.55, 0.56, 0.62)

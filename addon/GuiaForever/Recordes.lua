@@ -693,6 +693,358 @@ end
 function R.EsconderAcao() if janelaAcao then janelaAcao:Hide() end end
 
 ------------------------------------------------------------------------
+-- Precos do Leilao (lupa, moeda e papelzinho na janela do Guia).
+-- Preco de cada item: o que voce viu agora no Leilao, o de um amigo com o Guia (mais novo que o robo)
+-- ou o do robo (foto da Blizzard). Mostra de onde veio e ha quanto tempo.
+------------------------------------------------------------------------
+local JP_LARG, JP_ALT, JP_LINHAS, JP_ALT_LINHA = 470, 452, 16, 22
+local CLASSE_RECEITA = 9
+local jp, jpAba, jpLinhas, jpBusca, jpTitulo, jpInfo, jpAbas = nil, "pesquisa", {}, nil, nil, nil, {}
+local jpRolagem, jpLista = 0, {}
+local jpCategoria, jpSub = nil, nil
+local nomesPedidos = {}
+local cacheItens = nil   -- { {id, tipo, subtipo, icone, classe, sub}, ... }
+local cacheReceita = {}  -- id -> { conhecida, nivel } (limpo a cada vez que a janela abre)
+
+local function infoInstant(id)
+    if not (C_Item and C_Item.GetItemInfoInstant) then return nil end
+    local ok, _, tipo, subtipo, _, icone, classe, sub = pcall(C_Item.GetItemInfoInstant, id)
+    if ok and tipo then return tipo, subtipo, icone, classe, sub end
+end
+
+local function nomeDe(id)
+    if C_Item and C_Item.GetItemNameByID then
+        local ok, n = pcall(C_Item.GetItemNameByID, id)
+        if ok and type(n) == "string" and n ~= "" then return n end
+    end
+    if GetItemInfo then
+        local ok, n = pcall(GetItemInfo, id)
+        if ok and type(n) == "string" and n ~= "" then return n end
+    end
+    if not nomesPedidos[id] and C_Item and C_Item.RequestLoadItemDataByID then
+        nomesPedidos[id] = true
+        pcall(C_Item.RequestLoadItemDataByID, id)
+    end
+    return nil
+end
+
+local function haQuantoTexto(seg)
+    seg = math.max(0, seg or 0)
+    if seg < 90 then return "agora" end
+    if seg < 3600 then return "há " .. math.floor(seg / 60) .. " min" end
+    return "há " .. math.floor(seg / 3600 + 0.5) .. " h"
+end
+
+-- Preco (bruto, por unidade) e de onde veio: (preco, texto da fonte).
+function R.PrecoComFonte(id)
+    local Din, L = ns.Dinheiro, ns.Leilao
+    local agoraS = GetServerTime and GetServerTime() or 0
+    local agora = L and L.Agora and L.Agora(id)
+    if agora then return agora, "você, agora" end
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    local x = tab and tab[id]
+    local P = _G.MagoGuiaPrecos
+    local tRobo = type(P) == "table" and P.tempo or 0
+    if L and L.DoGrupo then
+        local gp, gt, gde = L.DoGrupo(id)
+        if gp and gt and (not x or gt > tRobo) then return gp, haQuantoTexto(agoraS - gt) .. " (" .. (gde or "amigo") .. ")" end
+    end
+    if x then return x[1], "robô, " .. haQuantoTexto(agoraS - tRobo) end
+end
+
+-- Todos os itens com preco (do robo e dos amigos), com tipo e subtipo do jogo.
+local function itensComPreco()
+    if cacheItens then return cacheItens end
+    local Din, L = ns.Dinheiro, ns.Leilao
+    local ids = {}
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
+    for id in pairs(tab or {}) do ids[id] = true end
+    if L and L.IdsDoGrupo then for _, id in ipairs(L.IdsDoGrupo()) do ids[id] = true end end
+    local t = {}
+    for id in pairs(ids) do
+        local tipo, subtipo, icone, classe, sub = infoInstant(id)
+        if tipo then t[#t + 1] = { id = id, tipo = tipo, subtipo = subtipo or "", icone = icone, classe = classe, sub = sub } end
+    end
+    cacheItens = t
+    return t
+end
+function R.EsquecerItensPreco() cacheItens, cacheReceita = nil, {} end
+
+-- Pede o nome de todos os itens aos poucos (para a pesquisa achar tudo).
+local carregando = false
+local function carregarNomes()
+    if carregando then return end
+    carregando = true
+    local lista, i = itensComPreco(), 1
+    local function lote()
+        if not (jp and jp:IsShown()) then carregando = false; return end
+        local fim = math.min(#lista, i + 150)
+        for k = i, fim do nomeDe(lista[k].id) end
+        i = fim + 1
+        if i <= #lista then C_Timer.After(0.15, lote) else carregando = false end
+    end
+    lote()
+end
+
+-- Receitas das suas profissoes que voce ainda nao aprendeu: { item, nivel (pericia), pode (ja da para aprender) }.
+local function receitasQueFaltam()
+    local It = ns.Itens
+    if not It or not It.MinhasProfs then return {} end
+    local profs = It.MinhasProfs()
+    local niveis = {}
+    if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
+        local r = { pcall(GetProfessions) }
+        if r[1] then
+            for k = 2, 8 do
+                if r[k] then
+                    local ok, _, _, rank, _, _, _, linha = pcall(GetProfessionInfo, r[k])
+                    if ok and linha then niveis[linha] = rank or 0 end
+                end
+            end
+        end
+    end
+    local t = {}
+    for _, x in ipairs(itensComPreco()) do
+        local linha = x.classe == CLASSE_RECEITA and It.ProfDaReceita and It.ProfDaReceita[x.sub]
+        if linha and profs[linha] then
+            local link = "item:" .. x.id
+            local cr = cacheReceita[x.id]
+            if not cr then
+                cr = { conhecida = It.ReceitaConhecida and It.ReceitaConhecida(link) or false }
+                cacheReceita[x.id] = cr
+            end
+            if not cr.conhecida then
+                local nivel = cr.nivel or 0
+                if not cr.nivel and C_TooltipInfo and C_TooltipInfo.GetItemByID then
+                    local ok, d = pcall(C_TooltipInfo.GetItemByID, x.id)
+                    if ok and type(d) == "table" and type(d.lines) == "table" then
+                        local nomeProf = It.NomeProf and It.NomeProf[linha]
+                        for _, l in ipairs(d.lines) do
+                            local tx = l and l.leftText
+                            if type(tx) == "string" and nomeProf and tx:find(nomeProf, 1, true) then
+                                local n = tx:match("%((%d+)%)")
+                                if n then nivel = tonumber(n); break end
+                            end
+                        end
+                    end
+                end
+                cr.nivel = nivel
+                t[#t + 1] = { x = x, nivel = nivel, pode = nivel <= (niveis[linha] or 0), prof = It.NomeProf and It.NomeProf[linha] }
+            end
+        end
+    end
+    table.sort(t, function(a, b) if a.nivel ~= b.nivel then return a.nivel < b.nivel end return a.x.id < b.x.id end)
+    return t
+end
+R.ReceitasQueFaltam = receitasQueFaltam
+
+-- Monta a lista da aba atual: cada linha { id, icone, nome, preco, fonte, cor, voltar/abrir }.
+local function montarLista()
+    local lista = {}
+    local function linhaItem(x, extra, corNome)
+        local preco, fonte = R.PrecoComFonte(x.id)
+        lista[#lista + 1] = { id = x.id, icone = x.icone, nome = nomeDe(x.id) or ("item " .. x.id), preco = preco,
+            fonte = (extra and (extra .. "  ") or "") .. (fonte or ""), cor = corNome }
+    end
+    if jpAba == "pesquisa" then
+        local busca = jpBusca and jpBusca:GetText()
+        busca = (type(busca) == "string" and busca or ""):lower()
+        if #busca < 2 then
+            lista[1] = { titulo = "Digite pelo menos 2 letras do nome do item." }
+            return lista
+        end
+        for _, x in ipairs(itensComPreco()) do
+            local n = nomeDe(x.id)
+            if n and n:lower():find(busca, 1, true) then linhaItem(x) end
+        end
+        table.sort(lista, function(a, b) return a.nome < b.nome end)
+        if #lista == 0 then lista[1] = { titulo = carregando and "Procurando... (carregando os nomes)" or "Nenhum item com esse nome no Leilão." } end
+    elseif jpAba == "categoria" then
+        local todos = itensComPreco()
+        if not jpCategoria then
+            local cont = {}
+            for _, x in ipairs(todos) do cont[x.tipo] = (cont[x.tipo] or 0) + 1 end
+            for tipo, n in pairs(cont) do lista[#lista + 1] = { abrir = tipo, nome = tipo, fonte = n .. " itens" } end
+            table.sort(lista, function(a, b) return a.nome < b.nome end)
+        elseif not jpSub then
+            lista[1] = { voltar = true, nome = "‹ Voltar (" .. jpCategoria .. ")" }
+            local cont = {}
+            for _, x in ipairs(todos) do if x.tipo == jpCategoria then cont[x.subtipo] = (cont[x.subtipo] or 0) + 1 end end
+            local subs = {}
+            for sub, n in pairs(cont) do subs[#subs + 1] = { abrirSub = sub, nome = (sub ~= "" and sub or jpCategoria), fonte = n .. " itens" } end
+            table.sort(subs, function(a, b) return a.nome < b.nome end)
+            for _, l in ipairs(subs) do lista[#lista + 1] = l end
+        else
+            lista[1] = { voltar = true, nome = "‹ Voltar (" .. jpCategoria .. (jpSub ~= "" and (" > " .. jpSub) or "") .. ")" }
+            local itens = {}
+            for _, x in ipairs(todos) do if x.tipo == jpCategoria and x.subtipo == jpSub then itens[#itens + 1] = x end end
+            local ini = #lista
+            for _, x in ipairs(itens) do linhaItem(x) end
+            local resto = {}
+            for k = ini + 1, #lista do resto[#resto + 1] = lista[k] end
+            table.sort(resto, function(a, b) return a.nome < b.nome end)
+            for k, l in ipairs(resto) do lista[ini + k] = l end
+        end
+    else
+        local rs = receitasQueFaltam()
+        if #rs == 0 then
+            lista[1] = { titulo = "Nenhuma receita da sua profissão para aprender no Leilão agora." }
+        end
+        for _, r in ipairs(rs) do
+            linhaItem(r.x, (r.nivel > 0 and ("nível " .. r.nivel) or "") .. (r.pode and "" or " (ainda não)"),
+                r.pode and nil or { 0.6, 0.6, 0.6 })
+        end
+    end
+    return lista
+end
+
+local function pintar()
+    if not jp then return end
+    jpLista = montarLista()
+    local maxRol = math.max(0, #jpLista - JP_LINHAS)
+    if jpRolagem > maxRol then jpRolagem = maxRol end
+    for k = 1, JP_LINHAS do
+        local b, l = jpLinhas[k], jpLista[k + jpRolagem]
+        b.dado = l
+        if not l then b:Hide() else
+            b:Show()
+            b.ic:SetShown(l.icone ~= nil)
+            if l.icone then b.ic:SetTexture(l.icone) end
+            b.nome:SetText(l.titulo or l.nome or "")
+            local c = l.cor or ((l.abrir or l.abrirSub or l.voltar) and { 1, 0.82, 0.25 } or (l.titulo and { 0.7, 0.7, 0.7 }) or { 0.95, 0.95, 0.92 })
+            b.nome:SetTextColor(c[1], c[2], c[3])
+            b.preco:SetText(l.preco and moedas(l.preco) or "")
+            b.fonte:SetText(l.fonte or "")
+        end
+    end
+    local P = _G.MagoGuiaPrecos
+    local tRobo = type(P) == "table" and P.tempo
+    jpInfo:SetText((#jpLista > JP_LINHAS and ("Role com a roda do mouse (" .. (jpRolagem + 1) .. "-" .. math.min(#jpLista, jpRolagem + JP_LINHAS) .. " de " .. #jpLista .. ")   ") or "")
+        .. (tRobo and ("Robô: " .. haQuantoTexto((GetServerTime and GetServerTime() or 0) - tRobo)) or "Sem preços do robô ainda"))
+    for nome, b in pairs(jpAbas) do
+        if nome == jpAba then b:LockHighlight() else b:UnlockHighlight() end
+    end
+    jpBusca:SetShown(jpAba == "pesquisa")
+end
+R.PintarPrecos = pintar
+
+local function criarJanelaPrecos()
+    if jp then return jp end
+    local f = CreateFrame("Frame", "GuiaForeverPrecos", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    jp = f
+    f:SetSize(JP_LARG, JP_ALT)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetFrameStrata("HIGH")
+    f:SetMovable(true); f:EnableMouse(true); f:SetClampedToScreen(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+        f:SetBackdropColor(0.06, 0.06, 0.08, 0.95)
+        f:SetBackdropBorderColor(0.85, 0.68, 0.3, 0.8)
+    end
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "GuiaForeverPrecos") end
+    jpTitulo = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    jpTitulo:SetPoint("TOPLEFT", 12, -10)
+    jpTitulo:SetText("PREÇOS DO LEILÃO")
+    local fechar = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    fechar:SetSize(22, 22); fechar:SetPoint("TOPRIGHT", -3, -3)
+
+    local abas = { { "pesquisa", "Pesquisa de Preço" }, { "categoria", "Preço por Item" }, { "receitas", "Receitas" } }
+    local ant
+    for _, a in ipairs(abas) do
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(140, 22)
+        if ant then b:SetPoint("LEFT", ant, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 12, -32) end
+        b:SetText(a[2])
+        b:SetScript("OnClick", function() R.AbrirPrecos(a[1]) end)
+        jpAbas[a[1]] = b
+        ant = b
+    end
+
+    jpBusca = CreateFrame("EditBox", "GuiaForeverPrecosBusca", f, "InputBoxTemplate")
+    jpBusca:SetSize(JP_LARG - 40, 20)
+    jpBusca:SetPoint("TOPLEFT", 20, -62)
+    jpBusca:SetAutoFocus(false)
+    jpBusca:SetScript("OnTextChanged", function() jpRolagem = 0; pintar() end)
+    jpBusca:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    jpBusca:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+
+    for k = 1, JP_LINHAS do
+        local b = CreateFrame("Button", nil, f)
+        b:SetSize(JP_LARG - 24, JP_ALT_LINHA)
+        b:SetPoint("TOPLEFT", 12, -88 - (k - 1) * JP_ALT_LINHA)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(b); hl:SetColorTexture(1, 0.82, 0.3, 0.08)
+        b.ic = b:CreateTexture(nil, "ARTWORK")
+        b.ic:SetSize(18, 18); b.ic:SetPoint("LEFT", 2, 0)
+        b.nome = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.nome:SetPoint("LEFT", 26, 0); b.nome:SetWidth(210); b.nome:SetJustifyH("LEFT")
+        if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
+        b.preco = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.preco:SetPoint("LEFT", 240, 0); b.preco:SetWidth(80); b.preco:SetJustifyH("RIGHT")
+        b.fonte = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        b.fonte:SetPoint("LEFT", 328, 0); b.fonte:SetWidth(JP_LARG - 360); b.fonte:SetJustifyH("LEFT")
+        if b.fonte.SetWordWrap then b.fonte:SetWordWrap(false) end
+        b:SetScript("OnClick", function(self)
+            local l = self.dado
+            if not l then return end
+            if l.abrir then jpCategoria, jpSub, jpRolagem = l.abrir, nil, 0; pintar()
+            elseif l.abrirSub then jpSub, jpRolagem = l.abrirSub, 0; pintar()
+            elseif l.voltar then
+                if jpSub then jpSub = nil else jpCategoria = nil end
+                jpRolagem = 0; pintar()
+            end
+        end)
+        b:SetScript("OnEnter", function(self)
+            local l = self.dado
+            if l and l.id and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                pcall(GameTooltip.SetItemByID, GameTooltip, l.id)
+                GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
+                GameTooltip:Show()
+            end
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        jpLinhas[k] = b
+    end
+    f:EnableMouseWheel(true)
+    f:SetScript("OnMouseWheel", function(_, d)
+        jpRolagem = math.max(0, jpRolagem - d * 3)
+        pintar()
+    end)
+    jpInfo = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    jpInfo:SetPoint("BOTTOMLEFT", 12, 8)
+    jpInfo:SetPoint("BOTTOMRIGHT", -12, 8)
+    jpInfo:SetJustifyH("LEFT")
+
+    -- Nomes chegando do servidor: repinta (no maximo 2 vezes por segundo).
+    local pendente = false
+    f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+    f:SetScript("OnEvent", function()
+        if pendente or not f:IsShown() then return end
+        pendente = true
+        C_Timer.After(0.5, function() pendente = false; if f:IsShown() then pintar() end end)
+    end)
+    f:Hide()
+    return f
+end
+
+-- qual: "pesquisa", "categoria" ou "receitas".
+function R.AbrirPrecos(qual)
+    criarJanelaPrecos()
+    if qual and qual ~= jpAba then jpRolagem = 0 end
+    jpAba = qual or jpAba
+    cacheItens, cacheReceita = nil, {}
+    jp:Show()
+    carregarNomes()
+    pintar()
+    if jpAba == "pesquisa" and jpBusca then jpBusca:SetFocus() end
+end
+
+------------------------------------------------------------------------
 -- Eventos
 ------------------------------------------------------------------------
 local ev = CreateFrame("Frame")

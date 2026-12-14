@@ -500,6 +500,7 @@ local function ajuda()
     dizer("/guia recordes  mostra seus materiais em alta no Leilão")
     dizer("/guia mercado  abre o Mercado: onde vender, o que fabricar e o que guardar")
     dizer("/guia acoes  mostra o Mercado de Ações (ligue em /guia opcoes)")
+    dizer("/guia precos  pesquisa o preço de qualquer item do Leilão (também na lupa da janela do Guia)")
     dizer("/guia fiscal  mostra se as vendas no NPC compensaram, comparando com o Leilão")
     dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
     dizer("/guia reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
@@ -522,6 +523,14 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         elseif ns.Leilao then
             ns.Leilao.Alternar()
         end
+        return
+    end
+    if msg == "precos" or msg == "preços" or msg == "preco" or msg == "preço" or msg == "lupa" then
+        if ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos("pesquisa") end
+        return
+    end
+    if msg == "receitas" then
+        if ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos("receitas") end
         return
     end
     if msg == "acoes" or msg == "ações" or msg == "acao" or msg == "ação" then
