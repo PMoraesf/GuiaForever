@@ -1062,6 +1062,9 @@ local function criar()
     painel.titulo = titulo
     painel.idade = E.texto(painel, "GameFontDisableSmall", nil)
     painel.idade:SetPoint("TOPRIGHT", -60, -12)
+    -- Nunca passa por cima do titulo: o que nao couber termina em "..."
+    painel.idade:SetPoint("TOPLEFT", titulo, "TOPRIGHT", 10, -2)
+    if painel.idade.SetWordWrap then painel.idade:SetWordWrap(false) end
     if ns.Opcoes and ns.Opcoes.BotaoEngrenagem then
         -- Mesmo tamanho e estilo do X do jogo, com um respiro entre os dois.
         local eng = ns.Opcoes.BotaoEngrenagem(painel, 20, "painel")
@@ -1156,7 +1159,7 @@ local function idadeTexto()
     local min = math.floor((GetServerTime() - t) / 60)
     if doAmigo then
         if min < 1 then return "|cff66ff66preços de agora (" .. (de or "amigo") .. ")|r" end
-        if min < 60 then return "preços de " .. min .. " min atrás (" .. (de or "amigo") .. ")" end
+        if min < 60 then return min .. " min atrás (" .. (de or "amigo") .. ")" end
     end
     if min < 60 then return "preços de " .. math.max(min, 0) .. " min atrás" end
     if min < 2880 then return "preços de " .. math.floor(min / 60) .. " h atrás" end
