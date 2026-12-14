@@ -13,6 +13,13 @@ const SAIDA = path.resolve(process.argv[2] || "saida");
 const HISTORICO = path.join(SAIDA, "historico.json");
 const GIRO = path.join(SAIDA, "giro.json");   // quantidade e giro por dia (so materiais empilhaveis)
 const ANUNCIOS = path.join(SAIDA, "anuncios.json.gz");  // anuncios da foto anterior de cada casa (para achar as vendas)
+const ESTUDO = path.join(SAIDA, "estudo.json");  // estudo "vender mais caro": quanto acima do menor vende, e em quantas horas
+// Faixas do estudo: quanto o anuncio estava acima do menor preco da foto (ate 2%, 10%, 20%, 35%, 50% e acima).
+const FAIXAS_ESTUDO = [0.02, 0.10, 0.20, 0.35, 0.50, Infinity];
+const HORAS_RAPIDO = 8;      // "vendeu rapido" = em ate 8 horas desde que apareceu
+// Tempo restante do anuncio: S = menos de 30 min, M = ate 2 h, L = 2 a 12 h, V = mais de 12 h.
+const TEMPO = { SHORT: "S", MEDIUM: "M", LONG: "L", VERY_LONG: "V" };
+const REANUNCIO = [0.90, 1.10]; // anuncio novo da mesma quantidade e preco parecido: e o mesmo vendedor reanunciando
 const PROFUNDIDADE = 0.03;   // preco "de verdade" da foto: o das unidades que ficam nos 3% mais baratos do estoque
 const VENDA_FOLGA = 1.02;    // anuncio que sumiu custando ate 2% acima do menor de agora: foi comprado
 const HORAS_MAX = 6;         // foto mais velha que isso nao serve para medir venda (buraco grande demais)
@@ -79,9 +86,8 @@ function resumir(lista, saida, mercadoria) {
     let soma = 0;
     x.p = l[l.length - 1][0];
     for (const [cada, qtd] of l) { soma += qtd; if (soma >= alvo) { x.p = cada; break; } }
-    // Para medir vendas, fica de fora o anuncio com menos de 1 hora: ele expira antes da proxima foto
-    // e sumir nao quer dizer que vendeu.
-    if (mercadoria) x.lista = l.filter((a) => a[3] !== "SHORT").map(([cada, qtd, id]) => [id, qtd, cada]);
+    // Todos os anuncios entram (com o tempo restante): o que vai expirar e marcado e, se sumir, nao conta como venda.
+    if (mercadoria) x.lista = l.map(([cada, qtd, id, tl]) => [id, qtd, cada, null, TEMPO[tl] || null]);
   }
 }
 
@@ -91,51 +97,91 @@ function resumir(lista, saida, mercadoria) {
 //    (quem cancela ou deixa expirar costuma estar mais caro que o mercado; cancelar para baixar o preco
 //    tambem fica de fora, porque o anuncio velho estava acima do novo menor);
 //  - o item sumiu todo: so conta o que estava ate 15% acima do menor da foto anterior.
-// antes: { item: [[id, qtd, preco], ...] }; precos: resumo da foto nova. Devolve { item: unidades vendidas }.
-function vendas(antes, precos) {
+// Cuidados (cada um ja visto nos dados ou na revisao):
+//  - anuncio que sumiu so conta como vendido se nao podia ter expirado: estava com mais de 12 h
+//    (ou com 2 a 12 h e a foto nova veio em ate 2 h). Sem o tempo restante (formato velho), nao conta;
+//  - anuncio novo da mesma quantidade e preco parecido no lugar do que sumiu: e reanuncio, nao venda.
+// antes: { item: [[id, qtd, preco, desde, tempo], ...] }; precos: resumo da foto nova; horas: tempo entre as fotos.
+// Devolve { item: unidades vendidas }.
+function vendas(antes, precos, horas, estudo, hora) {
   const r = {};
   for (const [item, lista] of Object.entries(antes)) {
     const x = precos[item];
     const agora = new Map();
-    if (x && x.lista) for (const [id, qtd] of x.lista) agora.set(id, qtd);
+    const idsAntes = new Set(lista.map((a) => a[0]));
+    const novos = [];
+    if (x && x.lista) for (const [id, qtd, preco] of x.lista) { agora.set(id, qtd); if (!idsAntes.has(id)) novos.push({ qtd, preco, usado: false }); }
     let menorAntes = Infinity;
     for (const a of lista) if (a[2] < menorAntes) menorAntes = a[2];
     const teto = x ? x.min * VENDA_FOLGA : menorAntes * 1.15;
     let v = 0;
-    for (const [id, qtd, preco] of lista) {
+    for (const [id, qtd, preco, desde, tempo] of lista) {
       const q = agora.get(id);
-      if (q != null) { if (q < qtd) v += qtd - q; }
-      else if (preco <= teto) v += qtd;
+      let vendeu = 0, sumiu = 0;
+      if (q != null) { if (q < qtd) vendeu = qtd - q; }
+      else {
+        const naoExpirava = tempo === "V" || (tempo === "L" && horas <= 2);
+        const re = novos.find((n) => !n.usado && n.qtd === qtd && n.preco >= preco * REANUNCIO[0] && n.preco <= preco * REANUNCIO[1]);
+        if (re) re.usado = true;
+        if (naoExpirava && !re && preco <= teto) vendeu = qtd;
+        else sumiu = qtd;
+      }
+      v += vendeu;
+      if (estudo && (vendeu || sumiu) && menorAntes > 0 && menorAntes < Infinity) {
+        const acima = preco / menorAntes - 1 + 1e-9;   // 1e-9: 60/50 da 0,1999... e cairia na faixa errada
+        const f = FAIXAS_ESTUDO.findIndex((lim) => acima < lim);
+        const e = estudo[item] || (estudo[item] = new Array(FAIXAS_ESTUDO.length * 3).fill(0));
+        e[f * 3] += vendeu;
+        if (vendeu && desde != null && hora - desde <= HORAS_RAPIDO) e[f * 3 + 1] += vendeu;
+        e[f * 3 + 2] += sumiu;
+      }
     }
     r[item] = v;
   }
   return r;
 }
 
-// Guarda os anuncios em texto curto: "id36.qtd.preco;..." por item.
+// Guarda os anuncios em texto curto: "id36.qtd.preco.desde36;..." por item (desde = hora em que o anuncio apareceu).
+//  Formato: "id36.qtd.preco.desde36.tempo" (desde e tempo podem faltar nos anuncios guardados no formato velho).
 const empacotar = (precos) => {
   const o = {};
-  for (const [k, x] of Object.entries(precos)) if (x.lista) o[k] = x.lista.map(([id, q, c]) => id.toString(36) + "." + q + "." + c).join(";");
+  for (const [k, x] of Object.entries(precos)) if (x.lista) o[k] = x.lista.map(([id, q, c, d, tl]) => id.toString(36) + "." + q + "." + c + "." + (d != null ? d.toString(36) : "") + "." + (tl || "")).join(";");
   return o;
 };
 const desempacotar = (o) => {
   const r = {};
-  for (const [k, t] of Object.entries(o || {})) r[k] = t ? t.split(";").map((s) => { const [id, q, c] = s.split("."); return [parseInt(id, 36), +q, +c]; }) : [];
+  for (const [k, t] of Object.entries(o || {})) r[k] = t ? t.split(";").map((s) => { const [id, q, c, d, tl] = s.split("."); return [parseInt(id, 36), +q, +c, d ? parseInt(d, 36) : null, tl || null]; }) : [];
   return r;
 };
+// Marca em cada anuncio novo a hora em que apareceu (o que ja existia guarda a hora antiga).
+//  Anuncio da foto anterior sem hora (formato velho): conta desde a foto anterior.
+function marcarDesde(precos, antes, hora, horaAntes) {
+  const visto = new Map();
+  for (const lista of Object.values(antes || {})) for (const [id, , , d] of lista) visto.set(id, d != null ? d : horaAntes);
+  for (const x of Object.values(precos)) if (x.lista) for (const a of x.lista) a[3] = visto.has(a[0]) ? visto.get(a[0]) : hora;
+}
 
 async function baixarCasa(id) {
   const precos = {};
   let modificado = null;
   const base = "/data/wow/ruleset/" + RULESET + "/auctions/" + id;
+  let faltou = false;
   for (const caminho of [base, base + "/commodities"]) {
     const r = await pedir(caminho);
-    if (!r) continue;
+    if (!r) { faltou = true; continue; }
     resumir(r.dados.auctions, precos, caminho.endsWith("/commodities"));
     const t = r.modificado ? Date.parse(r.modificado) : 0;
     if (t > (modificado || 0)) modificado = t;
   }
-  return { precos, modificado };
+  return { precos, modificado, faltou };
+}
+
+// Estudo do dia (todas as casas juntas); guarda os ultimos 7 dias.
+function estudoDoDia(tudo, agora) {
+  const dia = Math.floor(agora / 86400);
+  let b = tudo.d[tudo.d.length - 1];
+  if (!b || b.dia !== dia) { b = { dia, i: {} }; tudo.d.push(b); while (tudo.d.length > DIAS_CONTA) tudo.d.shift(); }
+  return b.i;
 }
 
 const mediana = (v) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
@@ -242,6 +288,14 @@ async function principal() {
     for (const c of todas.filter((c) => c.nome.includes(palavra))) {
       const d = await baixarCasa(c.id);
       if (!Object.keys(d.precos).length) continue;
+      // Foto incompleta (uma parte nao veio, ou veio com menos da metade das mercadorias da foto anterior):
+      // pula a casa nesta rodada sem mexer em nada. Senao, todo o estoque que "sumiu" viraria venda.
+      const mercNova = Object.values(d.precos).filter((x) => x.merc).length;
+      const mercAntes = anuncios[c.id] && anuncios[c.id].i ? Object.keys(anuncios[c.id].i).length : 0;
+      if (d.faltou || mercNova < mercAntes * 0.5) {
+        console.log("Foto incompleta da casa " + c.id + " (" + mercNova + " de ~" + mercAntes + " mercadorias): pulada nesta rodada.");
+        continue;
+      }
       porCasa[c.id] = d.precos;
       nova[c.id] = d.modificado || 0;
       if (hist.mod[c.id] && d.modificado && d.modificado <= hist.mod[c.id]) delete nova[c.id];
@@ -265,11 +319,15 @@ async function principal() {
       const precos = porCasa[id];
       const ant = anuncios[id];
       let vend = null, horas = 0;
+      const hora = Math.floor((nova[id] || Date.now()) / 3600e3);
+      const antesLista = ant && ant.i ? desempacotar(ant.i) : null;
       if (ant && ant.t && nova[id] > ant.t && nova[id] - ant.t <= HORAS_MAX * 3600e3) {
-        vend = vendas(desempacotar(ant.i), precos);
         horas = (nova[id] - ant.t) / 3600e3;
+        // Estudo "vender mais caro" desligado ate ser refeito (a faixa precisa ser a da criacao do anuncio).
+        vend = vendas(antesLista, precos, horas, null, hora);
         vendasPorCasa[id] = { vend, horas };
       }
+      marcarDesde(precos, antesLista, hora, ant && ant.t ? Math.floor(ant.t / 3600e3) : hora);
       atualizar(hist.casas[id] || (hist.casas[id] = {}), precos, agora);
       atualizarGiro(giro[id] || (giro[id] = {}), precos, agora, vend, horas);
       anuncios[id] = { t: nova[id], i: empacotar(precos) };
