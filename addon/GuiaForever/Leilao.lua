@@ -1526,6 +1526,34 @@ function L.PesquisarInteresses()
     return #busca
 end
 
+-- Janela de precos com o Leilao aberto: pesquisa o preco de agora dos itens que estao na tela.
+function L.PesquisarIds(ids)
+    if not leilaoAbertoAgora() or not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return 0 end
+    local busca = {}
+    for _, id in ipairs(ids or {}) do
+        if not L.PrecoAgora({ id = id }) and not L.Buscando({ id = id }) and (tentativas[id] or 0) < 3 then
+            local okK, chave = pcall(C_AuctionHouse.MakeItemKey, id)
+            if okK and chave then
+                -- Empilhavel (material, pocao) = mercadoria; bolsa, receita e equipamento = item unico.
+                local merc
+                if C_Item and C_Item.GetItemMaxStackCount then
+                    local okP, pilha = pcall(C_Item.GetItemMaxStackCount, id)
+                    if okP and type(pilha) == "number" then merc = pilha > 1 end
+                end
+                if merc == nil then
+                    local okI, _, _, _, _, _, classe = pcall(C_Item.GetItemInfoInstant, id)
+                    merc = not (okI and (classe == 1 or classe == 2 or classe == 4 or classe == 9))
+                end
+                busca[#busca + 1] = { id = id, nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(id) or ("item " .. id),
+                    chave = chave, mercadoria = merc }
+            end
+        end
+    end
+    if #busca > 0 then L.Pesquisar(busca) end
+    return #busca
+end
+L.LeilaoAberto = leilaoAbertoAgora
+
 -- Com o Leilao aberto: pesquisa o preco de agora dos materiais e do que se fabrica.
 local function pesquisarDaProfissao(ids)
     if not leilaoAberto() or not C_AuctionHouse or not C_AuctionHouse.MakeItemKey then return end

@@ -703,6 +703,7 @@ local jp, jpAba, jpLinhas, jpBusca, jpTitulo, jpInfo, jpAbas = nil, "pesquisa", 
 local jpRolagem, jpLista = 0, {}
 local jpCategoria, jpSub = nil, nil
 local nomesPedidos = {}
+local nomesGuardados = {}  -- id -> nome (uma vez achado, nao some mais: a lista nao fica pulando)
 local cacheItens = nil   -- { {id, tipo, subtipo, icone, classe, sub}, ... }
 local cacheReceita = {}  -- id -> { conhecida, nivel } (limpo a cada vez que a janela abre)
 
@@ -712,16 +713,29 @@ local function infoInstant(id)
     if ok and tipo then return tipo, subtipo, icone, classe, sub end
 end
 
-local function nomeDe(id)
+-- Nomes ja achados ficam guardados entre as sessoes (so pede ao jogo uma vez).
+local function guardados()
+    MagoGuiaDB = MagoGuiaDB or {}
+    local idioma = (GetLocale and GetLocale()) or "?"
+    local g = MagoGuiaDB.nomesItens
+    if type(g) ~= "table" or g.idioma ~= idioma then g = { idioma = idioma, n = {} }; MagoGuiaDB.nomesItens = g end
+    return g.n
+end
+
+local function nomeDe(id, semPedir)
+    if nomesGuardados[id] then return nomesGuardados[id] end
+    local salvo = guardados()[id]
+    if salvo then nomesGuardados[id] = salvo; return salvo end
+    local function guardar(n) nomesGuardados[id] = n; guardados()[id] = n; return n end
     if C_Item and C_Item.GetItemNameByID then
         local ok, n = pcall(C_Item.GetItemNameByID, id)
-        if ok and type(n) == "string" and n ~= "" then return n end
+        if ok and type(n) == "string" and n ~= "" then return guardar(n) end
     end
     if GetItemInfo then
         local ok, n = pcall(GetItemInfo, id)
-        if ok and type(n) == "string" and n ~= "" then return n end
+        if ok and type(n) == "string" and n ~= "" then return guardar(n) end
     end
-    if not nomesPedidos[id] and C_Item and C_Item.RequestLoadItemDataByID then
+    if not semPedir and not nomesPedidos[id] and C_Item and C_Item.RequestLoadItemDataByID then
         nomesPedidos[id] = true
         pcall(C_Item.RequestLoadItemDataByID, id)
     end
@@ -778,10 +792,14 @@ local function carregarNomes()
     local lista, i = itensComPreco(), 1
     local function lote()
         if not (jp and jp:IsShown()) then carregando = false; return end
-        local fim = math.min(#lista, i + 150)
-        for k = i, fim do nomeDe(lista[k].id) end
-        i = fim + 1
-        if i <= #lista then C_Timer.After(0.15, lote) else carregando = false end
+        -- Devagar (15 por meio segundo) para nao entupir o jogo: o resto do Guia tambem precisa de nomes.
+        local pedidos = 0
+        while i <= #lista and pedidos < 15 do
+            local id = lista[i].id
+            if not nomeDe(id, true) then nomeDe(id); pedidos = pedidos + 1 end
+            i = i + 1
+        end
+        if i <= #lista then C_Timer.After(0.5, lote) else carregando = false end
     end
     lote()
 end
@@ -854,10 +872,10 @@ local function montarLista()
             return lista
         end
         for _, x in ipairs(itensComPreco()) do
-            local n = nomeDe(x.id)
+            local n = nomeDe(x.id, true)
             if n and n:lower():find(busca, 1, true) then linhaItem(x) end
         end
-        table.sort(lista, function(a, b) return a.nome < b.nome end)
+        table.sort(lista, function(a, b) return a.nome:lower() < b.nome:lower() end)
         if #lista == 0 then lista[1] = { titulo = carregando and "Procurando... (carregando os nomes)" or "Nenhum item com esse nome no Leilão." } end
     elseif jpAba == "categoria" then
         local todos = itensComPreco()
@@ -882,7 +900,7 @@ local function montarLista()
             for _, x in ipairs(itens) do linhaItem(x) end
             local resto = {}
             for k = ini + 1, #lista do resto[#resto + 1] = lista[k] end
-            table.sort(resto, function(a, b) return a.nome < b.nome end)
+            table.sort(resto, function(a, b) return a.nome:lower() < b.nome:lower() end)
             for k, l in ipairs(resto) do lista[ini + k] = l end
         end
     else
@@ -917,9 +935,17 @@ local function pintar()
             b.fonte:SetText(l.fonte or "")
         end
     end
+    local L = ns.Leilao
+    local aberto = L and L.LeilaoAberto and L.LeilaoAberto()
+    if aberto and L.PesquisarIds then
+        local ids = {}
+        for k = 1, JP_LINHAS do local l = jpLista[k + jpRolagem]; if l and l.id then ids[#ids + 1] = l.id end end
+        pcall(L.PesquisarIds, ids)
+    end
     local P = _G.MagoGuiaPrecos
     local tRobo = type(P) == "table" and P.tempo
-    jpInfo:SetText((#jpLista > JP_LINHAS and ("Role com a roda do mouse (" .. (jpRolagem + 1) .. "-" .. math.min(#jpLista, jpRolagem + JP_LINHAS) .. " de " .. #jpLista .. ")   ") or "")
+    jpInfo:SetText((carregando and "Carregando nomes...  " or "")
+        .. (aberto and "Leilão aberto: buscando o preço de agora.  " or "Abra o Leilão para ver o preço de agora.  ")
         .. (tRobo and ("Robô: " .. haQuantoTexto((GetServerTime and GetServerTime() or 0) - tRobo)) or "Sem preços do robô ainda"))
     for nome, b in pairs(jpAbas) do
         if nome == jpAba then b:LockHighlight() else b:UnlockHighlight() end
@@ -1027,6 +1053,14 @@ local function criarJanelaPrecos()
         if pendente or not f:IsShown() then return end
         pendente = true
         C_Timer.After(0.5, function() pendente = false; if f:IsShown() then pintar() end end)
+    end)
+    local passou = 0
+    f:SetScript("OnUpdate", function(_, dt)
+        passou = passou + dt
+        if passou < 1.5 then return end
+        passou = 0
+        local L = ns.Leilao
+        if L and L.LeilaoAberto and L.LeilaoAberto() then pintar() end
     end)
     f:Hide()
     return f
