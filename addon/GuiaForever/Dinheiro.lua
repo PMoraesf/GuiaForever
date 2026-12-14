@@ -215,9 +215,12 @@ function Din.Leilao(itemID, link)
     local x = tab and tab[itemID]
     local N = naowh()
     -- Preco visto agora no Leilao (o Guia pesquisa ao abrir): vale mais que qualquer arquivo.
-    local visto = ns.Leilao and ns.Leilao.Visto and ns.Leilao.Visto(itemID)
+    -- Rende o preco do seu anuncio; o 4o valor (para decidir guardar no banco e comprar) e o preco de mercado,
+    -- sem o anuncio solto barato e sem o piso de 85% do anuncio.
+    local visto, mercado
+    if ns.Leilao and ns.Leilao.Visto then visto, mercado = ns.Leilao.Visto(itemID) end
     if visto and ns.Leilao.AmigoMaisNovo and ns.Leilao.AmigoMaisNovo(itemID) then visto = nil end   -- o mais novo ganha
-    if visto then return math.floor(visto * CORTE), nil, true, visto end
+    if visto then return math.floor(visto * CORTE), nil, true, mercado or visto end
     -- Preco que um amigo do grupo viu no Leilao, se for mais novo que o arquivo.
     local doGrupo, quandoGrupo = nil, nil
     if ns.Leilao and ns.Leilao.DoGrupo then doGrupo, quandoGrupo = ns.Leilao.DoGrupo(itemID) end

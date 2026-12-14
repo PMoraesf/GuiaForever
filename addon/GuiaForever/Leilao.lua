@@ -139,6 +139,14 @@ local function precoJusto(faixas)
 end
 L.PrecoJusto = precoJusto
 
+-- Preco de mercado de agora (para decidir COMPRE, EM ALTA, GUARDE NO BANCO e para o grupo): o preco justo
+-- dos outros, sem o anuncio solto de 1 unidade barata e sem o piso de 85% (o piso e so para anunciar).
+local function mercadoDe(v)
+    if not v then return nil end
+    return precoJusto(v.faixas) or v.outros or v.preco
+end
+L.MercadoDe = mercadoDe
+
 -- Piso: nunca anunciar abaixo de 85% do preco normal do robo (nao quebra o mercado).
 local PISO_NORMAL = 0.85
 local function pisoDe(id)
@@ -612,11 +620,11 @@ local function terminarPesquisa(viu)
     local menor, meu = menorDeAgora(p)
     vivo[p.item.id] = { preco = menor, meu = meu, outros = menorDosOutros(p), faixas = faixasDe(p), quando = GetTime(), respondeu = true }
     chegouPreco()
-    compartilhar(p.item.id, menor)
+    compartilhar(p.item.id, mercadoDe(vivo[p.item.id]))
     if L.ConferirAnuncio then L.ConferirAnuncio(p.item.id) end
     if menor then
         local anuncio = precoPara(p.item, vivo[p.item.id])
-        if anuncio then visto[p.item.id] = { anuncio = anuncio, quando = GetTime() } end
+        if anuncio then visto[p.item.id] = { anuncio = anuncio, mercado = mercadoDe(vivo[p.item.id]), quando = GetTime() } end
     end
     atualizarDepois()
     if C_Timer then C_Timer.After(0.3, proximaPesquisa) end
@@ -693,11 +701,11 @@ function L.ResultadoPesquisa(evento, a1)
         vivo[a1] = { preco = menor, meu = meu, outros = menorDosOutros({ mercadoria = true, item = item }),
             faixas = faixasDe({ mercadoria = true, item = item }), quando = GetTime(), respondeu = true }
         chegouPreco()
-        compartilhar(a1, menor)
+        compartilhar(a1, mercadoDe(vivo[a1]))
         if L.ConferirAnuncio then L.ConferirAnuncio(a1) end
         if menor then
             local anuncio = precoPara(item, vivo[a1])
-            if anuncio then visto[a1] = { anuncio = anuncio, quando = GetTime() } end
+            if anuncio then visto[a1] = { anuncio = anuncio, mercado = mercadoDe(vivo[a1]), quando = GetTime() } end
         end
         atualizarDepois()
         return
@@ -711,7 +719,7 @@ function L.ResultadoPesquisa(evento, a1)
             vivo[a1] = { preco = menor, meu = meu, outros = menorDosOutros({ mercadoria = true, item = item }),
                 faixas = faixasDe({ mercadoria = true, item = item }), quando = GetTime(), respondeu = true }
             chegouPreco()
-            compartilhar(a1, menor)
+            compartilhar(a1, mercadoDe(vivo[a1]))
             atualizarDepois()
         end
         return
@@ -900,7 +908,7 @@ end
 
 function L.Visto(id)
     local v = id and visto[id]
-    if v and GetTime() - v.quando <= 3600 then return v.anuncio end
+    if v and GetTime() - v.quando <= 3600 then return v.anuncio, v.mercado or v.anuncio end
 end
 
 function L.LimparPesquisas()
