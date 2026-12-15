@@ -255,6 +255,16 @@ function R.Gerar(e)
         add("barra", 72, texto)
     end
 
+    -- Magia de luta que ja sabe, mas nao esta na barra (ex.: Nova Congelante aprendida e esquecida no grimorio).
+    if e.barra and e.barra.faltam and #e.barra.faltam > 0 then
+        local f = e.barra.faltam[1]
+        local texto = "Você já sabe " .. f.nome .. ", mas ela não está na sua barra. Abra o grimório (tecla P) e arraste " .. f.nome .. " para a barra."
+        if #e.barra.faltam > 1 then
+            texto = texto .. " Também fora da barra: " .. juntar((function() local t = {} for k = 2, #e.barra.faltam do t[#t + 1] = e.barra.faltam[k].nome end return t end)(), 3) .. "."
+        end
+        add("barra_falta", 71, texto)
+    end
+
     -- Montaria e ouro.
     local mont = e.montaria
     local temMontaria = mont and mont.tem

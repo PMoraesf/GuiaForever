@@ -224,7 +224,12 @@ local function criar()
     local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
     fechar:SetSize(22, 22)
     fechar:SetPoint("TOPRIGHT", -3, -3)
-    fechar:SetScript("OnClick", function() janela.pedido = nil; janela:Hide() end)
+    fechar:SetScript("OnClick", function()
+        -- Fechou no X: fica fechada ate aparecer um item NOVO em alta (antes reabria a cada preco que chegava).
+        janela.fechadaCom = {}
+        for _, b in ipairs(linhas or {}) do if b.id then janela.fechadaCom[b.id] = true end end
+        janela.pedido = nil; janela:Hide()
+    end)
     -- Aberto na tela: refaz a cada 30 s (o "min atrás" anda e os precos novos entram sem fechar e abrir).
     if C_Timer and C_Timer.NewTicker then
         C_Timer.NewTicker(30, function()
@@ -384,6 +389,13 @@ function R.Mostrar(forcar)
     if not ns.Ligado or ns.Ligado("alta_aviso") then pcall(R.AvisarAltas, lista) end
     if not forcar and ns.Ligado and not ns.Ligado("alta_painel") then janela:Hide() return end
     if #lista == 0 and not forcar then janela:Hide() return end
+    if janela.fechadaCom and not forcar then
+        local novo = false
+        for _, x in ipairs(lista) do if not janela.fechadaCom[x.id] then novo = true end end
+        if not novo then janela:Hide() return end
+        janela.fechadaCom = nil
+    end
+    if forcar then janela.fechadaCom = nil end
     local Din = ns.Dinheiro
     local total = 0
     for k = 1, MAX_LINHAS do

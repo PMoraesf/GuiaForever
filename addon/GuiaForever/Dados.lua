@@ -7,7 +7,7 @@ ns.D = D
 
 -- Versao escrita aqui (e nao lida do .toc): o jogo so le o .toc ao abrir, e depois de um /reload
 -- o .toc antigo continuaria dizendo a versao velha. Os testes conferem que e igual ao .toc.
-D.versao = "1.9.46"
+D.versao = "1.9.47"
 
 -- Atalho para montar a lista de graus: g(id, nivel). id pode ser nil quando nao confirmado.
 local function g(id, nivel) return { id = id, nivel = nivel } end
@@ -16,30 +16,31 @@ local function g(id, nivel) return { id = id, nivel = nivel } end
 -- IDs de grau 1 confirmados (links do Wowhead para o Forever). Graus conferidos com a lista do instrutor do Forever 1.60.1 (dados do Naowh Training).
 -- talento = true: o grau 1 vem de talento (nao cobrar no instrutor).
 -- outro = true: ensinada pela instrutora de portais, nao pelo instrutor de Mago.
+-- barra = true: magia da rota Gelida (tier S) que precisa estar na barra; o Guia avisa se ficou so no grimorio.
 D.magias = {
     { chave = "bola",      pt = "Bola de Fogo",        graus = { g(133,1), g(143,6), g(145,12), g(3140,18), g(8400,24), g(8401,30), g(8402,36), g(10148,42), g(10149,48), g(10150,54), g(10151,60) } },
     { chave = "armgelida", pt = "Armadura Gélida",     graus = { g(168,1), g(7300,10), g(7301,20) } },
     { chave = "intelecto", pt = "Inteligência Arcana", graus = { g(1459,1), g(1460,14), g(1461,28), g(10156,42), g(10157,56) } },
-    { chave = "seta",      pt = "Seta de Gelo",        graus = { g(116,4), g(205,8), g(837,14), g(7322,20), g(8406,26), g(8407,32), g(8408,38), g(10179,44), g(10180,50), g(10181,56) } },
+    { chave = "seta",      pt = "Seta de Gelo",        barra = true, graus = { g(116,4), g(205,8), g(837,14), g(7322,20), g(8406,26), g(8407,32), g(8408,38), g(10179,44), g(10180,50), g(10181,56) } },
     { chave = "agua",      pt = "Conjurar Água",       graus = { g(5504,4), g(5505,10), g(5506,20), g(6127,30), g(10138,40), g(10139,50), g(10140,60) } },
     { chave = "comida",    pt = "Conjurar Comida",     graus = { g(587,6), g(597,12), g(990,22), g(6129,32), g(10144,42), g(10145,52) } },
-    { chave = "impacto",   pt = "Impacto de Fogo",     graus = { g(2136,6), g(2137,14), g(2138,22), g(8412,30), g(8413,38), g(10197,46), g(10199,54) } },
-    { chave = "polimorfia",pt = "Polimorfia",          graus = { g(118,8), g(12824,20), g(12825,40), g(12826,60) } },
+    { chave = "impacto",   pt = "Impacto de Fogo",     barra = true, graus = { g(2136,6), g(2137,14), g(2138,22), g(8412,30), g(8413,38), g(10197,46), g(10199,54) } },
+    { chave = "polimorfia",pt = "Polimorfia",          barra = true, graus = { g(118,8), g(12824,20), g(12825,40), g(12826,60) } },
     { chave = "misseis",   pt = "Mísseis Arcanos",     graus = { g(5143,8), g(5144,16), g(5145,24), g(8416,32), g(8417,40), g(10211,48), g(10212,56) } },
-    { chave = "nova",      pt = "Nova Congelante",     graus = { g(122,10), g(865,26), g(6131,40), g(10230,54) } },
+    { chave = "nova",      pt = "Nova Congelante",     barra = true, graus = { g(122,10), g(865,26), g(6131,40), g(10230,54) } },
     { chave = "explosao",  pt = "Explosão Arcana",     graus = { g(1449,14), g(8437,22), g(8438,30), g(8439,38), g(10201,46), g(10202,54) } },
     { chave = "golpe",     pt = "Golpe Flamejante",    graus = { g(2120,16), g(2121,24), g(8422,32), g(8423,40), g(10215,48), g(10216,56) } },
-    { chave = "nevasca",   pt = "Nevasca",             graus = { g(10,20), g(6141,28), g(8427,36), g(10185,44), g(10186,52), g(10187,60) } },
-    { chave = "lampejo",   pt = "Lampejo",             graus = { g(1953,20) } },
-    { chave = "evocacao",  pt = "Evocação",            graus = { g(12051,20) } },
-    { chave = "escudo",    pt = "Escudo de Mana",      graus = { g(1463,20), g(8494,28), g(8495,36), g(10191,44), g(10192,52), g(10193,60) } },
+    { chave = "nevasca",   pt = "Nevasca",             barra = true, graus = { g(10,20), g(6141,28), g(8427,36), g(10185,44), g(10186,52), g(10187,60) } },
+    { chave = "lampejo",   pt = "Lampejo",             barra = true, graus = { g(1953,20) } },
+    { chave = "evocacao",  pt = "Evocação",            barra = true, graus = { g(12051,20) } },
+    { chave = "escudo",    pt = "Escudo de Mana",      barra = true, graus = { g(1463,20), g(8494,28), g(8495,36), g(10191,44), g(10192,52), g(10193,60) } },
     { chave = "protgelo",  pt = "Proteção contra Gelo",graus = { g(6143,22), g(8461,32), g(8462,42), g(10177,52) } },
-    { chave = "contra",    pt = "Contrafeitiço",       graus = { g(2139,24) } },
-    { chave = "cone",      pt = "Cone de Frio",        graus = { g(120,26), g(8492,34), g(10159,42), g(10160,50), g(10161,58) } },
-    { chave = "lanca",     pt = "Lança de Gelo",       talento = true, graus = { g(1312002,20), g(400640,28), g(1240044,34), g(1240045,42), g(1240046,48), g(1240047,56) } },
+    { chave = "contra",    pt = "Contrafeitiço",       barra = true, graus = { g(2139,24) } },
+    { chave = "cone",      pt = "Cone de Frio",        barra = true, graus = { g(120,26), g(8492,34), g(10159,42), g(10160,50), g(10161,58) } },
+    { chave = "lanca",     pt = "Lança de Gelo",       talento = true, barra = true, graus = { g(1312002,20), g(400640,28), g(1240044,34), g(1240045,42), g(1240046,48), g(1240047,56) } },
     { chave = "armgelo",   pt = "Armadura de Gelo",    graus = { g(7302,30), g(7320,40), g(10219,50), g(10220,60) } },
     { chave = "armmago",   pt = "Armadura de Mago",    graus = { g(6117,34), g(22782,46), g(22783,58) } },
-    { chave = "barreira",  pt = "Barreira de Gelo",    talento = true, graus = { g(11426,40), g(13031,46), g(13032,52), g(13033,58) } },
+    { chave = "barreira",  pt = "Barreira de Gelo",    talento = true, barra = true, graus = { g(11426,40), g(13031,46), g(13032,52), g(13033,58) } },
     { chave = "teleporte", pt = "Teleporte: Ventobravo", outro = true, graus = { g(3561,20) } },
     { chave = "portal",    pt = "Portal: Ventobravo",    outro = true, graus = { g(10059,40) } },
 }

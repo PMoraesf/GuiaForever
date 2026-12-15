@@ -851,7 +851,7 @@ end
 -- Barra de acao: graus antigos
 ------------------------------------------------------------------------
 local function lerBarra(magias)
-    local r = { lido = false, antigos = {} }
+    local r = { lido = false, antigos = {}, temChave = {}, faltam = {} }
     if type(GetActionInfo) ~= "function" or not magias then return r end
     local vistos = {}
     for espaco = 1, 72 do
@@ -870,10 +870,20 @@ local function lerBarra(magias)
                     if nome then e = magias.porNome[norm(nome)] end
                     if e then grauBarra = Det.GrauSubtexto(id) end
                 end
+                if e then r.temChave[e.magia.chave] = true end
                 if e and grauBarra and e.certo and e.grau > grauBarra and not vistos[e.magia.chave] then
                     vistos[e.magia.chave] = true
                     r.antigos[#r.antigos + 1] = { nome = e.nome, naBarra = grauBarra, conhecido = e.grau, espaco = espaco }
                 end
+            end
+        end
+    end
+    -- Magia de luta que voce ja sabe e nao esta em nenhuma barra (na ordem da tabela: a mais antiga primeiro).
+    if r.lido then
+        for _, m in ipairs(D.magias) do
+            local e = magias.porChave[m.chave]
+            if m.barra and e and e.conhecida and not r.temChave[m.chave] then
+                r.faltam[#r.faltam + 1] = { nome = e.nome, chave = m.chave }
             end
         end
     end
