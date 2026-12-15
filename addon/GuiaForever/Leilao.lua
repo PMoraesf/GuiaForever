@@ -2680,12 +2680,19 @@ local function guardarVarredura(t)
     chegouPreco()   -- preco novo de tudo: confere as altas na hora
 end
 
+-- O jogo continua mandando o aviso do Leilao inteiro mesmo depois de tudo chegar: o Guia lia de novo
+-- a cada poucos segundos (a janela do Mercado ficava piscando). Agora le uma vez por lista: so de novo
+-- se o numero de anuncios mudou.
+local ultimoTotalLido
+function L.EsquecerLeitura() ultimoTotalLido = nil end
 function L.LerTudo()
     local ah = C_AuctionHouse
     if lendoTudo or not ah or not ah.GetNumReplicateItems then return end
     if L.Neutro and L.Neutro() then return end   -- Leilao neutro tem outros precos: nao mistura
     local okN, total = pcall(ah.GetNumReplicateItems)
     if not okN or type(total) ~= "number" or total <= 0 then diag("tudo-vazio") return end
+    if total == ultimoTotalLido then return end
+    ultimoTotalLido = total
     lendoTudo = true
     local inicio = GetTime()
     local lista, i = {}, 0
@@ -2753,6 +2760,7 @@ function L.PedirTudo(origem)
         pausarPesquisas(120)   -- a fila do Guia fica quieta enquanto o jogo prepara o Leilao inteiro
         MagoGuiaDB = MagoGuiaDB or {}
         MagoGuiaDB.tudoPedido = GetServerTime and GetServerTime() or 0
+        L.EsquecerLeitura()
         local registrado = ev and ev.IsEventRegistered and ev:IsEventRegistered("REPLICATE_ITEM_LIST_UPDATE")
         local ok, erro = pcall(ah.ReplicateItems)
         diag("tudo-pedido", origem or "?", pronto and "pronto" or "ocupado", registrado and "reg" or "sem-reg", ok and "ok" or tostring(erro))
@@ -2837,7 +2845,15 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
             diag("chegou-tudo", n, L.quandoPediuTudo and math.floor(GetTime() - L.quandoPediuTudo) or "-")
         end
         -- Le mesmo que o Leilao tenha fechado no meio (o pedido vale ate a resposta chegar).
-        if C_Timer then C_Timer.After(0.2, function() pcall(L.LerTudo) end) end
+        -- Enquanto a lista ainda esta chegando, espera ela parar 3 s (no maximo 30 s) e le uma vez so.
+        if C_Timer then
+            L.tudoAviso = (L.tudoAviso or 0) + 1
+            local este = L.tudoAviso
+            L.tudoPrimeiro = L.tudoPrimeiro or GetTime()
+            local function ler() L.tudoPrimeiro = nil; pcall(L.LerTudo) end
+            if GetTime() - L.tudoPrimeiro >= 30 then ler()
+            else C_Timer.After(3, function() if este == L.tudoAviso then ler() end end) end
+        end
         return
     end
     if evento == "AUCTION_CANCELED" then
