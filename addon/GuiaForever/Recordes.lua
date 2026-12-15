@@ -503,15 +503,44 @@ local function criarAviso()
     local fundo = f:CreateTexture(nil, "BACKGROUND")
     fundo:SetAllPoints()
     E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
-    E.moldura(f, 1, 0.78, 0.25, 1)
+    -- Borda, seta e titulo mudam de cor: verde com seta para cima (alta), vermelho com seta para baixo (queda).
+    f.borda = {}
+    local function lado(pA, pB, horizontal)
+        local t = f:CreateTexture(nil, "BORDER")
+        t:SetPoint(pA, f, pA, 0, 0)
+        t:SetPoint(pB, f, pB, 0, 0)
+        if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+        f.borda[#f.borda + 1] = t
+    end
+    lado("TOPLEFT", "TOPRIGHT", true); lado("BOTTOMLEFT", "BOTTOMRIGHT", true)
+    lado("TOPLEFT", "BOTTOMLEFT", false); lado("TOPRIGHT", "BOTTOMRIGHT", false)
     f.icone = f:CreateTexture(nil, "ARTWORK")
     f.icone:SetSize(34, 34)
     f.icone:SetPoint("LEFT", 10, 0)
     f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    f.titulo = E.texto(f, "GameFontNormal", 310, 1, 0.78, 0.25)
-    f.titulo:SetPoint("TOPLEFT", f.icone, "TOPRIGHT", 10, 0)
-    f.texto = E.texto(f, "GameFontHighlightSmall", 310)
+    f.seta = f:CreateTexture(nil, "ARTWORK")
+    f.seta:SetSize(14, 14)
+    f.seta:SetPoint("TOPLEFT", f.icone, "TOPRIGHT", 10, 0)
+    f.seta:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
+    f.seta:SetDesaturated(true)
+    f.titulo = E.texto(f, "GameFontNormal", 280, 1, 0.78, 0.25)
+    f.titulo:SetPoint("LEFT", f.seta, "RIGHT", 4, 0)
+    f.texto = E.texto(f, "GameFontHighlightSmall", 300)
     f.texto:SetPoint("BOTTOMLEFT", f.icone, "BOTTOMRIGHT", 10, 0)
+    local ok, x = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
+    if ok and x then
+        x:SetSize(24, 24)
+        x:SetPoint("TOPRIGHT", 0, 0)
+        x:SetScript("OnClick", function() f:Hide() end)
+    end
+    f.Pintar = function(alta)
+        local r, g, b = 1, 0.3, 0.3
+        if alta then r, g, b = 0.3, 0.9, 0.4 end
+        for _, t in ipairs(f.borda) do t:SetColorTexture(r, g, b, 1) end
+        f.titulo:SetTextColor(r, g, b)
+        f.seta:SetVertexColor(r, g, b)
+        f.seta:SetTexture(alta and "Interface\\Buttons\\Arrow-Up-Up" or "Interface\\Buttons\\Arrow-Down-Up")
+    end
     f:SetScript("OnClick", function(self) self:Hide() end)
     f:Hide()
     return f
@@ -548,7 +577,8 @@ function R.AvisarAltas(lista)
             avisados[id] = nil
             local atual = tab and tab[id] and tab[id][1]
             if podeQueda and atual and atual < antes and R.Tenho(id) > 0 then
-                quedas[#quedas + 1] = { id = id, preco = atual, antes = antes, saiu = true }
+                local g = Din0.Giro and Din0.Giro(id)
+                quedas[#quedas + 1] = { id = id, preco = atual, antes = antes, saiu = true, base = g and g.normal }
             end
         end
     end
@@ -570,8 +600,13 @@ function R.AvisarAltas(lista)
         local okQ, iconeQ = pcall(C_Item.GetItemIconByID, q.id)
         aviso.icone:SetTexture(okQ and iconeQ or 134400)
         local nomeQ = (Din and Din.NomeItem(q.id)) or ("item " .. q.id)
+        pcall(aviso.Pintar, false)
         aviso.titulo:SetText(#quedas == 1 and "CAINDO NO LEILÃO" or (#quedas .. " MATERIAIS SEUS CAINDO"))
-        local detalhe = q.saiu and ("saiu da alta, agora " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. ")")
+        -- Saiu da alta mas ainda acima do normal: diz isso com todas as letras (ainda vale vender).
+        local acima = q.base and q.base > 0 and math.floor((q.preco / q.base - 1) * 100 + 0.5) or 0
+        local detalhe = q.saiu and (acima >= 3
+            and ("caiu para " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. "), ainda |cffffc740+" .. acima .. "%|r do normal: venda logo")
+            or ("voltou ao normal, agora " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. ")"))
             or ("caiu para " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. "), ainda |cffffc740+"
                 .. math.floor((q.preco / q.base - 1) * 100 + 0.5) .. "%|r: venda agora")
         aviso.texto:SetText(nomeQ .. "  ·  " .. detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and ("  |cff9a9aa2e mais " .. (#quedas - 1) .. "|r") or ""))
@@ -591,8 +626,9 @@ function R.AvisarAltas(lista)
     aviso.icone:SetTexture(okI and icone or 134400)
     local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
     local nome = (Din and Din.NomeItem(x.id)) or ("item " .. x.id)
+    pcall(aviso.Pintar, true)
     aviso.titulo:SetText(#novos == 1 and "EM ALTA NO LEILÃO" or (#novos .. " MATERIAIS SEUS EM ALTA"))
-    aviso.texto:SetText(nome .. " |cffffc740+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. R.MarcaProfissao(x.id) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
+    aviso.texto:SetText(nome .. " |cff4de666+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. R.MarcaProfissao(x.id) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
     aviso:Show()
     if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
     -- Fica 60 s (antes 12: quem nao estava olhando perdia) e fica escrito no chat, com a hora.
