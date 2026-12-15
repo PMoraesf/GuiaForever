@@ -478,6 +478,10 @@ function Din.LerProfissaoAberta()
                     end
                 end
             end
+            -- Guarda os materiais desta receita que voce sabe: o Guia nao manda vender (mesmo receita fora da tabela).
+            if linha and type(mats) == "table" and ns.Itens and ns.Itens.AnotarMatsReceita then
+                pcall(ns.Itens.AnotarMatsReceita, linha, mats)
+            end
             local entrada = { id = id, nome = info.name, saida = saida, dif = info.relativeDifficulty,
                 pode = info.numAvailable or 0 }
             if saida and type(mats) == "table" and #mats > 0 then

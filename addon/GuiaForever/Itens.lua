@@ -469,7 +469,7 @@ end
 ------------------------------------------------------------------------
 local NOME_PROF = { [164] = "Ferraria", [165] = "Couraria", [171] = "Alquimia", [197] = "Alfaiataria", [202] = "Engenharia",
     [333] = "Encantamento", [755] = "Joalheria", [773] = "Escrivania", [185] = "Culinária", [129] = "Primeiros Socorros",
-    [356] = "Pesca" }
+    [356] = "Pesca", [186] = "Mineração" }
 -- Receita (classe 9) -> profissao que aprende.
 -- (0 = livro e outros tipos sem profissao: o Guia so mostra o preco, nunca manda vender.)
 local PROF_DA_RECEITA = { [1] = 165, [2] = 197, [3] = 202, [4] = 164, [5] = 185, [6] = 171, [7] = 129, [8] = 333,
@@ -489,6 +489,7 @@ local QUEM_USA = {
 }
 
 local cacheProfs, cacheQuando = nil, -100
+local tetoProf = {}   -- linha -> teto de pericia de agora (75, 150...), para saber que receitas estao ao alcance
 local function minhasProfs()
     local agora = (GetTime and GetTime()) or 0
     if cacheProfs and agora - cacheQuando < 5 then return cacheProfs end
@@ -498,10 +499,27 @@ local function minhasProfs()
         if r[1] then
             for k = 2, 8 do
                 if r[k] then
-                    local ok, _, _, _, _, _, _, linha = chamar(GetProfessionInfo, r[k])
-                    if ok and type(linha) == "number" then t[linha] = true end
+                    local ok, _, _, _, teto, _, _, linha = chamar(GetProfessionInfo, r[k])
+                    if ok and type(linha) == "number" then
+                        t[linha] = true
+                        if type(teto) == "number" then tetoProf[linha] = teto end
+                    end
                 end
             end
+        end
+    end
+    -- Guarda as profissoes deste personagem para a conta toda: material de um personagem seu
+    -- (ex.: o Ferreiro) nao vai para a venda quando outro personagem pega.
+    if type(GetProfessions) == "function" and pcall(GetProfessions) then
+        MagoGuiaDB = MagoGuiaDB or {}
+        MagoGuiaDB.profsConta = MagoGuiaDB.profsConta or {}
+        local nome = UnitName and UnitName("player")
+        local reino = GetRealmName and GetRealmName() or ""
+        if type(nome) == "string" and nome ~= "" and not (issecretvalue and issecretvalue(nome)) then
+            local reg = {}
+            for linha in pairs(t) do reg[linha] = tetoProf[linha] or 75 end
+            MagoGuiaDB.profsConta[nome .. "-" .. reino] = reg
+            It.eu = nome .. "-" .. reino
         end
     end
     -- Plano B: o leitor de profissoes do Guia (linhas de pericia do estilo classico, por ID ou por nome).
@@ -525,9 +543,81 @@ It.MinhasProfs = minhasProfs
 It.ProfDaReceita = PROF_DA_RECEITA
 It.NomeProf = NOME_PROF
 
+-- Materiais que as receitas das suas profissoes usam (tabela do Guia, Dados.lua), ate o teto de agora
+-- mais um grau. Pega o que o tipo do item nao diz (ex.: Ampola Vazia, de Primeiros Socorros e Encantamento).
+-- Tambem entram: as profissoes dos seus outros personagens (MagoGuiaDB.profsConta) e os materiais
+-- que o jogo mostrou nas receitas que voce sabe (MagoGuiaDB.matsProf), mesmo as que a tabela nao tem.
+local matsCache, matsChave = nil, nil
+It.matsVersao = 0
+
+-- Anota os materiais de uma receita aprendida (lida na janela da profissao).
+function It.AnotarMatsReceita(linha, mats)
+    if not linha or type(mats) ~= "table" then return end
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.matsProf = MagoGuiaDB.matsProf or {}
+    local m = MagoGuiaDB.matsProf[linha] or {}
+    MagoGuiaDB.matsProf[linha] = m
+    for k = 1, #mats, 2 do
+        local id = tonumber(mats[k])
+        if id and not m[id] then m[id] = true; It.matsVersao = It.matsVersao + 1 end
+    end
+end
+
+local function materiaisDasReceitas(tenho)
+    local D = ns.D
+    local receitas = D and type(D.receitas) == "table" and D.receitas or {}
+    -- Quem: eu primeiro (nome vazio), depois os outros personagens da conta.
+    local quemTem = { { "", tenho, tetoProf } }
+    for chave, reg in pairs((MagoGuiaDB and MagoGuiaDB.profsConta) or {}) do
+        if chave ~= It.eu and type(reg) == "table" then
+            quemTem[#quemTem + 1] = { (chave:match("^([^%-]+)") or chave), reg, reg }
+        end
+    end
+    local chave = tostring(It.matsVersao)
+    for _, q in ipairs(quemTem) do
+        chave = chave .. "|" .. q[1]
+        for linha in pairs(q[2]) do chave = chave .. linha .. ":" .. tostring(q[3][linha] or 0) .. ";" end
+    end
+    if matsCache and matsChave == chave then return matsCache end
+    local t = {}
+    local function marcar(id, linha, dono)
+        if id and not t[id] and NOME_PROF[linha] then
+            t[id] = dono == "" and NOME_PROF[linha] or (NOME_PROF[linha] .. " (" .. dono .. ")")
+        end
+    end
+    for _, q in ipairs(quemTem) do
+        local dono, profs, tetos = q[1], q[2], q[3]
+        for linha in pairs(profs) do
+            local txt = receitas[linha]
+            local teto = tonumber(tetos[linha]) or 75
+            local limite = teto + 75
+            if type(txt) == "string" then
+                for r in txt:gmatch("[^;]+") do
+                    local f = {}
+                    for v in (r .. ","):gmatch("([^,]*),") do f[#f + 1] = v end
+                    if (tonumber(f[4]) or 0) <= limite then
+                        for k = 9, #f, 2 do marcar(tonumber(f[k]), linha, dono) end
+                    end
+                end
+            end
+            for id in pairs(((MagoGuiaDB and MagoGuiaDB.matsProf) or {})[linha] or {}) do marcar(tonumber(id), linha, dono) end
+        end
+    end
+    matsCache, matsChave = t, chave
+    return t
+end
+It.MateriaisDasReceitas = function() return materiaisDasReceitas(minhasProfs()) end
+
 -- Nome da sua profissao que usa este material, ou nil.
 function It.ProfissaoQueUsa(i)
-    if not i or i.classe ~= MERCADORIA then return nil end
+    if not i then return nil end
+    if i.id then
+        local tenho = minhasProfs()
+        local ok, mats = pcall(materiaisDasReceitas, tenho)
+        local quem = ok and mats and mats[i.id]
+        if quem then return quem end
+    end
+    if i.classe ~= MERCADORIA then return nil end
     local lista = QUEM_USA[i.sub]
     if not lista then return nil end
     local tenho = minhasProfs()
@@ -542,7 +632,7 @@ function It.ProfissaoDoItem(id)
     if not id or not (C_Item and C_Item.GetItemInfoInstant) then return nil end
     local ok, _, _, _, _, _, classe, sub = pcall(C_Item.GetItemInfoInstant, id)
     if not ok or not classe then return nil end
-    return It.ProfissaoQueUsa({ classe = classe, sub = sub })
+    return It.ProfissaoQueUsa({ id = id, classe = classe, sub = sub })
 end
 
 ------------------------------------------------------------------------
@@ -684,7 +774,8 @@ classificarBase = function(link, nivel)
     local prof = It.ProfissaoQueUsa(i)
     if prof then
         -- Nao da mais ponto em nenhuma receita (nem nas que faltam aprender): pode vender.
-        if ns.Ligado and ns.Ligado("material_velho") and Din and Din.MaterialAindaSobe then
+        -- (Material de outro personagem seu: este personagem nao sabe se ainda da ponto la; guarda.)
+        if not prof:find("(", 1, true) and ns.Ligado and ns.Ligado("material_velho") and Din and Din.MaterialAindaSobe then
             local ok, sobe = pcall(Din.MaterialAindaSobe, i.id)
             if ok and sobe == false then return onde("Não sobe mais " .. prof .. ".") end
         end
@@ -1589,7 +1680,8 @@ It.Membros = membros
 
 -- Que profissao do jogador aproveita este item (material ou receita)? nome ou nil.
 local function profissaoDoItem(i)
-    if i.classe == MERCADORIA then return It.ProfissaoQueUsa(i) end
+    local prof = It.ProfissaoQueUsa(i)
+    if prof then return prof end
     if i.classe == RECEITA then
         local linha = PROF_DA_RECEITA[i.sub]
         if linha and minhasProfs()[linha] and not receitaConhecida(i.link) then return NOME_PROF[linha] end

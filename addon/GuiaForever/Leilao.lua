@@ -2300,7 +2300,7 @@ local function abaMat()
         local nome = Din.NomeItem(m.id) or "?"
         local liq, _, confiavel = Din.Leilao(m.id)
         local loja = Din.LojaPaga(m.id)
-        local prof = ns.Itens and ns.Itens.ProfissaoQueUsa and ns.Itens.ProfissaoQueUsa({ classe = 7, sub = m.sub })
+        local prof = ns.Itens and ns.Itens.ProfissaoQueUsa and ns.Itens.ProfissaoQueUsa({ id = m.id, classe = 7, sub = m.sub })
         local d = { icone = iconeItem(m.id), itemID = m.id, nome = nome .. VERDE .. "  x" .. m.qtd .. "|r", tem = m.qtd }
         if prof then
             d.sub = AMARELO .. "guarde|r  ·  sua " .. prof .. " usa"
