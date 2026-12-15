@@ -84,6 +84,16 @@ local function altura(fs)
     return 12
 end
 
+-- "O que fazer\nPor que" vira titulo e motivo. Texto antigo, de uma linha so, e cortado na primeira frase.
+function J.Separar(t)
+    t = t or ""
+    local a, b = t:match("^(.-)\n(.*)$")
+    if a then return a, b end
+    a, b = t:match("^(.-)%. (.+)$")
+    if a then return a, b end
+    return (t:gsub("%.$", "")), ""
+end
+
 J.estilo = { cor = cor, degrade = degrade, moldura = moldura, texto = texto,
     OURO = OURO, FUNDO_CIMA = FUNDO_CIMA, FUNDO_BAIXO = FUNDO_BAIXO }
 
@@ -271,7 +281,11 @@ local function criarMini()
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine(titulo and titulo:GetText() or "Guia Forever")
-        if atual and atual.texto then GameTooltip:AddLine(atual.texto, 1, 1, 1, true) end
+        if atual and atual.texto then 
+            local oQue, motivo = J.Separar(atual.texto)
+            GameTooltip:AddLine(oQue, 1, 1, 1, true)
+            if motivo ~= "" then GameTooltip:AddLine(motivo, 0.72, 0.72, 0.75, true) end
+        end
         GameTooltip:AddLine("Clique para abrir. Arraste para mover.", 0.6, 0.6, 0.6)
         GameTooltip:AddLine("Botão direito: opções.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
@@ -394,8 +408,8 @@ function J.Criar()
     fechar:SetScript("OnEnter", function(self)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine("Minimizar")
-            GameTooltip:AddLine("Vira um botãozinho. Clique nele para abrir.", 1, 1, 1)
+            GameTooltip:AddLine("Guardar a caixinha")
+            GameTooltip:AddLine("Ela vira um botãozinho. Clique nele para abrir de novo.", 1, 1, 1, true)
             GameTooltip:Show()
         end
     end)
@@ -414,9 +428,9 @@ function J.Criar()
 
     -- Tres botoezinhos de precos: lupa (pesquisa), moeda (por categoria) e papel (receitas).
     local BOTOES_PRECO = {
-        { "receitas", "Interface\\Icons\\INV_Scroll_03", "Receitas", "Receitas da sua profissão que você ainda não aprendeu, por nível, com o preço do Leilão." },
-        { "categoria", "Interface\\Icons\\INV_Misc_Coin_01", "Preço por Item", "Lista parecida com a do Leilão: escolha a categoria e veja o preço de cada item." },
-        { "pesquisa", "Interface\\Icons\\INV_Misc_Spyglass_02", "Pesquisa de Preço", "Digite o nome de um item e veja o preço." },
+        { "receitas", "Interface\\Icons\\INV_Scroll_03", "Receitas que faltam", "Veja as receitas da sua profissão que você ainda não aprendeu e quanto custam no Leilão." },
+        { "categoria", "Interface\\Icons\\INV_Misc_Coin_01", "Ver preços por tipo", "Escolha um tipo de item e veja quanto cada um está custando." },
+        { "pesquisa", "Interface\\Icons\\INV_Misc_Spyglass_02", "Procurar um preço", "Digite o nome do item e veja quanto ele custa." },
     }
     for _, bp in ipairs(BOTOES_PRECO) do
         local b = CreateFrame("Button", nil, f)
@@ -432,7 +446,7 @@ function J.Criar()
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:AddLine(bp[3])
                 GameTooltip:AddLine(bp[4], 1, 1, 1, true)
-                GameTooltip:AddLine("Preço do último Leilão visto por você ou por um amigo com o Guia; se não tiver, o do robô.", 0.7, 0.7, 0.7, true)
+                GameTooltip:AddLine("Uso o preço mais novo: o que você viu, o de um amigo ou o da Blizzard.", 0.7, 0.7, 0.7, true)
                 GameTooltip:Show()
             end
         end)
@@ -468,7 +482,7 @@ function J.Criar()
     principal = texto(f, "GameFontHighlight", LARGURA - 2 * MARGEM - ICONE - 10, 0.96, 0.95, 0.92)
     principal:SetPoint("TOPLEFT", iconeBox, "TOPRIGHT", 10, -1)
     principal:SetSpacing(2)
-    principal:SetText("Lendo seu personagem...")
+    principal:SetText("Só um instante, estou vendo como está o seu personagem.")
 
     -- Filete fraco separando o "depois".
     divisor = f:CreateTexture(nil, "ARTWORK")
@@ -501,9 +515,10 @@ function J.Criar()
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine(titulo and titulo:GetText() or "Guia")
-        GameTooltip:AddLine("Arraste com o botão esquerdo para mover.", 1, 1, 1)
-        GameTooltip:AddLine("Botão direito: esconder esta dica até o próximo nível.", 1, 1, 1)
-        GameTooltip:AddLine("O X minimiza num botãozinho. A engrenagem abre as opções.", 1, 1, 1)
+        GameTooltip:AddLine("Arraste para mudar de lugar.", 1, 1, 1)
+        GameTooltip:AddLine((atual and atual.recusar) and "Não quer este item? Clique com o botão direito e eu não falo mais dele."
+            or "Não quer ver esta dica? Clique com o botão direito e ela some até o próximo nível.", 1, 1, 1)
+        GameTooltip:AddLine("A engrenagem abre as opções.", 1, 1, 1)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function()
@@ -557,7 +572,9 @@ function J.Mostrar(recs)
     local okN, n = pcall(UnitLevel, "player")
     if okN and type(n) == "number" then nivelTxt:SetText("Nível " .. n) else nivelTxt:SetText("") end
 
-    principal:SetText(recs[1] and recs[1].texto or "")
+    -- Em cima o que fazer; embaixo, em letra mais clara, o motivo.
+    local oQue, motivo = J.Separar(recs[1] and recs[1].texto)
+    principal:SetText(oQue .. (motivo ~= "" and ("\n|cffb8b4ac" .. motivo .. "|r") or ""))
     aplicarIcone(icone, recs[1])
 
     -- O "depois" comeca abaixo do que for mais alto: icone ou texto principal.
@@ -567,13 +584,19 @@ function J.Mostrar(recs)
     divisor:SetPoint("LEFT", quadro, "LEFT", MARGEM, 0)
     divisor:SetPoint("RIGHT", quadro, "RIGHT", -MARGEM, 0)
 
-    local anterior = nil
+    local anterior, textoAnterior = nil, ""
     for i = 1, 2 do
         local s, rec = sec[i], recs[i + 1]
         if rec then
-            local prefixo = rec.ocioso and "" or "|cffc9a35aDepois:|r "
-            -- Proximos passos em uma linha curta (o texto inteiro aparece quando virar o principal).
-            s.fs:SetText(prefixo .. (rec.curto or rec.texto))
+            -- So o que fazer (o motivo aparece quando ela virar a dica de agora).
+            local t = rec.curto or (J.Separar(rec.texto))
+            local DEPOIS = "Quando der, suba "
+            local mostrado = t
+            if t:sub(1, #DEPOIS) == DEPOIS and textoAnterior:sub(1, #DEPOIS) == DEPOIS then
+                mostrado = "E também " .. t:sub(#DEPOIS + 1)
+            end
+            textoAnterior = t
+            s.fs:SetText(mostrado)
             aplicarIcone(s.ic, rec)
             s.ic:ClearAllPoints()
             if anterior then
@@ -611,6 +634,139 @@ function J.Resetar()
     aplicarPosicao()
     J.Abrir()
 end
+
+------------------------------------------------------------------------
+-- Janela de avisos, no alto da tela: material em alta e item melhor usam a mesma, um aviso por vez.
+-- a = { id (o mesmo id troca o aviso antigo), icone, titulo, texto, alta (verde) ou nao (vermelho), som, chat (texto do chat) }
+------------------------------------------------------------------------
+local quadroAviso, avisoAtual
+local filaAvisos, senhaAviso = {}, 0
+local TEMPO_AVISO, TEMPO_COM_FILA = 60, 12
+
+local function criarAviso()
+    local E = J.estilo
+    local f = CreateFrame("Button", "GuiaForeverAviso", UIParent)
+    f:SetSize(380, 54)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -150)
+    f:SetFrameStrata("HIGH")
+    local fundo = f:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints()
+    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
+    -- Borda, seta e titulo mudam de cor: verde com seta para cima (alta), vermelho com seta para baixo (queda).
+    f.borda = {}
+    local function lado(pA, pB, horizontal)
+        local t = f:CreateTexture(nil, "BORDER")
+        t:SetPoint(pA, f, pA, 0, 0)
+        t:SetPoint(pB, f, pB, 0, 0)
+        if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+        f.borda[#f.borda + 1] = t
+    end
+    lado("TOPLEFT", "TOPRIGHT", true); lado("BOTTOMLEFT", "BOTTOMRIGHT", true)
+    lado("TOPLEFT", "BOTTOMLEFT", false); lado("TOPRIGHT", "BOTTOMRIGHT", false)
+    f.icone = f:CreateTexture(nil, "ARTWORK")
+    f.icone:SetSize(34, 34)
+    f.icone:SetPoint("LEFT", 10, 0)
+    f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.seta = f:CreateTexture(nil, "ARTWORK")
+    f.seta:SetSize(14, 14)
+    f.seta:SetPoint("TOPLEFT", f, "TOPLEFT", 54, -10)
+    f.seta:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
+    f.seta:SetDesaturated(true)
+    f.titulo = E.texto(f, "GameFontNormal", 280, 1, 0.78, 0.25)
+    f.titulo:SetPoint("LEFT", f.seta, "RIGHT", 4, 0)
+    f.texto = E.texto(f, "GameFontHighlightSmall", 300)
+    f.texto:SetPoint("TOPLEFT", f.seta, "BOTTOMLEFT", 0, -5)
+    f.texto:SetSpacing(2)
+    local ok, x = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
+    if ok and x then
+        x:SetSize(24, 24)
+        x:SetPoint("TOPRIGHT", 0, 0)
+        x:SetScript("OnClick", function() J.ProximoAviso() end)
+    end
+    -- Altura conforme o texto.
+    f.Ajustar = function()
+        local h = 0
+        for _, fs in ipairs({ f.titulo, f.texto }) do
+            local a = fs:GetStringHeight()
+            h = h + 3 + (type(a) == "number" and a or 12)
+        end
+        f:SetHeight(math.max(54, h + 17))
+    end
+    f.Pintar = function(alta)
+        local r, g, b = 1, 0.3, 0.3
+        if alta then r, g, b = 0.3, 0.9, 0.4 end
+        for _, t in ipairs(f.borda) do t:SetColorTexture(r, g, b, 1) end
+        f.titulo:SetTextColor(r, g, b)
+        f.seta:SetVertexColor(r, g, b)
+        f.seta:SetDesaturated(true)
+        f.seta:SetTexture(alta and "Interface\\Buttons\\Arrow-Up-Up" or "Interface\\Buttons\\Arrow-Down-Up")
+        -- Aviso de vender: dourado, com uma moeda no lugar da seta.
+        if alta == "moeda" then
+            for _, t in ipairs(f.borda) do t:SetColorTexture(1, 0.78, 0.25, 1) end
+            f.titulo:SetTextColor(1, 0.78, 0.25)
+            f.seta:SetDesaturated(false)
+            f.seta:SetVertexColor(1, 1, 1)
+            f.seta:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
+        end
+    end
+    f:SetScript("OnClick", function() J.ProximoAviso() end)
+    f:Hide()
+    return f
+end
+
+local function fecharDepois(segundos)
+    if not C_Timer then return end
+    local minha = senhaAviso
+    C_Timer.After(segundos, function() if minha == senhaAviso and avisoAtual then J.ProximoAviso() end end)
+end
+
+local function abrirAviso(a)
+    quadroAviso = quadroAviso or criarAviso()
+    avisoAtual = a
+    senhaAviso = senhaAviso + 1
+    local f = quadroAviso
+    f.icone:SetTexture(a.icone or 134400)
+    pcall(f.Pintar, a.alta)
+    f.titulo:SetText(a.titulo)
+    f.texto:SetText(a.texto)
+    pcall(f.Ajustar)
+    f:Show()
+    if a.som and PlaySound then pcall(PlaySound, a.som) end
+    fecharDepois(#filaAvisos > 0 and TEMPO_COM_FILA or TEMPO_AVISO)
+end
+
+function J.ProximoAviso()
+    avisoAtual = nil
+    senhaAviso = senhaAviso + 1
+    local a = table.remove(filaAvisos, 1)
+    if a then abrirAviso(a) elseif quadroAviso then quadroAviso:Hide() end
+end
+
+function J.Aviso(a)
+    if not a or not a.titulo then return false end
+    -- Fica escrito no chat, com a hora: quem nao estava olhando acha depois.
+    pcall(function()
+        local hora = type(date) == "function" and date("%H:%M") or ""
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffc740Guia|r " .. hora .. "  " .. (a.chat or (a.titulo .. ". " .. a.texto)))
+    end)
+    if avisoAtual and avisoAtual.id ~= a.id then
+        for k, b in ipairs(filaAvisos) do
+            if b.id == a.id then filaAvisos[k] = a return true end
+        end
+        filaAvisos[#filaAvisos + 1] = a
+        fecharDepois(TEMPO_COM_FILA)
+        return true
+    end
+    abrirAviso(a)
+    return true
+end
+
+-- O assunto do aviso acabou (vestiu o item, desligou a opcao...): tira da tela e da fila.
+function J.FecharAviso(id)
+    for k = #filaAvisos, 1, -1 do if filaAvisos[k].id == id then table.remove(filaAvisos, k) end end
+    if avisoAtual and avisoAtual.id == id then J.ProximoAviso() end
+end
+J.AvisoAtual = function() return avisoAtual, #filaAvisos end
 
 ------------------------------------------------------------------------
 -- Aviso de mana baixa.
@@ -685,7 +841,7 @@ local function criarAviso()
     fs:SetPoint("LEFT", ic, "RIGHT", 8, 0)
     fs:SetPoint("RIGHT", f, "RIGHT", -MARGEM, 0)
     fs:SetJustifyH("LEFT")
-    fs:SetText("|cff8cc4ffMana baixa.|r Beba água antes de puxar o próximo.")
+    fs:SetText("|cff8cc4ffSua mana está baixa.|r Beba água antes da próxima luta.")
     f:SetAlpha(0)
     return f
 end

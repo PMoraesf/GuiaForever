@@ -218,7 +218,7 @@ local function criar()
 
     local titulo = E.texto(janela, "GameFontNormal", nil, 1, 0.78, 0.25)
     titulo:SetPoint("TOPLEFT", 12, -10)
-    titulo:SetText("EM ALTA NO LEILÃO")
+    titulo:SetText("Em alta no Leilão")
     janela.idade = E.texto(janela, "GameFontDisableSmall", nil)
     janela.idade:SetPoint("TOPRIGHT", -30, -12)
     local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
@@ -271,6 +271,12 @@ local function criar()
         linhas[k] = b
     end
     janela.rodape = E.texto(janela, "GameFontDisableSmall", LARGURA - 24)
+end
+
+-- "Temperos Suaves subiram", "Couro Leve subiu": o verbo acompanha o nome do item.
+function R.NoPlural(nome)
+    local p = tostring(nome or ""):match("^(%S+)") or ""
+    return p:sub(-1) == "s" and p ~= "Lápis"
 end
 
 -- O preco mais novo de um item: o que voce viu agora no Leilao, depois o de um amigo
@@ -372,10 +378,8 @@ local function haQuanto(t)
     return "há " .. math.floor(min / 60) .. " h"
 end
 
-local aviso   -- o quadro do aviso de alta (criado mais abaixo)
-
 function R.EsconderAviso()
-    if aviso then aviso:Hide() end
+    if ns.Janela and ns.Janela.FecharAviso then ns.Janela.FecharAviso("alta") end
 end
 
 function R.Mostrar(forcar)
@@ -404,13 +408,13 @@ function R.Mostrar(forcar)
         if x then
             local okI, icone = pcall(C_Item.GetItemIconByID, x.id)
             b.icone:SetTexture(okI and icone or 134400)
-            b.nome:SetText((Din.NomeItem(x.id) or ("item " .. x.id)) .. "|cff9a9aa2  x" .. x.tem .. "|r")
+            b.nome:SetText((Din.NomeItem(x.id) or ("item " .. x.id)) .. (x.tem > 1 and ("|cff9a9aa2  (" .. x.tem .. ")|r") or ""))
             local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
-            b.sub:SetText("|cffffc740+" .. subiu .. "%|r  ·  normal " .. moedas(x.base))
+            b.sub:SetText("|cffffc740Subiu " .. subiu .. "%|r, normal " .. moedas(x.base))
             b.valor:SetText(moedas(x.preco))
             local recebe = math.floor(x.preco * x.tem * 0.95)
             total = total + recebe
-            b.valor2:SetText("|cff66ff66~" .. moedas(recebe) .. "|r")
+            b.valor2:SetText("|cff66ff66recebe " .. moedas(recebe) .. "|r")
             b:Show()
         else
             b:Hide()
@@ -420,9 +424,9 @@ function R.Mostrar(forcar)
     local y = -36 - n * ALT_LINHA - 6
     local rod
     if #lista == 0 then
-        rod = "Nenhum material seu em alta agora."
+        rod = "Nada em alta agora. Eu aviso quando algum material seu subir."
     else
-        rod = "Vendendo tudo: |cff66ff66" .. moedas(total) .. "|r. Anuncie pelo Mercado, no Leilão."
+        rod = "É uma boa hora para vender." .. (#lista > 1 and (" Com tudo, você recebe |cff66ff66" .. moedas(total) .. "|r.") or "")
     end
     local agoraEm = {}
     for _, x in ipairs(lista) do agoraEm[x.id] = true end
@@ -463,8 +467,8 @@ function R.Mostrar(forcar)
     if gt and gt > (quando or 0) then quando, quem = gt, gde end
     if quando and GetServerTime then
         local min = math.max(0, math.floor((GetServerTime() - quando) / 60))
-        janela.idade:SetText((min < 60 and (min .. " min atrás") or (math.floor(min / 60) .. " h atrás"))
-            .. (quem and (" (" .. quem .. ")") or ""))
+        janela.idade:SetText((min < 1 and "agora há pouco" or (min < 60 and ("há " .. min .. " min") or ("há " .. math.floor(min / 60) .. " h")))
+            .. (quem and (", por " .. quem) or ""))
     end
     R.Posicionar()
     janela:Show()
@@ -505,64 +509,20 @@ end
 -- Aviso no meio da tela: so quando um material seu ENTRA em alta (uma vez por alta).
 -- O jogo so le precos novos ao entrar, no /reload ou ao abrir o Leilao: e nessas horas que avisa.
 ------------------------------------------------------------------------
-local function criarAviso()
-    local E = ns.Janela and ns.Janela.estilo
-    if not E then return nil end
-    local f = CreateFrame("Button", "GuiaForeverAvisoAlta", UIParent)
-    f:SetSize(380, 54)
-    f:SetPoint("TOP", UIParent, "TOP", 0, -150)
-    f:SetFrameStrata("HIGH")
-    local fundo = f:CreateTexture(nil, "BACKGROUND")
-    fundo:SetAllPoints()
-    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
-    -- Borda, seta e titulo mudam de cor: verde com seta para cima (alta), vermelho com seta para baixo (queda).
-    f.borda = {}
-    local function lado(pA, pB, horizontal)
-        local t = f:CreateTexture(nil, "BORDER")
-        t:SetPoint(pA, f, pA, 0, 0)
-        t:SetPoint(pB, f, pB, 0, 0)
-        if horizontal then t:SetHeight(1) else t:SetWidth(1) end
-        f.borda[#f.borda + 1] = t
-    end
-    lado("TOPLEFT", "TOPRIGHT", true); lado("BOTTOMLEFT", "BOTTOMRIGHT", true)
-    lado("TOPLEFT", "BOTTOMLEFT", false); lado("TOPRIGHT", "BOTTOMRIGHT", false)
-    f.icone = f:CreateTexture(nil, "ARTWORK")
-    f.icone:SetSize(34, 34)
-    f.icone:SetPoint("LEFT", 10, 0)
-    f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    f.seta = f:CreateTexture(nil, "ARTWORK")
-    f.seta:SetSize(14, 14)
-    f.seta:SetPoint("TOPLEFT", f.icone, "TOPRIGHT", 10, 0)
-    f.seta:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
-    f.seta:SetDesaturated(true)
-    f.titulo = E.texto(f, "GameFontNormal", 280, 1, 0.78, 0.25)
-    f.titulo:SetPoint("LEFT", f.seta, "RIGHT", 4, 0)
-    f.texto = E.texto(f, "GameFontHighlightSmall", 300)
-    f.texto:SetPoint("BOTTOMLEFT", f.icone, "BOTTOMRIGHT", 10, 0)
-    local ok, x = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
-    if ok and x then
-        x:SetSize(24, 24)
-        x:SetPoint("TOPRIGHT", 0, 0)
-        x:SetScript("OnClick", function() f:Hide() end)
-    end
-    f.Pintar = function(alta)
-        local r, g, b = 1, 0.3, 0.3
-        if alta then r, g, b = 0.3, 0.9, 0.4 end
-        for _, t in ipairs(f.borda) do t:SetColorTexture(r, g, b, 1) end
-        f.titulo:SetTextColor(r, g, b)
-        f.seta:SetVertexColor(r, g, b)
-        f.seta:SetTexture(alta and "Interface\\Buttons\\Arrow-Up-Up" or "Interface\\Buttons\\Arrow-Down-Up")
-    end
-    f:SetScript("OnClick", function(self) self:Hide() end)
-    f:Hide()
-    return f
+-- Mostra na janela de avisos do Guia (a mesma do item melhor, com fila).
+local function mostrarAviso(id, alta, titulo, texto)
+    local J = ns.Janela
+    if not (J and J.Aviso) then return false end
+    local ok, icone = pcall(C_Item.GetItemIconByID, id)
+    return J.Aviso({ id = "alta", icone = ok and icone or 134400, titulo = titulo, texto = texto, alta = alta,
+        som = (not ns.Ligado or ns.Ligado("alta_som")) and ((SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) or nil }) and true or false
 end
 
 -- Material que a sua profissao usa: o aviso recomenda vender do mesmo jeito, mas marca em vermelho.
 function R.MarcaProfissao(id)
     local It = ns.Itens
     local prof = It and It.ProfissaoDoItem and It.ProfissaoDoItem(id)
-    if prof then return "  |cffff4040(Item da profissão: " .. prof .. ")|r" end
+    if prof then return " |cffff7a5eÉ material de " .. prof .. ".|r" end
     return ""
 end
 
@@ -618,53 +578,22 @@ function R.AvisarAltas(lista)
         end
     end
     if #novos == 0 and #quedas == 0 then return false end
-    aviso = aviso or criarAviso()
-    if not aviso then return false end
     local Din = ns.Dinheiro
     if #novos == 0 then
         local q = quedas[1]
-        local okQ, iconeQ = pcall(C_Item.GetItemIconByID, q.id)
-        aviso.icone:SetTexture(okQ and iconeQ or 134400)
         local nomeQ = (Din and Din.NomeItem(q.id)) or ("item " .. q.id)
-        pcall(aviso.Pintar, false)
-        aviso.titulo:SetText(#quedas == 1 and "CAINDO NO LEILÃO" or (#quedas .. " MATERIAIS SEUS CAINDO"))
         -- Saiu da alta mas ainda acima do normal: diz isso com todas as letras (ainda vale vender).
         local acima = q.base and q.base > 0 and math.floor((q.preco / q.base - 1) * 100 + 0.5) or 0
-        local detalhe = q.saiu and (acima >= 3
-            and ("caiu para " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. "), ainda |cffffc740+" .. acima .. "%|r do normal: venda logo")
-            or ("voltou ao normal, agora " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. ")"))
-            or ("caiu para " .. moedas(q.preco) .. " (estava " .. moedas(q.antes) .. "), ainda |cffffc740+"
-                .. math.floor((q.preco / q.base - 1) * 100 + 0.5) .. "%|r: venda agora")
-        aviso.texto:SetText(nomeQ .. "  ·  " .. detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and ("  |cff9a9aa2e mais " .. (#quedas - 1) .. "|r") or ""))
-        aviso:Show()
-        if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
-        -- Fica 60 s (antes 12: quem nao estava olhando perdia) e fica escrito no chat, com a hora.
-    if C_Timer then C_Timer.After(60, function() if aviso then aviso:Hide() end end) end
-    pcall(function()
-        local hora = type(date) == "function" and date("%H:%M") or ""
-        DEFAULT_CHAT_FRAME:AddMessage("|cffffc740Guia|r " .. hora .. "  " .. tostring(aviso.titulo:GetText() or "")
-            .. ": " .. tostring(aviso.texto:GetText() or ""))
-    end)
-        return true
+        local detalhe = "Foi de " .. moedas(q.antes) .. " para " .. moedas(q.preco)
+            .. (acima >= 3 and ", mas ainda está acima do normal. Se quiser vender, é melhor não esperar." or ". Voltou ao preço de sempre.")
+        return mostrarAviso(q.id, false, nomeQ .. (R.NoPlural(nomeQ) and " caíram de preço" or " caiu de preço"),
+            detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and (" Mais " .. (#quedas - 1) .. (#quedas == 2 and " material seu também caiu." or " materiais seus também caíram.")) or ""))
     end
     local x = novos[1]
-    local okI, icone = pcall(C_Item.GetItemIconByID, x.id)
-    aviso.icone:SetTexture(okI and icone or 134400)
-    local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
     local nome = (Din and Din.NomeItem(x.id)) or ("item " .. x.id)
-    pcall(aviso.Pintar, true)
-    aviso.titulo:SetText(#novos == 1 and "EM ALTA NO LEILÃO" or (#novos .. " MATERIAIS SEUS EM ALTA"))
-    aviso.texto:SetText(nome .. " |cff4de666+" .. subiu .. "%|r  ·  " .. moedas(x.preco) .. R.MarcaProfissao(x.id) .. (#novos > 1 and ("  |cff9a9aa2e mais " .. (#novos - 1) .. "|r") or ""))
-    aviso:Show()
-    if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
-    -- Fica 60 s (antes 12: quem nao estava olhando perdia) e fica escrito no chat, com a hora.
-    if C_Timer then C_Timer.After(60, function() if aviso then aviso:Hide() end end) end
-    pcall(function()
-        local hora = type(date) == "function" and date("%H:%M") or ""
-        DEFAULT_CHAT_FRAME:AddMessage("|cffffc740Guia|r " .. hora .. "  " .. tostring(aviso.titulo:GetText() or "")
-            .. ": " .. tostring(aviso.texto:GetText() or ""))
-    end)
-    return true
+    return mostrarAviso(x.id, true, nome .. (R.NoPlural(nome) and " subiram de preço" or " subiu de preço"),
+        "É uma boa hora para vender. Agora custa " .. moedas(x.preco) .. ", e o normal é " .. moedas(x.base) .. "."
+            .. R.MarcaProfissao(x.id) .. (#novos > 1 and (" Mais " .. (#novos - 1) .. (#novos == 2 and " material seu também subiu." or " materiais seus também subiram.")) or ""))
 end
 
 ------------------------------------------------------------------------
@@ -754,6 +683,15 @@ local function criarJanelaAcao()
     f.texto:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
     f.conselho = E.texto(f, "GameFontHighlightSmall", 310)
     f.conselho:SetPoint("TOPLEFT", f.texto, "BOTTOMLEFT", 0, -3)
+    -- Altura conforme o texto.
+    f.Ajustar = function()
+        local h = 0
+        for _, fs in ipairs({ f.titulo, f.texto, f.conselho }) do
+            local a = fs:GetStringHeight()
+            h = h + 3 + (type(a) == "number" and a or 12)
+        end
+        f:SetHeight(math.max(54, h + 17))
+    end
     f:SetScript("OnClick", function(self) self:Hide() end)
     f:Hide()
     return f
@@ -773,9 +711,10 @@ function R.MostrarAcao(forcar)
             janelaAcao = janelaAcao or criarJanelaAcao()
             if janelaAcao then
                 janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
-                janelaAcao.titulo:SetText("MERCADO DE AÇÕES")
-                janelaAcao.texto:SetText("Ainda juntando preços: " .. dias .. " de 5 dias de Leilão guardados.")
-                janelaAcao.conselho:SetText("|cff9a9aa2Com 5 dias o Guia escolhe o item e começa a avisar. Clique para fechar.|r")
+                janelaAcao.titulo:SetText("Ainda estou juntando preços")
+                janelaAcao.texto:SetText("Já tenho " .. dias .. " de 5 dias de Leilão.")
+                janelaAcao.conselho:SetText("Com 5 dias, escolho o melhor item e aviso quando comprar e vender.")
+                pcall(janelaAcao.Ajustar)
                 janelaAcao:Show()
             elseif ns.Dizer then
                 ns.Dizer("Mercado de Ações: " .. dias .. " de 5 dias de Leilão guardados. Com 5 dias o Guia escolhe o item e começa a avisar.")
@@ -802,22 +741,27 @@ function R.MostrarAcao(forcar)
     if not janelaAcao then return false end
     local okI, icone = pcall(C_Item.GetItemIconByID, id)
     janelaAcao.icone:SetTexture(okI and icone or 134400)
-    local pct = math.floor(math.abs(s.var) * 100 + 0.5)
-    local varTxt = (s.var >= 0 and ("|cffffc740+" .. pct .. "%|r") or ("|cff66ccff-" .. pct .. "%|r"))
-    janelaAcao.titulo:SetText(antes and ("ITEM DO MERCADO DE AÇÕES ALTERADO: " .. nomeDe(id)) or ("MERCADO DE AÇÕES: " .. nomeDe(id)))
-    janelaAcao.texto:SetText("agora " .. moedas(s.preco) .. " " .. varTxt .. "  ·  normal " .. moedas(s.normal)
-        .. (s.de and ("  |cff9a9aa2(" .. s.de .. ")|r") or ""))
-    local c
+    local nomeA = nomeDe(id)
+    local plural = R.NoPlural(nomeA)
+    local t, c
     if s.sinal == "compre" then
-        c = "|cff66ff66COMPRE|r: revendendo no normal, sobra ~" .. moedas(s.lucro) .. " cada (já tirados os 5% do Leilão)."
+        t = "Compre " .. nomeA
+        c = "Revendendo no preço normal, você lucra |cff9fd67f" .. moedas(s.lucro) .. "|r em cada um, já sem a taxa do Leilão."
+    elseif s.sinal == "venda" and s.tem > 0 then
+        t = "Venda " .. nomeA
+        c = "Vendendo " .. (s.tem == 1 and "a unidade que você tem" or ("as " .. s.tem .. " unidades que você tem")) .. ", você recebe |cff9fd67f" .. moedas(math.floor(s.preco * s.tem * 0.95)) .. "|r."
     elseif s.sinal == "venda" then
-        c = s.tem > 0 and ("|cffffc740VENDA|r as " .. s.tem .. " que você tem: ~" .. moedas(math.floor(s.preco * s.tem * 0.95)) .. ".")
-            or "|cffffc740Caro agora|r: não compre. Espere voltar ao normal."
+        t = nomeA .. (plural and " estão caros agora" or " está caro agora")
+        c = "Espere o preço voltar ao normal para comprar."
     else
-        c = "|cff9a9aa2ESPERE|r: perto do normal. O Guia avisa quando cair ou subir 10%."
+        t = "Estou de olho em " .. nomeA
+        c = "O preço está perto do normal. Eu aviso quando valer a pena comprar ou vender."
     end
-    if antes then c = "Antes era " .. nomeDe(antes) .. ". " .. c end
+    if antes then c = "Antes eu acompanhava " .. nomeDe(antes) .. ". " .. c end
+    janelaAcao.titulo:SetText(t)
+    janelaAcao.texto:SetText("Agora custa " .. moedas(s.preco) .. ", e o normal é " .. moedas(s.normal) .. ".")
     janelaAcao.conselho:SetText(c)
+    pcall(janelaAcao.Ajustar)
     janelaAcao:Show()
     if not forcar then
         if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
@@ -844,6 +788,7 @@ local jpCab = {}
 local nomesPedidos = {}
 local nomesGuardados = {}  -- id -> nome (uma vez achado, nao some mais: a lista nao fica pulando)
 local cacheItens = nil   -- { {id, tipo, subtipo, icone, classe, sub}, ... }
+local lendoReceitas = false   -- ainda falta o jogo mostrar o nivel de alguma receita
 local cacheReceita = {}  -- id -> { conhecida, nivel } (limpo a cada vez que a janela abre)
 
 local function infoInstant(id)
@@ -962,7 +907,33 @@ local function carregarNomes()
     lote()
 end
 
+-- Nivel de pericia que a dica da receita pede, ou nil enquanto o jogo nao mostrou essa linha.
+local VEZES_RECEITA, passoReceita = 20, 0
+local function nivelDaReceita(id, nomeProf)
+    if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return 0 end
+    local ok, d = pcall(C_TooltipInfo.GetItemByID, id)
+    if not ok or type(d) ~= "table" or type(d.lines) ~= "table" or not nomeProf then return nil end
+    for k, l in ipairs(d.lines) do
+        local tx = l and l.leftText
+        if type(tx) == "string" and tx:find(nomeProf, 1, true) then
+            local n = tx:match("%((%d+)%)")
+            if n then
+                -- Logo abaixo, em vermelho, o que mais ela exige (ex.: "Requer Forja de Armas", uma reputacao).
+                local p = d.lines[k + 1]
+                local c, outro = p and p.leftColor, p and p.leftText
+                local falta
+                if type(c) == "table" and type(c.r) == "number" and type(outro) == "string" and outro ~= ""
+                    and c.r > 0.9 and (c.g or 1) < 0.4 and (c.b or 1) < 0.4
+                    and not (type(ITEM_SPELL_KNOWN) == "string" and outro:find(ITEM_SPELL_KNOWN, 1, true)) then falta = outro end
+                return tonumber(n), falta
+            end
+        end
+    end
+end
+R.NivelDaReceita = nivelDaReceita
+
 -- Receitas das suas profissoes que voce ainda nao aprendeu: { item, nivel (pericia), pode (ja da para aprender) }.
+-- Segundo valor: quantas o jogo ainda nao carregou (sem o nivel, o Guia nao diz que da para aprender).
 local function receitasQueFaltam()
     local It = ns.Itens
     if not It or not It.MinhasProfs then return {} end
@@ -979,44 +950,44 @@ local function receitasQueFaltam()
             end
         end
     end
-    local t = {}
+    local t, lendo, perguntas = {}, 0, 0
+    passoReceita = passoReceita + 1
     for _, x in ipairs(itensComPreco()) do
         local linha = x.classe == CLASSE_RECEITA and It.ProfDaReceita and It.ProfDaReceita[x.sub]
         if linha and profs[linha] then
             local link = "item:" .. x.id
             local cr = cacheReceita[x.id]
-            if not cr then
-                cr = { conhecida = It.ReceitaConhecida and It.ReceitaConhecida(link) or false }
-                cacheReceita[x.id] = cr
-            end
-            if not cr.conhecida then
-                local nivel = cr.nivel or 0
-                if not cr.nivel and C_TooltipInfo and C_TooltipInfo.GetItemByID then
-                    local ok, d = pcall(C_TooltipInfo.GetItemByID, x.id)
-                    if ok and type(d) == "table" and type(d.lines) == "table" then
-                        local nomeProf = It.NomeProf and It.NomeProf[linha]
-                        for _, l in ipairs(d.lines) do
-                            local tx = l and l.leftText
-                            if type(tx) == "string" and nomeProf and tx:find(nomeProf, 1, true) then
-                                local n = tx:match("%((%d+)%)")
-                                if n then nivel = tonumber(n); break end
-                            end
-                        end
+            if not cr then cr = { vezes = 0, passo = -9 }; cacheReceita[x.id] = cr end
+            -- A dica do jogo chega aos pedacos: so vale quando traz "Requer <profissao> (nivel)". Antes disso,
+            -- pergunta de novo mais tarde (poucas por vez, para nao travar o jogo). Nunca guarda resposta vazia.
+            if not cr.lida and cr.vezes < VEZES_RECEITA then
+                if perguntas < 40 and passoReceita - cr.passo >= 2 then
+                    perguntas = perguntas + 1
+                    cr.vezes, cr.passo = cr.vezes + 1, passoReceita
+                    local nivel, falta = nivelDaReceita(x.id, It.NomeProf and It.NomeProf[linha])
+                    if nivel then
+                        cr.lida, cr.nivel, cr.falta = true, nivel, falta
+                        cr.conhecida = It.ReceitaConhecida and It.ReceitaConhecida(link) or false
                     end
                 end
-                cr.nivel = nivel
-                t[#t + 1] = { x = x, nivel = nivel, pode = nivel <= (niveis[linha] or 0), prof = It.NomeProf and It.NomeProf[linha] }
+            end
+            if cr.lida then
+                if not cr.conhecida then
+                    t[#t + 1] = { x = x, nivel = cr.nivel, pode = cr.nivel <= (niveis[linha] or 0) and not cr.falta, falta = cr.falta, prof = It.NomeProf and It.NomeProf[linha] }
+                end
+            elseif cr.vezes < VEZES_RECEITA then
+                lendo = lendo + 1
             end
         end
     end
     table.sort(t, function(a, b) if a.nivel ~= b.nivel then return a.nivel < b.nivel end return a.x.id < b.x.id end)
-    return t
+    return t, lendo
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
 -- Monta a lista da aba atual: cada linha { id, icone, nome, preco, fonte, cor, voltar/abrir }.
 local function montarLista()
-    local lista = {}
+    local lista, rodape = {}, {}
     local function linhaItem(x, extra, corNome, nivel, prof)
         local preco, fonte, apagado = R.LinhaPreco(x.id)
         lista[#lista + 1] = { id = x.id, icone = x.icone, nome = nomeDe(x.id) or ("item " .. x.id), preco = preco,
@@ -1063,13 +1034,27 @@ local function montarLista()
             for k, l in ipairs(resto) do lista[ini + k] = l end
         end
     else
-        local rs = receitasQueFaltam()
-        if #rs == 0 then
-            lista[1] = { titulo = "Nenhuma receita da sua profissão para aprender no Leilão agora." }
-        end
+        -- So o que ja da para aprender. O resto vira uma linha por profissao, no fim (pedido do Davi).
+        local rs, lendo = receitasQueFaltam()
+        lendoReceitas = lendo > 0
+        local depois, profs = {}, {}
         for _, r in ipairs(rs) do
-            linhaItem(r.x, (r.prof and (r.prof .. " ") or "") .. (r.nivel > 0 and ("nível " .. r.nivel) or "") .. (r.pode and "" or " (ainda não)"),
-                r.pode and nil or { 0.6, 0.6, 0.6 }, r.nivel, r.prof)
+            if r.pode then
+                linhaItem(r.x, (r.prof and (r.prof .. " ") or "") .. (r.nivel > 0 and ("nível " .. r.nivel) or ""), nil, r.nivel, r.prof)
+            else
+                local p = r.prof or "Profissão"
+                if not depois[p] then depois[p] = { n = 0 }; profs[#profs + 1] = p end   -- rs ja vem do menor nivel
+                depois[p].n = depois[p].n + 1
+                if not r.falta then depois[p].nivel = depois[p].nivel or r.nivel end
+            end
+        end
+        if #lista == 0 and lendo == 0 then
+            lista[1] = { titulo = "Nenhuma para aprender agora.", fonte = "Veja também o instrutor." }
+        end
+        table.sort(profs)
+        if lendo > 0 then rodape[1] = { titulo = "Lendo mais receitas..." } end
+        for _, p in ipairs(profs) do
+            rodape[#rodape + 1] = { titulo = p .. ": mais " .. depois[p].n .. " para depois", fonte = depois[p].nivel and ("a próxima no nível " .. depois[p].nivel) or "pedem algo além do nível" }
         end
     end
     -- Dois itens com o mesmo nome (versoes diferentes): mostra o nivel do item para diferenciar.
@@ -1081,8 +1066,11 @@ local function montarLista()
             if nv then l.nome = l.nome .. "  |cff8a857c(nível " .. nv .. ")|r" end
         end
     end
-    return R.Ordenar(lista, jpAba == "receitas")
+    lista = R.Ordenar(lista, jpAba == "receitas")
+    for _, l in ipairs(rodape) do lista[#lista + 1] = l end
+    return lista
 end
+R.MontarLista = montarLista
 
 function R.NivelDoItem(id)
     if C_Item and C_Item.GetDetailedItemLevelInfo then
@@ -1320,14 +1308,22 @@ local function criarJanelaPrecos()
     local pendente = false
     f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-    f:SetScript("OnEvent", function()
+    -- Aprendeu uma receita ou subiu a pericia: a lista muda na hora.
+    pcall(f.RegisterEvent, f, "NEW_RECIPE_LEARNED")
+    pcall(f.RegisterEvent, f, "SKILL_LINES_CHANGED")
+    f:SetScript("OnEvent", function(_, evento)
+        if evento == "NEW_RECIPE_LEARNED" or evento == "SKILL_LINES_CHANGED" then cacheReceita = {} end
         if pendente or not f:IsShown() then return end
         pendente = true
         C_Timer.After(0.5, function() pendente = false; if f:IsShown() then pintar() end end)
     end)
-    local passou = 0
+    local passou, passouR = 0, 0
     f:SetScript("OnUpdate", function(_, dt)
-        passou = passou + dt
+        passou, passouR = passou + dt, passouR + dt
+        if passouR >= 0.4 then
+            passouR = 0
+            if jpAba == "receitas" and lendoReceitas then pintar() end
+        end
         if passou < 1.5 then return end
         passou = 0
         local L = ns.Leilao

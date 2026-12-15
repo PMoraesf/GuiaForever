@@ -95,7 +95,7 @@ function G.ProtecoesFaltando()
                     local ok, t = pcall(C_Spell.GetSpellTexture, usar)
                     if ok then icone = t end
                 end
-                lista[#lista + 1] = { texto = "Ative " .. (Det.NomeMagia(usar) or "sua proteção") .. (p.extra or "") .. ".", icone = icone }
+                lista[#lista + 1] = { texto = "Use " .. (Det.NomeMagia(usar) or "sua proteção") .. (p.extra or ""), icone = icone }
             end
         end
     end
@@ -264,7 +264,11 @@ function G.Gerar()
     local recs = {}
     local function add(chave, prio, texto, fixa, icone, curto)
         if ns.Opcoes and not ns.Opcoes.RecPermitida(chave) then return end
+        -- Escondida com o botao direito: volta no proximo nivel.
+        local escondida = type(MagoGuiaCharDB) == "table" and MagoGuiaCharDB.dispensadas and MagoGuiaCharDB.dispensadas[chave]
+        if escondida and not fixa and chave ~= "tudo_ok" and escondida == nivel() then return end
         recs[#recs + 1] = { chave = chave, prio = prio, texto = texto, fixa = fixa, icone = icone, curto = curto }
+        return recs[#recs]
     end
     local classe = nomeClasseInstrutor()
     local n = nivel()
@@ -274,30 +278,30 @@ function G.Gerar()
     if livres > 0 then
         local nome, rank, max = G.ProximoTalento()
         if nome then
-            add("talento", 85, "Coloque o ponto de talento em " .. nome .. (max and max > 1 and (" (fica " .. rank .. "/" .. max .. ")") or "")
-                .. ". Aperte N para abrir os talentos.")
+            add("talento", 85, "Coloque um ponto em " .. nome .. "\n" .. (livres > 1 and ("Você tem " .. livres .. " pontos livres. ") or "Você ganhou um ponto. ")
+                .. "Aperte N para abrir os talentos." .. (max and max > 1 and (" Este talento vai ficar " .. rank .. " de " .. max .. ".") or ""))
         else
-            add("talento", 85, "Você tem " .. livres .. (livres == 1 and " ponto" or " pontos") .. " de talento livre. Aperte N para colocar.")
+            add("talento", 85, (livres == 1 and "Use seu ponto de talento" or ("Use seus " .. livres .. " pontos de talento")) .. "\nAperte N para abrir os talentos.")
         end
     end
 
     -- Instrutor
     local pend, custo = G.Pendentes()
     if not pend then
-        if n >= 2 then add("instrutor_novas", 60, "Visite o instrutor de " .. classe .. " uma vez: o Guia lê a janela dele e passa a avisar cada habilidade nova.") end
+        if n >= 2 then add("instrutor_novas", 60, "Converse com o instrutor de " .. classe .. "\nDepois da primeira visita, eu aviso sempre que houver habilidade nova para você.") end
     elseif #pend > 0 then
-        local texto = "Vá ao instrutor de " .. classe .. ". " .. (#pend == 1 and "Habilidade nova: " or "Habilidades novas: ") .. juntar(pend, 3) .. "."
+        local texto = "Passe no instrutor de " .. classe .. "\nVocê já pode aprender " .. juntar(pend, 3) .. "."
         if custo > 0 then
-            texto = texto .. " Custa " .. moedas(custo) .. "."
+            texto = texto .. " Vai custar " .. moedas(custo) .. "."
             local okM, tenho = chamar(GetMoney)
             if okM and type(tenho) == "number" and tenho < custo then
-                texto = texto .. " Você tem " .. moedas(tenho) .. ": venda seus itens antes."
+                texto = texto .. " Você tem " .. moedas(tenho) .. ", então venda alguma coisa antes."
             end
         end
         add("instrutor_novas", 80, texto)
     else
         local prox = G.ProximoNivel()
-        if prox then add("prox_instrutor", 10, "Próxima habilidade nova no nível " .. prox .. ".", nil) end
+        if prox then add("prox_instrutor", 10, "Continue subindo de nível\nNo nível " .. prox .. " você aprende uma habilidade nova.", nil) end
     end
 
     -- Montaria
@@ -306,9 +310,9 @@ function G.Gerar()
         local ouro = okM and math.floor((cobre or 0) / 10000) or 0
         local okMont, montado = chamar(IsMounted)
         if n >= NIVEL_MONTARIA and ouro >= OURO_MONTARIA then
-            add("montaria", 46, "Você já pode ter montaria. Vá ao instrutor de montaria da sua raça e compre a sua.")
+            add("montaria", 46, "Compre sua montaria\nVocê já tem nível e ouro para isso. Procure o instrutor de montaria da sua raça.")
         elseif ouro < OURO_MONTARIA then
-            add("meta_montaria", 20, "Meta da montaria no nível " .. NIVEL_MONTARIA .. ": faltam " .. (OURO_MONTARIA - ouro) .. " de ouro (você tem " .. ouro .. ").")
+            add("meta_montaria", 20, "Vá juntando ouro para a montaria\nFaltam " .. (OURO_MONTARIA - ouro) .. " de ouro. Ela " .. (n >= NIVEL_MONTARIA and "já está liberada para você." or ("chega no nível " .. NIVEL_MONTARIA .. ".")))
         end
     end
 
@@ -326,51 +330,49 @@ function G.Gerar()
         local okC, comida, bebida = pcall(G.ComidaBebida)
         if okC and comida then
             if G.UsaMana() and bebida < 5 then
-                add("agua", 55, "Pouca bebida na bolsa (" .. bebida .. "). Compre água no taverneiro: ela recupera a mana.")
+                add("agua", 55, "Compre água\n" .. (bebida == 0 and "A sua acabou. " or ("Você só tem " .. bebida .. ". ")) .. "O taverneiro vende, e ela recupera sua mana.")
             end
             if comida < 5 then
-                add("comida", 50, "Pouca comida na bolsa (" .. comida .. "). Compre no taverneiro ou cozinhe: ela recupera a vida.")
+                add("comida", 50, "Arrume comida\n" .. (comida == 0 and "A sua acabou. " or ("Você só tem " .. comida .. ". ")) .. "O taverneiro vende, e ela recupera sua vida.")
             end
         end
     end
 
     -- Dinheiro: vender, leiloar, desencantar
     if ns.Itens then
+        local roupa = ns.Itens.DicaRoupa and ns.Itens.DicaRoupa(n)
         local ok, it = pcall(ns.Itens.Analisar, n)
+        if roupa then add("roupa", 40, roupa, false, "Interface\\Icons\\INV_Chest_Cloth_17") end
         if ok and type(it) == "table" then
-            if #it.equipar > 0 then
-                local x = it.equipar[1]
-                local texto = "Equipe " .. x.nome .. ((x.texto and x.texto ~= "") and (" (" .. x.texto .. ")") or "") .. ": é melhor que o seu. Clique com o botão direito nele na bolsa."
-                if #it.equipar > 1 then texto = texto .. " Há mais " .. (#it.equipar - 1) .. " para equipar." end
-                add("equipar", 88, texto, true, x.textura)
-            end
+            ns.Itens.RecEquipar(it, add)
             if #it.bolsas > 0 then
-                add("bolsa", 87, "Equipe a bolsa " .. it.bolsas[1].nome .. ": clique com o botão direito nela. Mais espaço para itens.", true, it.bolsas[1].textura)
+                add("bolsa", 87, "Equipe " .. it.bolsas[1].nome .. "\nVocê ganha mais espaço. Clique com o botão direito nela.", true, it.bolsas[1].textura)
             end
             local qtos, valorNPC = #it.vender, it.valorVenda
             if ns.Itens.ResumoVenda then qtos, valorNPC = ns.Itens.ResumoVenda(it) end
             if qtos > 0 then
+                local qtosItens = qtos .. (qtos == 1 and " item" or " itens")
                 local comerciante = MerchantFrame and MerchantFrame:IsShown()
                 if comerciante then
-                    add("vender", 99, "NPC aberto: clique nas moedas douradas do Guia, embaixo na janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(valorNPC) .. ").", true)
+                    add("vender", 99, "Venda " .. qtosItens .. " aqui\nClique nas moedas douradas, embaixo na janela do comerciante. Você recebe " .. ns.Itens.Moedas(valorNPC) .. ".", true)
                 elseif it.livres <= 3 then
-                    add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " itens.")
+                    add("vender", 76, "Esvazie a bolsa\n" .. (it.livres == 0 and "Não sobrou nenhum espaço. " or (it.livres == 1 and "Só resta 1 espaço. " or ("Só restam " .. it.livres .. " espaços. "))) .. "Passe num comerciante e venda " .. qtosItens .. ".")
                 else
-                    add("vender", 25, "No próximo NPC, venda " .. qtos .. " itens (" .. ns.Itens.Moedas(valorNPC) .. ").")
+                    add("vender", 25, "Venda " .. qtosItens .. " quando puder\nQualquer comerciante compra. Você recebe " .. ns.Itens.Moedas(valorNPC) .. ".")
                 end
             end
             if #it.leilao > 0 then
-                add("leilao", ns.leilaoAberto and 98 or 28, ns.leilaoAberto and "Leilão aberto: anuncie pelo Mercado, ao lado." or
-                    ("Rende mais no Leilão: " .. #it.leilao .. " itens. Detalhes: /guia mercado."))
+                add("leilao", ns.leilaoAberto and 98 or 28, ns.leilaoAberto and "Anuncie seus itens\nÉ só clicar neles no Mercado, aqui ao lado." or
+                    ("Leve " .. (#it.leilao == 1 and it.leilao[1].nome or (#it.leilao .. " itens")) .. " ao Leilão\nLá você ganha mais do que no comerciante."))
             end
-            if #it.desencantar > 0 then add("desencantar", 32, "Desencante " .. #it.desencantar .. " itens: rende mais que vender.") end
+            if #it.desencantar > 0 then add("desencantar", 32, "Desencante " .. (#it.desencantar == 1 and it.desencantar[1].nome or (#it.desencantar .. " itens")) .. "\nVocê ganha mais do que vendendo.") end
         end
     end
     if ns.Dinheiro then pcall(ns.Dinheiro.Recomendacoes, { char = MagoGuiaCharDB }, add) end
 
     table.sort(recs, function(a, b) return a.prio > b.prio end)
     if #recs == 0 then
-        add("tudo_ok", 1, "Tudo em dia. Continue upando!")
+        add("tudo_ok", 1, "Está tudo em dia\nBoas missões!")
     end
     return recs
 end

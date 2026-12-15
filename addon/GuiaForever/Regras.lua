@@ -1,5 +1,6 @@
 -- Guia Forever: regras. Recebe o estado lido e devolve a lista de recomendacoes, a mais importante primeiro.
 -- Nenhum texto daqui usa travessao nem termos em ingles.
+-- Cada texto tem duas partes: "O que fazer\nPor que, ou como". A primeira sai em letra grande e sem ponto no fim.
 local ADDON, ns = ...
 local D = ns.D
 
@@ -132,6 +133,22 @@ function R.ProximoNivelInstrutor(nivel)
     return melhor
 end
 
+-- Para que serve cada magia da rota, quando ela ficou fora da barra.
+local SERVE = {
+    seta = "Ela machuca e deixa o inimigo lento.",
+    impacto = "Ela acerta na hora, ótima para terminar a luta.",
+    polimorfia = "Ela tira um inimigo da luta enquanto você cuida do outro.",
+    nova = "Ela prende os inimigos em volta e dá tempo de você se afastar.",
+    nevasca = "Ela acerta vários inimigos de uma vez.",
+    lampejo = "Ela leva você para a frente num piscar de olhos.",
+    evocacao = "Ela enche boa parte da sua mana.",
+    escudo = "Com ela, o dano sai da sua mana e não da sua vida.",
+    contra = "Ela interrompe a magia do inimigo.",
+    cone = "Ela acerta quem está na sua frente e deixa todos lentos.",
+    lanca = "Ela sai na hora e machuca mais quem está congelado.",
+    barreira = "Ela segura parte do dano no seu lugar.",
+}
+
 ------------------------------------------------------------------------
 -- Gerador principal
 ------------------------------------------------------------------------
@@ -140,6 +157,7 @@ function R.Gerar(e)
     local function add(chave, prio, texto, fixa, icone, curto)
         if ns.Opcoes and not ns.Opcoes.RecPermitida(chave) then return end
         lista[#lista + 1] = { chave = chave, prio = prio, texto = texto, fixa = fixa, icone = icone, curto = curto }
+        return lista[#lista]
     end
     -- Icone da magia pelo grau 1 da tabela (o jogo devolve a textura pelo ID).
     local function iconeDe(chave)
@@ -160,7 +178,7 @@ function R.Gerar(e)
     end
 
     if e.morto then
-        return { { chave = "morto", prio = 110, texto = "Você morreu. Volte ao seu corpo e depois beba água antes de lutar.", fixa = true } }
+        return { { chave = "morto", prio = 110, texto = "Volte para o seu corpo\nQuando reviver, beba água antes de lutar de novo.", fixa = true } }
     end
 
     local bolsas = e.bolsas
@@ -170,9 +188,9 @@ function R.Gerar(e)
     if e.mana and e.mana < D.manaBaixa then
         local pct = math.floor(e.mana * 100 + 0.5)
         if temAgua or not conhece("agua") then
-            add("mana", 100, "Mana baixa (" .. pct .. "%). Sente e beba água antes de puxar mais inimigos.", true)
+            add("mana", 100, "Beba água antes da próxima luta\nVocê está com " .. pct .. "% da mana.", true)
         else
-            add("mana", 100, "Mana baixa (" .. pct .. "%). Use " .. nomeDe("agua") .. " e beba.", true)
+            add("mana", 100, "Beba água antes da próxima luta\nVocê está com " .. pct .. "% da mana e sem água. Use " .. nomeDe("agua") .. " para criar.", true)
         end
     end
 
@@ -182,11 +200,11 @@ function R.Gerar(e)
             local qual
             if conhece("armgelo") then qual = "armgelo" elseif conhece("armgelida") then qual = "armgelida" end
             if qual then
-                add("armadura", 95, "Ative " .. nomeDe(qual) .. ". Dura 30 minutos, mantenha sempre ligada.", true, iconeDe(qual))
+                add("armadura", 95, "Use " .. nomeDe(qual) .. "\nEla protege você por 30 minutos.", true, iconeDe(qual))
             end
         end
         if e.auras.intelecto == false and conhece("intelecto") then
-            add("intelecto", 90, "Ative " .. nomeDe("intelecto") .. " em você e nos seus amigos.", true, iconeDe("intelecto"))
+            add("intelecto", 90, "Use " .. nomeDe("intelecto") .. "\nVocê fica com mais mana. Vale usar nos amigos também.", true, iconeDe("intelecto"))
         end
     end
 
@@ -198,24 +216,24 @@ function R.Gerar(e)
         -- Mago que escolheu outro estilo: segue o caminho desse estilo.
         local nome, rank, max
         if ns.GuiaClasse and ns.GuiaClasse.ProximoTalento then nome, rank, max = ns.GuiaClasse.ProximoTalento() end
-        local mais = t.livres > 1 and (" Você tem " .. t.livres .. " pontos livres.") or ""
+        local pontos = t.livres > 1 and ("Você tem " .. t.livres .. " pontos livres. ") or "Você ganhou um ponto. "
         if nome then
-            add("talento", 85, "Coloque o ponto de talento em " .. nome .. (max and max > 1 and (" (fica " .. rank .. "/" .. max .. ")") or "")
-                .. ". Aperte N para abrir os talentos." .. mais)
+            add("talento", 85, "Coloque um ponto em " .. nome .. "\n" .. pontos .. "Aperte N para abrir os talentos."
+                .. (max and max > 1 and (" Este talento vai ficar " .. rank .. " de " .. max .. ".") or ""))
         else
-            add("talento", 85, "Você tem ponto de talento livre. Aperte N e coloque no ramo " .. (nomeEstilo or "") .. ".")
+            add("talento", 85, "Use seu ponto de talento\nAperte N e coloque no ramo " .. (nomeEstilo or "") .. ".")
         end
     elseif t and t.livres and t.livres > 0 and nivel >= D.primeiroNivelTalento then
         local prox = R.ProximoTalento(e)
         if prox then
             local conta = ""
-            if prox.rank and prox.max then conta = " (fica " .. (prox.rank + 1) .. "/" .. prox.max .. ")" end
+            if prox.rank and prox.max then conta = " Este talento vai ficar " .. (prox.rank + 1) .. " de " .. prox.max .. "." end
             local no = t.porChave and t.porChave[prox.chave]
-            local mais = t.livres > 1 and (" Você tem " .. t.livres .. " pontos livres.") or ""
-            add("talento", 85, "Coloque o ponto de talento em " .. prox.pt .. conta .. ". Aperte N para abrir os talentos." .. mais, nil,
+            local pontos = t.livres > 1 and ("Você tem " .. t.livres .. " pontos livres. ") or "Você ganhou um ponto. "
+            add("talento", 85, "Coloque um ponto em " .. prox.pt .. "\n" .. pontos .. "Aperte N para abrir os talentos." .. conta, nil,
                 no and no.magiaID and { magia = no.magiaID } or nil)
         else
-            add("talento", 85, "Você tem ponto de talento livre. Aperte N e coloque no ramo Gélido.")
+            add("talento", 85, "Use seu ponto de talento\nAperte N e coloque no ramo Gélido.")
         end
     end
 
@@ -224,33 +242,33 @@ function R.Gerar(e)
     local Din = ns.Dinheiro
     local function custoTexto(c)
         if not c or c <= 0 or not Din then return "" end
-        local t = " Custa " .. Din.Moedas(c) .. "."
+        local t = " Vai custar " .. Din.Moedas(c) .. "."
         if e.cobre and e.cobre < c then
-            t = t .. " Você tem " .. Din.Moedas(e.cobre) .. ": venda seus itens no NPC antes."
+            t = t .. " Você tem " .. Din.Moedas(e.cobre) .. ", então venda alguma coisa antes."
         end
         return t
     end
     if #pend.novas > 0 then
-        local texto = "Vá ao instrutor de Mago. " .. plural(#pend.novas, "Magia nova: ", "Magias novas: ") .. juntar(pend.novas, 3) .. "."
+        local texto = "Passe no instrutor de Mago\nVocê já pode aprender " .. juntar(pend.novas, 3) .. "."
         if #pend.graus > 0 then
-            texto = texto .. " Há também " .. #pend.graus .. " " .. plural(#pend.graus, "grau novo", "graus novos") .. "."
+            texto = texto .. " Também dá para melhorar " .. #pend.graus .. " " .. plural(#pend.graus, "magia", "magias") .. "."
         end
         add("instrutor_novas", 80, texto .. custoTexto(pend.custo))
     elseif #pend.graus > 0 then
-        add("instrutor_graus", 70, "Vá ao instrutor de Mago. " .. plural(#pend.graus, "Grau novo: ", "Graus novos: ") .. juntar(pend.graus, 3) .. "." .. custoTexto(pend.custo) .. " Depois arraste o grau novo para a barra.")
+        add("instrutor_graus", 70, "Passe no instrutor de Mago\nVocê já pode melhorar " .. juntar(pend.graus, 3) .. "." .. custoTexto(pend.custo))
     elseif pend.incertoNivel and (e.char.instrutorVisitaNivel or 0) < pend.incertoNivel then
-        add("instrutor_passar", 55, "Passe no instrutor de Mago e aprenda tudo o que estiver disponível. Há graus novos desde o nível " .. pend.incertoNivel .. ".")
+        add("instrutor_passar", 55, "Passe no instrutor de Mago\nDesde o nível " .. pend.incertoNivel .. " ele pode melhorar suas magias.")
     end
     if #pend.outras > 0 then
-        add("portais", 50, "Aprenda " .. juntar(pend.outras, 2) .. " com o instrutor de portais, perto do instrutor de Mago em Ventobravo.")
+        add("portais", 50, "Aprenda " .. juntar(pend.outras, 2) .. "\nO instrutor de portais fica perto do instrutor de Mago, em Ventobravo.")
     end
 
     -- Barra com grau antigo.
     if e.barra and #e.barra.antigos > 0 then
         local a = e.barra.antigos[1]
-        local texto = "Sua barra usa " .. a.nome .. " grau " .. a.naBarra .. ", mas você já tem o grau " .. a.conhecido .. ". Abra o grimório (tecla P) e arraste o grau novo para a barra."
+        local texto = "Troque " .. a.nome .. " na barra\nVocê já tem o grau " .. a.conhecido .. ", mas ainda usa o " .. a.naBarra .. ". Aperte P e arraste o novo para a barra."
         if #e.barra.antigos > 1 then
-            texto = texto .. " Há mais " .. (#e.barra.antigos - 1) .. " assim."
+            texto = texto .. " Depois faça o mesmo com mais " .. (#e.barra.antigos - 1) .. "."
         end
         add("barra", 72, texto)
     end
@@ -258,11 +276,13 @@ function R.Gerar(e)
     -- Magia de luta que ja sabe, mas nao esta na barra (ex.: Nova Congelante aprendida e esquecida no grimorio).
     if e.barra and e.barra.faltam and #e.barra.faltam > 0 then
         local f = e.barra.faltam[1]
-        local texto = "Você já sabe " .. f.nome .. ", mas ela não está na sua barra. Abra o grimório (tecla P) e arraste " .. f.nome .. " para a barra."
+        local texto = "Coloque " .. f.nome .. " na barra\n" .. (SERVE[f.chave] and (SERVE[f.chave] .. " ") or "") .. "Aperte P e arraste a magia para a barra."
         if #e.barra.faltam > 1 then
-            texto = texto .. " Também fora da barra: " .. juntar((function() local t = {} for k = 2, #e.barra.faltam do t[#t + 1] = e.barra.faltam[k].nome end return t end)(), 3) .. "."
+            local outras = {}
+            for k = 2, #e.barra.faltam do outras[#outras + 1] = e.barra.faltam[k].nome end
+            texto = texto .. " Aproveite e leve também " .. juntar(outras, 3) .. "."
         end
-        add("barra_falta", 71, texto)
+        add("barra_falta", 71, texto, nil, iconeDe(f.chave))
     end
 
     -- Montaria e ouro.
@@ -272,15 +292,15 @@ function R.Gerar(e)
         local falta = D.ouroMontaria - e.ouro
         if nivel >= D.nivelMontaria then
             if falta <= 0 then
-                add("montaria", temMontaria == false and 78 or 46, "Você já pode ter montaria. Vá ao instrutor de montaria e compre a sua (cerca de " .. D.ouroMontaria .. " de ouro).")
+                add("montaria", temMontaria == false and 78 or 46, "Compre sua montaria\nVocê já tem nível e ouro para isso. Ela sai por cerca de " .. D.ouroMontaria .. " de ouro.")
             else
-                add("montaria", 45, "Montaria: faltam " .. falta .. " de ouro (você tem " .. e.ouro .. "). Venda no leilão o que não usa e não gaste com equipamento.")
+                add("montaria", 45, "Junte ouro para a montaria\nFaltam " .. falta .. " de ouro. Vender no Leilão o que você não usa ajuda bastante.")
             end
         elseif nivel >= D.nivelAvisoMontaria then
             if falta > 0 then
-                add("meta_montaria", 20, "Meta da montaria no nível " .. D.nivelMontaria .. ": faltam " .. falta .. " de ouro (você tem " .. e.ouro .. ").")
+                add("meta_montaria", 20, "Vá juntando ouro para a montaria\nFaltam " .. falta .. " de ouro. Ela chega no nível " .. D.nivelMontaria .. ".")
             else
-                add("meta_montaria", 20, "Ouro da montaria garantido (" .. D.ouroMontaria .. "). Guarde até o nível " .. D.nivelMontaria .. ".")
+                add("meta_montaria", 20, "Guarde o ouro da montaria\nVocê já tem os " .. D.ouroMontaria .. " de ouro. Agora é só chegar ao nível " .. D.nivelMontaria .. ".")
             end
         end
     end
@@ -288,16 +308,16 @@ function R.Gerar(e)
     -- Varinha.
     if e.varinha and e.varinha.tem == false and nivel >= D.nivelVarinha then
         local prio = (nivel >= D.nivelVarinhaForte) and 65 or 40
-        add("varinha", prio, "Você está sem varinha. Quem tem Encantamento cria a Varinha Mágica Inferior: faça a sua ou peça a um amigo. Ela atira sem gastar mana (tecla R).")
+        add("varinha", prio, "Arrume uma varinha\nEla atira sem gastar mana. Quem tem Encantamento consegue fazer uma para você.")
     end
 
     -- Agua e comida conjuradas.
     if bolsas and bolsas.lido then
         if conhece("agua") and bolsas.agua < D.minimoConjurado then
-            add("agua", 60, "Pouca água na bolsa (" .. bolsas.agua .. "). Use " .. nomeDe("agua") .. " algumas vezes e dê um pouco aos amigos.")
+            add("agua", 60, "Crie mais água\n" .. (bolsas.agua == 0 and "A sua acabou. " or ("Você só tem " .. bolsas.agua .. ". ")) .. "Use " .. nomeDe("agua") .. " algumas vezes e divida com os amigos.")
         end
         if conhece("comida") and bolsas.comida < D.minimoConjurado then
-            add("comida", 52, "Pouca comida na bolsa (" .. bolsas.comida .. "). Use " .. nomeDe("comida") .. " algumas vezes.")
+            add("comida", 52, "Crie mais comida\n" .. (bolsas.comida == 0 and "A sua acabou. " or ("Você só tem " .. bolsas.comida .. ". ")) .. "Use " .. nomeDe("comida") .. " algumas vezes.")
         end
     end
 
@@ -306,53 +326,52 @@ function R.Gerar(e)
     if p and p.lido and nivel >= D.nivelProfissoes then
         local vaga = (p.primarias == nil) or (p.primarias < 2)
         if p.tem.alfaiataria == false and vaga then
-            add("alfaiataria", 42, "Aprenda Alfaiataria com o instrutor de profissão na cidade. Você costura suas próprias roupas e bolsas com o tecido que cai dos inimigos.")
+            add("alfaiataria", 42, "Aprenda Alfaiataria\nVocê faz roupas e bolsas com o tecido que cai dos inimigos. O instrutor fica na cidade.")
         end
         if p.tem.encantamento == false and vaga then
-            add("encantamento", 41, "Aprenda Encantamento com o instrutor de profissão na cidade. Desencante os itens verdes que não usa e crie sua própria varinha.")
+            add("encantamento", 41, "Aprenda Encantamento\nOs itens verdes que você não usa viram material, e dá até para fazer sua varinha. O instrutor fica na cidade.")
         end
         if p.tem.socorros == false then
-            add("socorros", 35, "Aprenda Primeiros Socorros na cidade. As ataduras curam você usando o tecido que sobra.")
+            add("socorros", 35, "Aprenda Primeiros Socorros\nVocê se cura com ataduras feitas do tecido que sobra. O instrutor fica na cidade.")
         end
         if p.tem.culinaria == false then
-            add("culinaria", 30, "Aprenda Culinária na cidade quando passar por lá. É barato e rende comida com bônus.")
+            add("culinaria", 30, "Aprenda Culinária\nÉ barato, e a comida que você faz ainda deixa seu personagem mais forte por um tempo.")
         end
     end
 
     -- Itens: equipar, bolsas, vender.
     local it = e.itens
+    local roupa = ns.Itens and ns.Itens.DicaRoupa and ns.Itens.DicaRoupa(nivel)
+    if roupa then add("roupa", 40, roupa, false, "Interface\\Icons\\INV_Chest_Cloth_17") end
     if it then
-        if #it.equipar > 0 then
-            local x = it.equipar[1]
-            local texto = "Equipe " .. x.nome .. ((x.texto and x.texto ~= "") and (" (" .. x.texto .. ")") or "") .. ": é melhor que o seu. Clique com o botão direito nele na bolsa."
-            if #it.equipar > 1 then texto = texto .. " Há mais " .. (#it.equipar - 1) .. " para equipar." end
-            add("equipar", 88, texto, true, x.textura)
-        end
+        ns.Itens.RecEquipar(it, add)
         if #it.bolsas > 0 then
-            add("bolsa", 87, "Equipe a bolsa " .. it.bolsas[1].nome .. ": clique com o botão direito nela. Mais espaço para itens.", true, it.bolsas[1].textura)
+            add("bolsa", 87, "Equipe " .. it.bolsas[1].nome .. "\nVocê ganha mais espaço. Clique com o botão direito nela.", true, it.bolsas[1].textura)
         end
         local nv, valorNPC = #it.vender, it.valorVenda
         if ns.Itens.ResumoVenda then nv, valorNPC = ns.Itens.ResumoVenda(it) end
         if nv > 0 then
-            local qtos = nv .. (nv == 1 and " item" or " itens")
+            local qtosItens = nv .. (nv == 1 and " item" or " itens")
             if e.comerciante then
-                add("vender", 99, "NPC aberto: clique nas moedas douradas do Guia, embaixo na janela dele (" .. qtos .. ", " .. ns.Itens.Moedas(valorNPC) .. ").", true)
+                add("vender", 99, "Venda " .. qtosItens .. " aqui\nClique nas moedas douradas, embaixo na janela do comerciante. Você recebe " .. ns.Itens.Moedas(valorNPC) .. ".", true)
             elseif it.livres <= 3 then
-                add("vender", 76, "Bolsas quase cheias (" .. it.livres .. " espaços). Vá a um NPC e venda " .. qtos .. " com as moedas douradas do Guia.")
+                add("vender", 76, "Esvazie a bolsa\n" .. (it.livres == 0 and "Não sobrou nenhum espaço. " or (it.livres == 1 and "Só resta 1 espaço. " or ("Só restam " .. it.livres .. " espaços. "))) .. "Passe num comerciante e venda " .. qtosItens .. ".")
             else
-                add("vender", 25, "No próximo NPC, venda " .. qtos .. " (" .. ns.Itens.Moedas(valorNPC) .. "). Passe o mouse num item para ver o que fazer com ele.")
+                add("vender", 25, "Venda " .. qtosItens .. " quando puder\nQualquer comerciante compra. Você recebe " .. ns.Itens.Moedas(valorNPC) .. ".")
             end
         end
         local function nomesDe(lista) local t = {} for _, x in ipairs(lista) do t[#t + 1] = x.nome end return t end
         if #it.leilao > 0 then
             if e.leilaoAberto then
-                add("leilao", 98, "Leilão aberto: anuncie " .. juntar(nomesDe(it.leilao), 3) .. ". Clique nos itens do Mercado, ao lado, para anunciar.", true)
+                add("leilao", 98, "Anuncie seus itens\n" .. juntar(nomesDe(it.leilao), 3) .. ". É só clicar neles no Mercado, aqui ao lado.", true)
             else
-                add("leilao", 28, "Rende mais no Leilão: " .. juntar(nomesDe(it.leilao), 3) .. ". Leve quando passar em Ventobravo. Detalhes: /guia mercado.")
+                add("leilao", 28, (#it.leilao == 1 and ("Leve " .. it.leilao[1].nome .. " ao Leilão\nLá você ganha mais do que no comerciante.")
+                    or ("Leve " .. #it.leilao .. " itens ao Leilão\n" .. juntar(nomesDe(it.leilao), 3) .. ". Lá você ganha mais do que no comerciante.")))
             end
         end
         if #it.desencantar > 0 then
-            add("desencantar", 32, "Desencante " .. juntar(nomesDe(it.desencantar), 3) .. ": rende mais que vender.")
+            add("desencantar", 32, (#it.desencantar == 1 and ("Desencante " .. it.desencantar[1].nome .. "\nVocê ganha mais do que vendendo.")
+                or ("Desencante " .. #it.desencantar .. " itens\n" .. juntar(nomesDe(it.desencantar), 3) .. ". Você ganha mais do que vendendo.")))
         end
     end
     if ns.Dinheiro then pcall(ns.Dinheiro.Recomendacoes, e, add) end
@@ -373,8 +392,8 @@ function R.Gerar(e)
 
     -- Nada pendente: uma linha so, sem dica que nao seja acao.
     local prox = R.ProximoNivelInstrutor(nivel)
-    local texto = "Nada pendente. Siga nas missões."
-    if prox then texto = texto .. " Próximo instrutor: nível " .. prox .. "." end
+    local texto = "Está tudo em dia\nBoas missões!"
+    if prox then texto = texto .. " O instrutor tem novidade no nível " .. prox .. "." end
     final[1] = { chave = "tudo_ok", prio = 1, texto = texto, fixa = true, ocioso = true }
     return final
 end

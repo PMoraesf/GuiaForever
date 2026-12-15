@@ -20,17 +20,17 @@ local function chamar(f, ...)
     return pcall(f, ...)
 end
 
-
+-- O numero e a moeda desenhada do jogo (sem escrever "o", "p" e "c").
 function Din.Moedas(cobre)
     cobre = math.floor(tonumber(cobre) or 0)
     local o = math.floor(cobre / 10000)
     local p = math.floor((cobre % 10000) / 100)
     local c = cobre % 100
     local t = {}
-    if o > 0 then t[#t + 1] = "|cffffd700" .. o .. "o|r" end
-    if p > 0 then t[#t + 1] = "|cffc7c7cf" .. p .. "p|r" end
-    if c > 0 or #t == 0 then t[#t + 1] = "|cffeda55f" .. c .. "c|r" end
-    return table.concat(t, " ")
+    if o > 0 then t[#t + 1] = o .. "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t" end
+    if p > 0 then t[#t + 1] = p .. "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t" end
+    if c > 0 or #t == 0 then t[#t + 1] = c .. "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t" end
+    return table.concat(t, "\194\160")      -- espaco que nao quebra a linha: o valor fica inteiro
 end
 
 ------------------------------------------------------------------------
@@ -391,7 +391,7 @@ function Din.OndeVender(i, link, motivo)
     local loja = i.preco or 0
     local leilao, anuncios, confiavel, bruto = Din.Leilao(i.id, link)
     local desenc = Din.Desencanto(i, link)
-    local npc = CINZA_DICA .. "(NPC " .. Din.Moedas(loja) .. ")|r"
+    local npc = CINZA_DICA .. "(comerciante " .. Din.Moedas(loja) .. ")|r"
 
     -- NPC so quando o Leilao paga menos (ou igual). Valores sempre por unidade.
     -- O Leilao so vale se, depois da taxa para anunciar, ainda pagar mais que o NPC.
@@ -461,6 +461,7 @@ function Din.LerProfissaoAberta()
     for _, id in ipairs(ids) do
         local okR, info = chamar(tsu.GetRecipeInfo, id)
         if okR and type(info) == "table" and info.learned then
+            if ns.Itens and ns.Itens.AnotarReceitaSabida then ns.Itens.AnotarReceitaSabida(info.name) end
             local r = porSpell[id]
             local saida = r and r.item
             local mats = proprias and proprias.reag[id]
@@ -592,6 +593,13 @@ function Din.PlanoSubirAgora(receitas, nomeProf)
     return { prof = nomeProf, prontas = prontas, faltam = faltam }
 end
 
+-- Desenho de cada profissao na caixinha.
+local ICONE_PROF = {
+    [197] = "Trade_Tailoring", [333] = "Trade_Engraving", [185] = "INV_Misc_Food_15", [129] = "Spell_Holy_SealOfSacrifice",
+    [171] = "Trade_Alchemy", [164] = "Trade_BlackSmithing", [165] = "INV_Misc_ArmorKit_17", [202] = "Trade_Engineering",
+    [186] = "Trade_Mining", [182] = "Trade_Herbalism", [393] = "INV_Misc_Pelt_Wolf_01", [356] = "Trade_Fishing",
+}
+
 -- Recomendacoes de dinheiro para a caixinha (usa o que foi salvo ao abrir cada profissao).
 function Din.Recomendacoes(e, add)
     local profs = e.char and e.char.profs
@@ -599,9 +607,9 @@ function Din.Recomendacoes(e, add)
         for _, reg in pairs(profs) do
             local x = reg.lucro and reg.lucro[1]
             if x then
-                local agora = (x.pode or 0) > 0 and (" Dá para fazer " .. x.pode .. " agora.") or ""
-                add("fabricar", 33, "Lucro em " .. reg.nome .. ": faça " .. x.nome .. ". Rende ~" .. Din.Moedas(x.lucro)
-                    .. " cada no Leilão (vende por ~" .. Din.Moedas(x.venda) .. ")." .. agora)
+                local agora = (x.pode or 0) > 0 and (" Você já tem material para " .. x.pode .. ".") or ""
+                add("fabricar", 33, "Faça " .. x.nome .. " para vender\nCada um sai por uns " .. Din.Moedas(x.venda) .. " no Leilão, e "
+                    .. Din.Moedas(x.lucro) .. " é lucro seu." .. agora)
             end
         end
     end
@@ -614,20 +622,21 @@ function Din.Recomendacoes(e, add)
             local x = ok and plano and plano.subir[1]
             if x then
                 -- Primeiro o que fazer; embaixo a profissao e um material por linha.
-                add("subir_prof", 34, "Faça " .. x.nome .. "\n" .. CINZA_DICA .. pf.nome .. " " .. n.nivel .. " até " .. x.ate .. "|r"
+                add("subir_prof", 34, "Faça " .. x.nome .. "\n" .. "Sobe " .. pf.nome .. " de " .. n.nivel .. " até " .. x.ate .. "."
                     .. Din.LinhasMats(x)
-                    .. (x.aprender > 0 and ("\n" .. CINZA_DICA .. "Aprenda no instrutor (" .. Din.Moedas(x.aprender) .. ")|r") or ""),
-                    nil, nil, "subir " .. pf.nome .. " (" .. x.nome .. ")")
+                    .. (x.aprender > 0 and ("\n" .. CINZA_DICA .. "Aprenda antes no instrutor, por |r" .. Din.Moedas(x.aprender)) or ""),
+                    nil, ICONE_PROF[pf.linha] and ("Interface\\Icons\\" .. ICONE_PROF[pf.linha]) or nil, "Quando der, suba " .. pf.nome)
             end
             local g = ok and plano and plano.proximoGrau
-            if g and n.nivel >= g.skill then
-                add("grau_prof", 70, pf.nome .. " chegou no limite: aprenda o próximo grau no instrutor"
-                    .. (g.cost and (" (" .. Din.Moedas(g.cost) .. ")") or "") .. ".")
+            -- So no limite (75 de 75): antes disso da para continuar subindo, e a viagem ao instrutor nao adianta nada.
+            if g and n.nivel >= g.skill and n.max and n.nivel >= n.max then
+                add("grau_prof", 70, "Aprenda o próximo grau de " .. pf.nome .. "\nVocê chegou ao limite deste. O instrutor ensina o próximo"
+                    .. (g.cost and (" por " .. Din.Moedas(g.cost)) or "") .. ".")
             end
         end
     end
     if not Din.TemPrecos() then
-        add("sem_precos", 15, "Ainda sem preços do Leilão. Abra o Leilão uma vez para o Guia aprender os preços.")
+        add("sem_precos", 15, "Abra o Leilão uma vez\nÉ assim que eu aprendo os preços para ajudar você a vender.")
     end
 end
 
@@ -1127,8 +1136,9 @@ function Din.LinhasMats(x)
         local cor = (m.tem or 0) >= (m.n or 1) and "|cff66ff66" or "|cffffb43d"
         -- "tem 0" nao aparece: o laranja ja diz que falta (e a linha cabe numa so).
         local partes = {}
-        if m.onde == "loja" then partes[#partes + 1] = "compre no NPC" end
-        if (m.tem or 0) > 0 then partes[#partes + 1] = "tem " .. m.tem end
+        local falta = (m.tem or 0) < (m.n or 1)
+        if falta and m.onde == "loja" then partes[#partes + 1] = "compre no vendedor" end
+        if (m.tem or 0) > 0 then partes[#partes + 1] = (falta and "só tem " or "você tem ") .. m.tem end
         t[#t + 1] = "\n" .. cor .. m.n .. " " .. nome .. "|r" .. (#partes > 0 and ("  " .. CINZA_DICA .. table.concat(partes, " · ") .. "|r") or "")
     end
     return table.concat(t)

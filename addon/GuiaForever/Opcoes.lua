@@ -17,15 +17,19 @@ O.GRUPOS = {
         { chave = "guia_montaria", nome = "Montaria", dica = "Avisa quando dá para comprar a montaria e quanto ouro falta." },
         { chave = "guia_profissoes", nome = "Profissões", dica = "Sugere profissões e o que fabricar para subir." },
         { chave = "guia_equipar", nome = "Equipamento", dica = "Avisa quando um item da bolsa é melhor que o seu, pelos atributos da sua classe." },
+        { chave = "vale_mais", nome = "Vender em vez de vestir", dica = "Quando uma peça melhor que a sua rende no Leilão metade do seu ouro ou mais, avisa para vender antes que você vista. Depois de vestir, não dá mais para vender." },
+        { chave = "guia_comprar", nome = "Comprar no comerciante", dica = "Avisa quando o comerciante aberto vende uma peça melhor que a sua, e marca com um anel verde. Só sugere o que custa até um quarto do seu ouro." },
         { chave = "fabricacao", nome = "Fabricação de Itens", dica = "Na janela da profissão, marca com uma seta verde as receitas que fazem algo melhor do que você está usando." },
         { chave = "guia_cuidados", nome = "Mana, comida e proteções", dica = "Avisa mana baixa, falta de comida e bebida e proteções da sua classe desligadas." },
         { chave = "guia_vendas", nome = "Lembretes de venda", dica = "Lembra de vender quando a bolsa enche ou o Leilão abre." },
     } },
     { chave = "dicas", nome = "Dicas nos itens", texto = "O que fazer com cada item, ao passar o mouse.", coluna = 1, itens = {
-        { chave = "dicas_itens", nome = "Dica ao passar o mouse", dica = "Uma linha na dica do item: vender, leiloar, desencantar ou guardar." },
+        { chave = "dicas_itens", nome = "Dica ao passar o mouse", dica = "O que fazer com o item: vestir, guardar, vender, leiloar ou desencantar. Nas roupas, diz se o seu é melhor." },
         { chave = "dica_borda", nome = "Borda colorida", dica = "Pinta a borda da dica com a cor da decisão." },
         { chave = "dica_onde", nome = "Onde está meu item", dica = "Na dica do item: quantos você tem na bolsa, no banco e nos outros personagens." },
+        { chave = "recompensa", nome = "Recompensa de missão", dica = "Na janela da missão, marca com um anel verde a recompensa que você deve escolher, e diz por quê." },
         { chave = "disputa", nome = "Ajuda na disputa de item", dica = "Na janela de disputa do grupo: para quem o item serve mais (Necessidade, Ganância ou passar)." },
+        { chave = "pedir_amigo", nome = "Pedir a um amigo", dica = "Quando alguém do grupo pega uma peça melhor que a sua e não vai usar, o Guia sugere pedir. Ele nunca manda mensagem por você." },
     } },
     { chave = "inventario", nome = "Mexer nos meus itens", texto = "Desligado, o Guia nunca vende nem anuncia nada.", coluna = 1, itens = {
         { chave = "vender", nome = "Botão de moedas no NPC", dica = "Na janela do NPC, um botão vende com um clique o que não serve." },
@@ -49,9 +53,11 @@ O.GRUPOS = {
         { chave = "banco", nome = "Guarde no banco", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
         { chave = "fiscal", nome = "Fiscal das vendas", dica = "Anota o que o Guia vende no NPC e depois compara com o Leilão: mostra se a decisão compensou. Veja com /guia fiscal." },
     } },
-    { chave = "avisos", nome = "Avisos", texto = "Quando um material seu sobe de preço.", coluna = 2, itens = {
-        { chave = "alta_aviso", nome = "Aviso no meio da tela", dica = "Aparece ao entrar, no /reload ou ao abrir o Leilão." },
-        { chave = "alta_som", nome = "Som do aviso", tambem = "alta_aviso", dica = "Toca um som junto com o aviso." },
+    { chave = "avisos", nome = "Avisos", texto = "O que aparece no alto da tela.", coluna = 2, itens = {
+        { chave = "aviso_item", nome = "Aviso de item melhor", dica = "Pegou algo melhor que o seu, ou subiu de nível e já pode usar: o Guia avisa na tela e marca o item na bolsa com um anel verde." },
+        { chave = "aviso_item_som", nome = "Som do aviso de item", tambem = "aviso_item", dica = "Toca um som junto com o aviso de item melhor." },
+        { chave = "alta_aviso", nome = "Aviso de material em alta", dica = "Um material seu subiu de preço. Aparece ao entrar, no /reload ou ao abrir o Leilão." },
+        { chave = "alta_som", nome = "Som do aviso de alta", tambem = "alta_aviso", dica = "Toca um som junto com o aviso de material em alta." },
         { chave = "alta_queda", nome = "Avisar quando cair", tambem = "alta_aviso", dica = "Um material seu que estava em alta caiu 10% ou saiu da alta: o Guia avisa, para você vender antes de cair mais." },
         { chave = "alta_painel", nome = "Painel Em alta na esquerda", dica = "Lista os seus materiais em alta, com quanto rendem." },
         { chave = "acoes", nome = "Mercado de Ações", padrao = false,
@@ -67,7 +73,7 @@ O.REC = {
     montaria = { "guia_montaria" }, meta_montaria = { "guia_montaria" },
     alfaiataria = { "guia_profissoes" }, encantamento = { "guia_profissoes" }, socorros = { "guia_profissoes" },
     culinaria = { "guia_profissoes" }, fabricar = { "guia_profissoes" }, subir_prof = { "guia_profissoes" }, grau_prof = { "guia_profissoes" },
-    equipar = { "guia_equipar" }, bolsa = { "guia_equipar" },
+    pedir = { "pedir_amigo" }, comprar = { "guia_comprar" }, equipar = { "guia_equipar" }, roupa = { "guia_equipar" }, bolsa = { "guia_equipar" },
     mana = { "guia_cuidados" }, armadura = { "guia_cuidados" }, intelecto = { "guia_cuidados" }, varinha = { "guia_cuidados" },
     agua = { "guia_cuidados" }, comida = { "guia_cuidados" }, protecao = { "guia_cuidados" }, protecao2 = { "guia_cuidados" },
     vender = { "guia_vendas", "vender" }, leilao = { "guia_vendas", "mercado" }, desencantar = { "guia_vendas" },
@@ -180,6 +186,9 @@ function O.Aplicar()
         DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Guia Forever|r: digite /reload para a caixinha aparecer.")
     end
     if ns.Recordes and ns.Recordes.EsconderAviso and not ns.Ligado("alta_aviso") then pcall(ns.Recordes.EsconderAviso) end
+    if ns.Itens and ns.Itens.vigia and ns.Janela and ns.Janela.FecharAviso and not ns.Ligado("aviso_item") then
+        for chave in pairs(ns.Itens.vigia.avisado) do pcall(ns.Janela.FecharAviso, "item:" .. chave) end
+    end
     if ns.Janela and ns.Janela.AplicarLigado then pcall(ns.Janela.AplicarLigado, ns.Ligado("guia")) end
     if ns.ativo and ns.Pedir then pcall(ns.Pedir, "tudo", 0.1) end
     if ns.guiaGeral and ns.GuiaClasse then pcall(ns.GuiaClasse.Pedir, 0.1) end
@@ -195,6 +204,8 @@ function O.Aplicar()
     end
     if ns.Recordes and ns.Recordes.Esconder and not ns.Ligado("alta_painel") then pcall(ns.Recordes.Esconder) end
     if ns.Itens and ns.Itens.PedirPintura then pcall(ns.Itens.PedirPintura) end
+    if ns.Itens and ns.Itens.PintarLoja and MerchantFrame and MerchantFrame:IsShown() then pcall(ns.Itens.PintarLoja) end
+    if ns.Itens and ns.Itens.PintarRecompensa and QuestFrame and QuestFrame:IsShown() then pcall(ns.Itens.PintarRecompensa) end
 end
 
 ------------------------------------------------------------------------

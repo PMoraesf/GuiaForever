@@ -48,7 +48,7 @@ local function atualizarAgora()
     if not ok then
         ns.ultimoErro = tostring(erro)
         sujo.tudo = true
-        pcall(Janela.Mostrar, { { chave = "erro", texto = "Algo deu errado na leitura. Digite /guia debug e envie o resultado.", fixa = true } })
+        pcall(Janela.Mostrar, { { chave = "erro", texto = "Não consegui ler seu personagem\nDigite /guia debug e me mande o resultado.", fixa = true } })
     end
 end
 
@@ -66,13 +66,14 @@ ns.Pedir = pedir
 
 -- Botao direito na caixa: esconde a recomendacao principal ate o proximo nivel.
 function ns.Dispensar(rec)
+    if rec and rec.recusar then rec.recusar() return end      -- "nao quero este item"
     if not rec or rec.fixa or not rec.chave then return end
     MagoGuiaCharDB = MagoGuiaCharDB or {}
     MagoGuiaCharDB.dispensadas = MagoGuiaCharDB.dispensadas or {}
     MagoGuiaCharDB.dispensadas[rec.chave] = Det.Nivel()
     if rec.chave == "talento" then MagoGuiaCharDB.subiuNivel = nil end
     dizer("Dica escondida até o próximo nível. Para trazer tudo de volta: /guia reset")
-    pedir(nil, 0.05)
+    if ns.guiaGeral and ns.GuiaClasse then ns.GuiaClasse.Pedir(0.05) else pedir(nil, 0.05) end
 end
 
 ------------------------------------------------------------------------
@@ -166,7 +167,7 @@ local function iniciar()
 
     -- Funcoes de mercado valem para qualquer classe.
     -- A dica fica sempre instalada; ela mesma confere a opcao a cada item (liga e desliga na hora).
-    if ns.Itens then pcall(ns.Itens.InstalarDica); pcall(ns.Itens.InstalarLixo); pcall(ns.Itens.InstalarDisputa); pcall(ns.Itens.InstalarUsos) end
+    if ns.Itens then pcall(ns.Itens.InstalarDica); pcall(ns.Itens.InstalarFicha); pcall(ns.Itens.InstalarLixo); pcall(ns.Itens.InstalarDisputa); pcall(ns.Itens.InstalarVigia); pcall(ns.Itens.InstalarEscolhas); pcall(ns.Itens.InstalarUsos) end
     registrar("MERCHANT_SHOW")
     ns.ehMago = Det.Classe() == "MAGE"
     if not ns.Ligado("guia") then
@@ -562,6 +563,13 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         debug()
         return
     end
+    -- Repete o aviso dos itens melhores que estao na bolsa agora.
+    if msg == "aviso" then
+        local ok, quantos = pcall(ns.Itens.RepetirAviso)
+        if not ok then ns.ultimoErro = tostring(quantos)
+        elseif quantos == 0 then dizer("Nada na sua bolsa é melhor do que o que você usa.") end
+        return
+    end
     if msg == "canal" then
         local L, s = ns.Leilao, ns.Leilao and ns.Leilao.statusCanal
         if not s then return end
@@ -612,7 +620,11 @@ SlashCmdList["MAGOGUIA"] = function(msg)
                 dizer("Caixa minimizada. Clique no botãozinho ou digite /guia para abrir.")
             end
         elseif msg == "reset" then
+            MagoGuiaCharDB = MagoGuiaCharDB or {}
+            MagoGuiaCharDB.dispensadas, MagoGuiaCharDB.naoQuero = {}, nil
+            if ns.Itens and ns.Itens.Vigiar then pcall(ns.Itens.Vigiar) end
             Janela.Resetar()
+            dizer("Caixa de volta ao lugar padrão e dicas restauradas.")
             ns.GuiaClasse.Pedir(0.05)
         else
             ajuda()
@@ -636,7 +648,8 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         end
     elseif msg == "reset" then
         MagoGuiaCharDB = MagoGuiaCharDB or {}
-        MagoGuiaCharDB.dispensadas = {}
+        MagoGuiaCharDB.dispensadas, MagoGuiaCharDB.naoQuero = {}, nil
+        if ns.Itens and ns.Itens.Vigiar then pcall(ns.Itens.Vigiar) end
         MagoGuiaCharDB.instrutorOkNivel = nil
         Janela.Resetar()
         pedir("tudo", 0.05)
