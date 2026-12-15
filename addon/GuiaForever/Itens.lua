@@ -2507,6 +2507,245 @@ local function engatarProfissao()
     if form.Init then pcall(hooksecurefunc, form, "Init", function(_, recipeInfo) pcall(linhaDetalhe, recipeInfo) end) end
 end
 
+------------------------------------------------------------------------
+-- Faixa "Subir agora", colada embaixo da janela da profissao do jogo: o que da ponto e da para fazer
+-- ja com o que esta na bolsa; se nada, as receitas mais baratas de completar (com o que falta).
+------------------------------------------------------------------------
+local faixaSubir
+-- Cor e palavra de cada dificuldade (as mesmas do jogo): laranja sempre, amarela quase sempre, verde as vezes.
+local COR_DIF = { [0] = { 1, 0.55, 0.25 }, [1] = { 1, 0.82, 0.25 }, [2] = { 0.25, 0.75, 0.34 } }
+local PONTO_DIF = { [0] = "ponto garantido", [1] = "ponto quase certo", [2] = "ponto às vezes" }
+local LARG_FAIXA_MIN = 300
+
+local function hexDe(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
+
+local function criarFaixaSubir(P, E)
+    local f = CreateFrame("Frame", "GuiaForeverSubirAgora", P)
+    f:SetPoint("TOPLEFT", P, "BOTTOMLEFT", 4, 2)
+    f:SetPoint("TOPRIGHT", P, "BOTTOMRIGHT", -4, 2)
+    f:SetHeight(120)
+    -- Na frente de tudo que estiver embaixo (a janela do Guia aparecia por transparencia).
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    local base = f:CreateTexture(nil, "BACKGROUND", nil, -2)
+    base:SetAllPoints()
+    if base.SetColorTexture then base:SetColorTexture(0.04, 0.04, 0.06, 1) end
+    local fundo = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+    fundo:SetAllPoints()
+    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
+    E.moldura(f, 0.79, 0.64, 0.29, 1)
+    -- Cabecalho: selo do Guia, titulo e quanto falta para o teto.
+    f.selo = f:CreateTexture(nil, "ARTWORK")
+    f.selo:SetSize(18, 18)
+    f.selo:SetPoint("TOPLEFT", 12, -9)
+    f.selo:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.titulo = E.texto(f, "GameFontNormal", 300, 1, 0.78, 0.25)
+    f.titulo:SetPoint("LEFT", f.selo, "RIGHT", 8, 0)
+    f.nivel = E.texto(f, "GameFontDisableSmall", 260)
+    f.nivel:SetPoint("TOPRIGHT", -14, -12)
+    f.nivel:SetJustifyH("RIGHT")
+    -- Cartao de resumo: rotulo pequeno, valor grande, dica a direita (o mesmo do Mercado).
+    local c = CreateFrame("Frame", nil, f)
+    c:SetHeight(44)
+    c:SetPoint("TOPLEFT", 10, -34)
+    c:SetPoint("TOPRIGHT", -10, -34)
+    c.fundo = c:CreateTexture(nil, "BACKGROUND")
+    c.fundo:SetAllPoints()
+    c.barra = c:CreateTexture(nil, "BORDER")
+    c.barra:SetPoint("TOPLEFT"); c.barra:SetPoint("BOTTOMLEFT"); c.barra:SetWidth(3)
+    c.rotulo = E.texto(c, "GameFontDisableSmall", 260)
+    c.rotulo:SetPoint("TOPLEFT", 12, -7)
+    c.valor = E.texto(c, "GameFontNormalLarge", 260)
+    c.valor:SetPoint("BOTTOMLEFT", 12, 6)
+    if c.valor.SetWordWrap then c.valor:SetWordWrap(false) end
+    c.dica = E.texto(c, "GameFontHighlightSmall", 300, 0.78, 0.76, 0.7)
+    c.dica:SetPoint("RIGHT", -12, 0)
+    c.dica:SetJustifyH("RIGHT")
+    f.cartao = c
+    -- Secao: rotulo dourado e um extra cinza a direita.
+    f.secao = E.texto(f, "GameFontNormalSmall", 300, 1, 0.82, 0.35)
+    f.secaoExtra = E.texto(f, "GameFontDisableSmall", 260)
+    f.secaoExtra:SetJustifyH("RIGHT")
+    f.linhas = {}
+    for k = 1, 3 do
+        local b = CreateFrame("Button", nil, f)
+        b:SetHeight(36)
+        b.zebra = b:CreateTexture(nil, "BACKGROUND", nil, 2)
+        b.zebra:SetAllPoints()
+        if b.zebra.SetColorTexture then b.zebra:SetColorTexture(1, 1, 1, (k % 2 == 1) and 0.035 or 0.012) end
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        if hl.SetColorTexture then hl:SetColorTexture(1, 0.85, 0.4, 0.10) end
+        b.aro = b:CreateTexture(nil, "BACKGROUND", nil, 3)
+        b.aro:SetSize(30, 30)
+        b.aro:SetPoint("LEFT", 3, 0)
+        b.icone = b:CreateTexture(nil, "ARTWORK")
+        b.icone:SetSize(28, 28)
+        b.icone:SetPoint("CENTER", b.aro, "CENTER")
+        b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        b.nome = E.texto(b, "GameFontHighlightSmall", 300)
+        b.nome:SetPoint("TOPLEFT", b.icone, "TOPRIGHT", 8, -1)
+        if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
+        b.sub = E.texto(b, "GameFontDisableSmall", 300)
+        b.sub:SetPoint("BOTTOMLEFT", b.icone, "BOTTOMRIGHT", 8, 1)
+        if b.sub.SetWordWrap then b.sub:SetWordWrap(false) end
+        b.valor = E.texto(b, "GameFontHighlightSmall", 140)
+        b.valor:SetPoint("TOPRIGHT", -6, -4)
+        b.valor:SetJustifyH("RIGHT")
+        b.valor2 = E.texto(b, "GameFontDisableSmall", 160)
+        b.valor2:SetPoint("BOTTOMRIGHT", -6, 4)
+        b.valor2:SetJustifyH("RIGHT")
+        if b.valor2.SetWordWrap then b.valor2:SetWordWrap(false) end
+        b:SetScript("OnClick", function(self)
+            if self.receita and C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, self.receita) end
+        end)
+        -- Dica: cada material que falta, quanto custa e onde comprar.
+        b:SetScript("OnEnter", function(self)
+            local r = self.dados
+            if not r or not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(r.nome or "", 1, 1, 1)
+            local cor = COR_DIF[r.dif] or COR_DIF[2]
+            GameTooltip:AddLine(PONTO_DIF[r.dif] or "", cor[1], cor[2], cor[3])
+            local Din = ns.Dinheiro
+            if r.falta then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Para fazer 1, compre:", 1, 0.82, 0.35)
+                for _, m in ipairs(r.falta) do
+                    local nome = (Din and Din.NomeItem and Din.NomeItem(m.id)) or "item"
+                    local onde = m.de == "loja" and "vendedor" or (m.de == "leilao" and "Leilão" or "sem preço")
+                    GameTooltip:AddDoubleLine(m.n .. "  " .. nome, m.preco and ((Din and Din.Moedas(m.preco * m.n) or "") .. "  " .. onde) or onde,
+                        1, 1, 1, 0.8, 0.8, 0.8)
+                end
+            else
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Você tem material para fazer " .. (r.pode or 0) .. ".", 0.4, 1, 0.45)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Clique para abrir a receita.", 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        f.linhas[k] = b
+    end
+    return f
+end
+
+local function nomesCurtos(falta)
+    local Din = ns.Dinheiro
+    local t = {}
+    for _, m in ipairs(falta or {}) do
+        t[#t + 1] = m.n .. " " .. ((Din and Din.NomeItem and Din.NomeItem(m.id)) or "item")
+    end
+    if #t <= 1 then return t[1] or "" end
+    return table.concat(t, ", ", 1, #t - 1) .. " e " .. t[#t]
+end
+
+function It.MostrarSubir(d)
+    local P = _G.ProfessionsFrame
+    local _, nomePai = janelaDaProfissao()
+    if not (P and nomePai == "ProfessionsFrame") or type(d) ~= "table" then
+        if faixaSubir then faixaSubir:Hide() end
+        return
+    end
+    local E = ns.Janela and ns.Janela.estilo
+    if not E then return end
+    faixaSubir = faixaSubir or criarFaixaSubir(P, E)
+    local f = faixaSubir
+    local Din = ns.Dinheiro
+    local moedas = function(c) return Din and Din.Moedas and Din.Moedas(c) or tostring(c) end
+    local prontas, faltam = d.prontas or {}, d.faltam or {}
+    -- Cabecalho
+    -- Selo: o icone da propria profissao.
+    local icone = 134400
+    if type(GetProfessions) == "function" then
+        local r = { pcall(GetProfessions) }
+        for k = 2, 8 do
+            if r[1] and r[k] then
+                local ok, nome, ic = chamar(GetProfessionInfo, r[k])
+                if ok and nome == d.prof and ic then icone = ic end
+            end
+        end
+    end
+    f.selo:SetTexture(icone)
+    f.titulo:SetText("Subir " .. (d.prof or "profissão"))
+    if d.nivel and d.teto and d.teto > d.nivel then
+        local faltaP = d.teto - d.nivel
+        f.nivel:SetText(d.nivel .. " de " .. d.teto .. "  ·  faltam " .. faltaP .. (faltaP == 1 and " ponto" or " pontos"))
+    else
+        f.nivel:SetText("")
+    end
+    local c = f.cartao
+    local function cartao(rotulo, valor, dica, r, g, b)
+        c.fundo:SetColorTexture(r, g, b, 0.08)
+        c.barra:SetColorTexture(r, g, b, 0.9)
+        c.rotulo:SetText(rotulo)
+        c.valor:SetText(valor)
+        c.dica:SetText(dica or "")
+        local wd = (dica and dica ~= "" and c.dica.GetStringWidth) and (c.dica:GetStringWidth() or 0) or 0
+        c.valor:SetWidth(math.max(60, c:GetWidth() - 24 - wd - 18))
+    end
+    for _, b in ipairs(f.linhas) do b:Hide() end
+    local lista
+    if #prontas > 0 then
+        local pontos = 0
+        for _, r in ipairs(prontas) do if r.dif <= 1 then pontos = pontos + (r.pode or 0) elseif r.dif == 2 then pontos = pontos + 1 end end
+        cartao("DÁ PARA SUBIR AGORA", "|cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r",
+            "com o que está na bolsa", 0.3, 0.9, 0.4)
+        f.secao:SetText("FAÇA AGORA")
+        f.secaoExtra:SetText("clique para abrir a receita")
+        lista = prontas
+    elseif #faltam > 0 then
+        local r1 = faltam[1]
+        cartao("PRÓXIMO PONTO", r1.custo and moedas(r1.custo) or "sem preço",
+            "nada na bolsa dá ponto  ·  é o mais barato", 1, 0.82, 0.35)
+        f.secao:SetText("O QUE COMPRAR")
+        f.secaoExtra:SetText("a mais barata primeiro")
+        lista = faltam
+    else
+        cartao("NADA DÁ PONTO AGORA", "Volte ao instrutor", "aprenda receitas novas para subir", 0.6, 0.6, 0.65)
+        f.secao:SetText("")
+        f.secaoExtra:SetText("")
+        lista = {}
+    end
+    local y = -34 - 44 - 10
+    if #lista > 0 then
+        f.secao:ClearAllPoints(); f.secao:SetPoint("TOPLEFT", 12, y); f.secao:Show()
+        f.secaoExtra:ClearAllPoints(); f.secaoExtra:SetPoint("TOPRIGHT", -12, y); f.secaoExtra:Show()
+        y = y - 16
+    else
+        f.secao:Hide(); f.secaoExtra:Hide()
+    end
+    for k, r in ipairs(lista) do
+        local b = f.linhas[k]
+        if not b then break end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", f, "TOPLEFT", 8, y)
+        b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, y)
+        y = y - 36
+        b.dados, b.receita = r, r.id
+        b.icone:SetTexture(r.icone or 134400)
+        local cor = COR_DIF[r.dif] or COR_DIF[2]
+        b.aro:SetColorTexture(cor[1], cor[2], cor[3], 0.9)
+        b.nome:SetText(r.nome or "?")
+        if r.falta then
+            b.sub:SetText("compre " .. nomesCurtos(r.falta))
+            b.valor:SetText(r.custo and ("|cffffd86b" .. moedas(r.custo) .. "|r") or "|cff9a9484sem preço|r")
+        else
+            b.sub:SetText("|cff66e07avocê tem material para " .. r.pode .. "|r")
+            b.valor:SetText("|cff66e07afazer " .. r.pode .. "|r")
+        end
+        b.valor2:SetText(hexDe(cor) .. (PONTO_DIF[r.dif] or "") .. "|r")
+        -- O texto de baixo para antes do da direita.
+        local w2 = b.valor2.GetStringWidth and (b.valor2:GetStringWidth() or 0) or 0
+        local largura = (b:GetWidth() or 500) - 2 - 30 - 8 - w2 - 16
+        if largura > 60 then b.sub:SetWidth(largura) end
+        b:Show()
+    end
+    f:SetHeight(-y + 8)
+    f:Show()
+end
+
 function It.MostrarFabricar(lista)
     lista = lista or {}
     porReceita, ordemReceitas = {}, {}

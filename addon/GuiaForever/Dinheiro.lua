@@ -456,7 +456,7 @@ function Din.LerProfissaoAberta()
     local porSpell = {}
     for _, r in ipairs(proprias and proprias.recipes or {}) do porSpell[r.spell] = r end
 
-    local lucro, subir, fazer = {}, {}, {}
+    local lucro, subir, fazer, paraSubir = {}, {}, {}, {}
     local fabricar = ns.Ligado and ns.Ligado("fabricacao") and ns.Itens and ns.Itens.FabricarParaMim
     for _, id in ipairs(ids) do
         local okR, info = chamar(tsu.GetRecipeInfo, id)
@@ -496,6 +496,11 @@ function Din.LerProfissaoAberta()
                 end
             end
             if entrada.dif == 0 or entrada.dif == 1 then subir[#subir + 1] = entrada end
+            -- Para a faixa "Subir agora" na janela da profissao: tudo que ainda da ponto (laranja, amarela, verde).
+            if entrada.dif == 0 or entrada.dif == 1 or entrada.dif == 2 then
+                paraSubir[#paraSubir + 1] = { id = id, nome = info.name, icone = info.icon, dif = entrada.dif,
+                    pode = entrada.pode, mats = mats }
+            end
             if fabricar then
                 fazer[#fazer + 1] = { receita = id, nome = info.name, saida = saidaDaReceita(tsu, id, saida), pode = info.numAvailable or 0 }
             end
@@ -537,7 +542,54 @@ function Din.LerProfissaoAberta()
     elseif ns.Itens and ns.Itens.EsconderFabricar then
         ns.Itens.EsconderFabricar()
     end
+    if ns.Itens and ns.Itens.MostrarSubir then
+        local plano = Din.PlanoSubirAgora(paraSubir, nomeProf)
+        plano.nivel = okI and type(base) == "table" and base.skillLevel or nil
+        plano.teto = okI and type(base) == "table" and base.maxSkillLevel or nil
+        local okS, erroS = pcall(ns.Itens.MostrarSubir, plano)
+        if not okS then diag("subir-erro", tostring(erroS)) end
+    end
     if ns.Pedir then ns.Pedir("bolsas", 0.2) end
+end
+
+-- "Subir agora": o que da para fazer ja e da ponto; se nada, as mais baratas de completar.
+-- receitas: { id, nome, icone, dif (0 laranja, 1 amarela, 2 verde), pode, mats = { id, qtd, ... } }
+function Din.PlanoSubirAgora(receitas, nomeProf)
+    local prontas, faltam = {}, {}
+    for _, r in ipairs(receitas or {}) do
+        if (r.pode or 0) > 0 then
+            prontas[#prontas + 1] = r
+        elseif r.dif <= 1 and type(r.mats) == "table" then
+            local custo, falta, onde = 0, {}, {}
+            for k = 1, #r.mats, 2 do
+                local id, n = r.mats[k], r.mats[k + 1] or 1
+                local okT, tem = pcall(C_Item.GetItemCount, id)
+                local f = n - ((okT and type(tem) == "number") and tem or 0)
+                if f > 0 then
+                    local preco, de = Din.CustoCompra(id)
+                    falta[#falta + 1] = { id = id, n = f, preco = preco, de = de }
+                    if preco and custo then custo = custo + preco * f; onde[de] = true else custo = nil end
+                end
+            end
+            if #falta > 0 then
+                r.falta, r.custo = falta, custo
+                r.onde = (onde.loja and onde.leilao) and "Leilão + vendedor" or (onde.loja and "vendedor" or (onde.leilao and "Leilão" or nil))
+                faltam[#faltam + 1] = r
+            end
+        end
+    end
+    table.sort(prontas, function(a, b)
+        if a.dif ~= b.dif then return a.dif < b.dif end
+        return (a.pode or 0) > (b.pode or 0)
+    end)
+    table.sort(faltam, function(a, b)
+        if (a.custo ~= nil) ~= (b.custo ~= nil) then return a.custo ~= nil end
+        if a.custo and b.custo and a.custo ~= b.custo then return a.custo < b.custo end
+        return a.dif < b.dif
+    end)
+    while #prontas > 3 do table.remove(prontas) end
+    while #faltam > 2 do table.remove(faltam) end
+    return { prof = nomeProf, prontas = prontas, faltam = faltam }
 end
 
 -- Recomendacoes de dinheiro para a caixinha (usa o que foi salvo ao abrir cada profissao).
