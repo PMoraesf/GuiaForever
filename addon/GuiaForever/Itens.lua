@@ -2514,7 +2514,7 @@ end
 local faixaSubir
 -- Cor e palavra de cada dificuldade (as mesmas do jogo): laranja sempre, amarela quase sempre, verde as vezes.
 local COR_DIF = { [0] = { 1, 0.55, 0.25 }, [1] = { 1, 0.82, 0.25 }, [2] = { 0.25, 0.75, 0.34 } }
-local PONTO_DIF = { [0] = "ponto garantido", [1] = "ponto quase certo", [2] = "ponto às vezes" }
+local PONTO_DIF = { [0] = "dá 1 ponto", [1] = "quase sempre dá 1 ponto", [2] = "às vezes dá 1 ponto" }
 local LARG_FAIXA_MIN = 300
 
 local function hexDe(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
@@ -2690,20 +2690,20 @@ function It.MostrarSubir(d)
     if #prontas > 0 then
         local pontos = 0
         for _, r in ipairs(prontas) do if r.dif <= 1 then pontos = pontos + (r.pode or 0) elseif r.dif == 2 then pontos = pontos + 1 end end
-        cartao("DÁ PARA SUBIR AGORA", "|cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r",
-            "com o que está na bolsa", 0.3, 0.9, 0.4)
+        cartao("VOCÊ JÁ PODE SUBIR", "|cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r",
+            "Você já tem o material na bolsa.\nÉ só fazer as receitas abaixo.", 0.3, 0.9, 0.4)
         f.secao:SetText("FAÇA AGORA")
         f.secaoExtra:SetText("clique para abrir a receita")
         lista = prontas
     elseif #faltam > 0 then
         local r1 = faltam[1]
-        cartao("PRÓXIMO PONTO", r1.custo and moedas(r1.custo) or "sem preço",
-            "nada na bolsa dá ponto  ·  é o mais barato", 1, 0.82, 0.35)
-        f.secao:SetText("O QUE COMPRAR")
-        f.secaoExtra:SetText("a mais barata primeiro")
+        cartao("O PONTO MAIS BARATO", r1.custo and (moedas(r1.custo) .. " por 1 ponto") or "sem preço",
+            "Falta material na bolsa para subir.\nCompre e faça uma receita abaixo.", 1, 0.82, 0.35)
+        f.secao:SetText("COMPRE E FAÇA")
+        f.secaoExtra:SetText("da mais barata para a mais cara")
         lista = faltam
     else
-        cartao("NADA DÁ PONTO AGORA", "Volte ao instrutor", "aprenda receitas novas para subir", 0.6, 0.6, 0.65)
+        cartao("NENHUMA RECEITA DÁ PONTO", "Vá ao instrutor", "As suas receitas já não sobem.\nAprenda receitas novas.", 0.6, 0.6, 0.65)
         f.secao:SetText("")
         f.secaoExtra:SetText("")
         lista = {}
@@ -2730,10 +2730,10 @@ function It.MostrarSubir(d)
         b.nome:SetText(r.nome or "?")
         if r.falta then
             b.sub:SetText("compre " .. nomesCurtos(r.falta))
-            b.valor:SetText(r.custo and ("|cffffd86b" .. moedas(r.custo) .. "|r") or "|cff9a9484sem preço|r")
+            b.valor:SetText(r.custo and ("|cffffd86bcusta " .. moedas(r.custo) .. "|r") or "|cff9a9484sem preço|r")
         else
-            b.sub:SetText("|cff66e07avocê tem material para " .. r.pode .. "|r")
-            b.valor:SetText("|cff66e07afazer " .. r.pode .. "|r")
+            b.sub:SetText("|cff66e07avocê tem material para fazer " .. r.pode .. "|r")
+            b.valor:SetText("|cff66e07afaça " .. r.pode .. "|r")
         end
         b.valor2:SetText(hexDe(cor) .. (PONTO_DIF[r.dif] or "") .. "|r")
         -- O texto de baixo para antes do da direita.
