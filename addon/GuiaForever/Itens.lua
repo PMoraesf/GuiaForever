@@ -688,8 +688,47 @@ end
 local SAI_DA_BOLSA = { VENDER = true, LEILAO = true, DESENCANTAR = true }
 
 -- Decisao unica (dica, Mercado, moedas e venda sozinha usam esta): item vinculado nao vai ao Leilao.
+-- Itens que uma missao do seu diario pede ("5/14 Isomola de Golem"): nome -> nome da missao.
+-- Le o diario no maximo a cada 2 s (a bolsa e classificada item por item).
+local missaoCache, missaoQuando = nil, -99
+local function limparObjetivo(t)
+    t = t:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+    return (t:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+It._limparObjetivo = limparObjetivo
+function It.LimparMissoes() missaoCache = nil end
+function It.ItensDeMissao()
+    local agora = GetTime and GetTime() or 0
+    if missaoCache and agora - missaoQuando < 2 then return missaoCache end
+    local t = {}
+    local Q = C_QuestLog
+    if Q and Q.GetNumQuestLogEntries and Q.GetInfo then
+        local okN, n = pcall(Q.GetNumQuestLogEntries)
+        for k = 1, (okN and tonumber(n)) or 0 do
+            local okI, q = pcall(Q.GetInfo, k)
+            if okI and type(q) == "table" and not q.isHeader and q.questID then
+                local okO, objs = pcall(Q.GetQuestObjectives, q.questID)
+                for _, o in ipairs((okO and type(objs) == "table") and objs or {}) do
+                    if o.type == "item" and type(o.text) == "string" then
+                        local nome = limparObjetivo(o.text)
+                        if nome ~= "" then t[nome] = q.title or "missão" end
+                    end
+                end
+            end
+        end
+    end
+    missaoCache, missaoQuando = t, agora
+    return t
+end
+
 function It.Classificar(link, nivel, vinculado)
     local codigo, texto, i = classificarBase(link, nivel)
+    -- Item que uma missao sua ainda pede: nunca manda vender.
+    if i and i.nome and codigo and codigo ~= "GUARDAR" then
+        local okM, m = pcall(It.ItensDeMissao)
+        local missao = okM and m and m[i.nome]
+        if missao then return "GUARDAR", "|cffffd100item de missão|r  |cff8a857c(" .. missao .. ")|r", i end
+    end
     -- Aparencia que falta na colecao: nao vende sozinho. A pessoa veste uma vez (fica salva) e decide.
     if codigo and SAI_DA_BOLSA[codigo] and ns.Ligado and ns.Ligado("aparencias") and It.AparenciaNova(link) then
         return "GUARDAR", "|cffd8b4feaparência nova|r  |cff8a857c(vista uma vez para guardar na coleção)|r", i
