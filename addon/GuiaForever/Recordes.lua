@@ -558,6 +558,13 @@ function R.AvisarAltas(lista)
     MagoGuiaDB = MagoGuiaDB or {}
     local avisados = MagoGuiaDB.altaAvisada or {}
     MagoGuiaDB.altaAvisada = avisados
+    -- Cada item avisa no maximo 1 vez a cada 30 min (alta ou queda): o preco que oscila nao vira pisca-pisca.
+    local quando = MagoGuiaDB.altaQuando or {}
+    MagoGuiaDB.altaQuando = quando
+    local pico = MagoGuiaDB.altaPico or {}
+    MagoGuiaDB.altaPico = pico
+    local agoraS = (GetServerTime and GetServerTime()) or 0
+    local function descansando(id) return quando[id] and agoraS - quando[id] < 30 * 60 end
     local emAlta = {}
     for _, x in ipairs(lista) do emAlta[x.id] = x end
     -- Queda: estava em alta e caiu 10% desde o aviso, ou saiu da alta (e voce ainda tem o material).
@@ -569,12 +576,15 @@ function R.AvisarAltas(lista)
     for id, antes in pairs(avisados) do
         local x = emAlta[id]
         if x then
-            if x.preco <= antes * 0.90 then
+            if x.preco <= antes * 0.90 and not descansando(id) then
                 if podeQueda then quedas[#quedas + 1] = { id = id, preco = x.preco, antes = antes, base = x.base } end
                 avisados[id] = x.preco
+                quando[id] = agoraS
             end
-        else
+        elseif not descansando(id) then
             avisados[id] = nil
+            pico[id] = nil
+            quando[id] = agoraS
             local atual = tab and tab[id] and tab[id][1]
             if podeQueda and atual and atual < antes and R.Tenho(id) > 0 then
                 local g = Din0.Giro and Din0.Giro(id)
@@ -586,9 +596,13 @@ function R.AvisarAltas(lista)
     local novos = {}
     for _, x in ipairs(lista) do
         local antes = avisados[x.id]
-        if not antes or x.preco >= antes * 1.10 then
+        -- Depois de uma queda, so avisa alta de novo se passar do pico anterior.
+        local alvo = antes and math.max(antes, pico[x.id] or 0) * 1.10
+        if (not antes or x.preco >= alvo) and not descansando(x.id) then
             novos[#novos + 1] = x
             avisados[x.id] = x.preco
+            pico[x.id] = math.max(pico[x.id] or 0, x.preco)
+            quando[x.id] = agoraS
         end
     end
     if #novos == 0 and #quedas == 0 then return false end

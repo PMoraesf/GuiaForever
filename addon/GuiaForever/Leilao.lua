@@ -1003,9 +1003,15 @@ end
 
 -- Um amigo viu o item depois de voce? O preco do grupo guarda sempre o mais novo (o seu entra como "você"),
 -- entao basta ver de quem e. Compara hora do servidor com hora do servidor.
+-- Mas o que VOCE acabou de ver no Leilao (ate 10 min) vale mais: sem isso, com voce e um amigo no Leilao
+-- ao mesmo tempo, o preco pulava entre o seu e o dele a cada segundo (e o aviso de alta/queda piscava).
+local MEU_VALE = 600
 function L.AmigoMaisNovo(id)
     local p, _, de = L.DoGrupo(id)
-    return p ~= nil and de ~= "você"
+    if p == nil or de == "você" then return false end
+    local v, w = id and vivo[id], id and visto[id]
+    local q = math.max((v and v.preco and v.quando) or -99999, (w and w.quando) or -99999)
+    return GetTime() - q > MEU_VALE
 end
 
 function L.Visto(id)
