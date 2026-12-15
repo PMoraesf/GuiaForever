@@ -507,6 +507,99 @@ function L.MandarParaQuemChegou()
 end
 
 -- Mensagem de um amigo do grupo. Fica com o preco so se for mais novo que o que voce ja tem.
+------------------------------------------------------------------------
+-- Atualizacao parada: o Guia percebe sozinho e avisa a pessoa.
+-- 1) Versao: cada Guia diz a sua versao ("V:1.9.40") no canal escondido, no grupo e na guilda ao entrar.
+--    Quem ouve uma versao mais nova que a sua sabe que o atualizador deste PC parou.
+-- 2) Precos: o atualizador traz precos novos a cada hora com o jogo aberto. Num /reload com o jogo
+--    aberto ha 20 min ou mais, precos de mais de 3 horas atras = o atualizador parou.
+------------------------------------------------------------------------
+local LINK_INSTALADOR = "https://github.com/PMoraesf/GuiaForever/releases/latest"
+local avisouAtualizar = false
+
+local function partesVersao(v)
+    local t = {}
+    for n in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end
+    return t
+end
+-- a e mais nova que b?
+function L.VersaoMaisNova(a, b)
+    local x, y = partesVersao(a), partesVersao(b)
+    if #x == 0 or #y == 0 then return false end
+    for k = 1, math.max(#x, #y) do
+        local p, q = x[k] or 0, y[k] or 0
+        if p ~= q then return p > q end
+    end
+    return false
+end
+
+function L.AvisarAtualizar(motivo)
+    if avisouAtualizar then return false end
+    avisouAtualizar = true
+    local texto = "|cffffc740Guia Forever|r\n\n" .. motivo
+        .. "\n\nA atualização automática parou neste computador.\nFeche o jogo e rode o instalador de novo. Copie o link:"
+    diag("aviso-atualizar", motivo)
+    if DEFAULT_CHAT_FRAME then
+        pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, "|cffffc740Guia Forever:|r " .. motivo
+            .. " A atualização automática parou neste computador: feche o jogo e rode o instalador de novo (" .. LINK_INSTALADOR .. ").")
+    end
+    if type(StaticPopupDialogs) == "table" and StaticPopup_Show then
+        StaticPopupDialogs.GUIAFOREVER_ATUALIZAR = {
+            text = "%s", button1 = OKAY or "OK", hasEditBox = true, editBoxWidth = 320,
+            OnShow = function(self)
+                local caixa = self.editBox or self.EditBox
+                if caixa then caixa:SetText(LINK_INSTALADOR); caixa:HighlightText(); caixa:SetFocus() end
+            end,
+            EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+            EditBoxOnEnterPressed = function(self) self:GetParent():Hide() end,
+            timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+        }
+        pcall(StaticPopup_Show, "GUIAFOREVER_ATUALIZAR", texto)
+    end
+    return true
+end
+
+-- Ouviu a versao de outro Guia.
+local respondiVersao = {}
+function L.OuviuVersao(v, quem, distribuicao)
+    local minha = ns.D and ns.D.versao
+    if not minha or type(v) ~= "string" then return end
+    if L.VersaoMaisNova(v, minha) then
+        L.AvisarAtualizar("Seu Guia está na versão " .. minha .. ", mas já saiu a " .. v .. ".")
+    elseif L.VersaoMaisNova(minha, v) and quem and distribuicao ~= "WHISPER" then
+        -- Quem esta com versao velha fica sabendo: responde direto para ele (1 vez por hora).
+        if GetTime() - (respondiVersao[quem] or -9999) < 3600 then return end
+        respondiVersao[quem] = GetTime()
+        local function ir() pcall(C_ChatInfo.SendAddonMessage, PREFIXO, "V:" .. minha, "WHISPER", quem) end
+        if C_Timer then C_Timer.After(1 + math.random() * 4, ir) else ir() end
+    end
+end
+
+function L.DizerVersao()
+    local v = ns.D and ns.D.versao
+    if not v or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    local m = "V:" .. v
+    local n = numeroCanal()
+    if n then pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, "CHANNEL", n) end
+    local g = canalDoGrupo()
+    if g then pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, g) end
+    if IsInGuild and IsInGuild() then pcall(C_ChatInfo.SendAddonMessage, PREFIXO, m, "GUILD") end
+end
+
+-- Precos parados: so num /reload, com o jogo aberto ha 20 min ou mais.
+function L.ConferirPrecosParados(inicial, recarga)
+    MagoGuiaDB = MagoGuiaDB or {}
+    local agora = agoraServidor()
+    if inicial or not MagoGuiaDB.sessaoInicio then MagoGuiaDB.sessaoInicio = agora return false end
+    if not recarga or agora - MagoGuiaDB.sessaoInicio < 20 * 60 then return false end
+    local P = _G.MagoGuiaPrecos
+    local t = type(P) == "table" and tonumber(P.tempo)
+    if not t or t <= 0 then return false end
+    local horas = math.floor((agora - t) / 3600)
+    if horas < 3 then return false end
+    return L.AvisarAtualizar("Os preços do Leilão não chegam há " .. horas .. " horas.")
+end
+
 function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
     if prefixo ~= PREFIXO or type(msg) ~= "string" then return end
     if type(issecretvalue) == "function" then
@@ -518,6 +611,12 @@ function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
     local eu = UnitName and UnitName("player")
     local doCanal = distribuicao == "CHANNEL" or distribuicao == "WHISPER"
     if doCanal and nome ~= eu then L.statusCanal.ouvidos[nome] = true end
+    -- Versao de outro Guia (vale com qualquer opcao de precos).
+    local v = msg:match("^V:([%d%.]+)$")
+    if v then
+        if nome ~= eu then L.OuviuVersao(v, remetente, distribuicao) end
+        return
+    end
     if doCanal and not ns.Ligado("precos_todos") then return end
     if not doCanal and not ns.Ligado("precos_grupo") then return end
     -- "Oi" de quem tem o Guia (resposta a um pedido, sem preco novo): so marca que ouviu.
@@ -2678,7 +2777,7 @@ for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDAT
     "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_ADDED",
     "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
     "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED",
-    "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE" }) do
+    "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE", "PLAYER_ENTERING_WORLD" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1, ...)
@@ -2697,9 +2796,18 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if C_Timer then C_Timer.After(2, function() pcall(L.MandarParaQuemChegou) end) end
         return
     end
+    if evento == "PLAYER_ENTERING_WORLD" then
+        local recarga = ...
+        if a1 or recarga then
+            if C_Timer then C_Timer.After(15, function() pcall(L.ConferirPrecosParados, a1, recarga) end) end
+        end
+        return
+    end
     if evento == "PLAYER_LOGIN" then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIXO) end
         pcall(L.LimparGrupo)
+        -- Diz a versao (canal, grupo e guilda) depois que os canais ficam prontos.
+        if C_Timer then C_Timer.After(25, function() pcall(L.DizerVersao) end) end
         -- Os canais do jogo so ficam prontos uns segundos depois do login.
         if C_Timer then
             C_Timer.After(12, function()
