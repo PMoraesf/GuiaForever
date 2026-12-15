@@ -799,6 +799,19 @@ proximaPesquisa = function()
 end
 
 -- Coloca itens na fila de pesquisa (os que ainda nao tem preco de agora).
+-- Clique da pessoa: o item vai para a frente da fila, mesmo que ja estivesse esperando la atras
+-- (antes ficava preso atras das pesquisas de fundo, com a tela de vender aberta, e o "vendo o preco" nunca acabava)
+-- e mesmo que o Leilao nao tenha respondido 3 vezes antes.
+function L.PesquisarClique(item)
+    if not (item and item.id) then return end
+    for k = #fila, 1, -1 do if fila[k].id == item.id then table.remove(fila, k) end end
+    tentativas[item.id] = nil
+    item.doClique = true
+    if not (pesquisa and pesquisa.item.id == item.id) then table.insert(fila, 1, item) end
+    conhecidos[item.id] = item
+    proximaPesquisa()
+end
+
 function L.Pesquisar(itens, primeiro)
     for _, x in ipairs(itens or {}) do
         if x.id then conhecidos[x.id] = x end
@@ -973,8 +986,7 @@ function L.Anunciar(item)
 
     local v = L.PrecoAgora(item)
     if not v then
-        item.doClique = true
-        L.Pesquisar({ item }, true)
+        L.PesquisarClique(item)
         avisar("vendo o preço de agora de " .. item.nome .. ". Clique de novo em 1 segundo.")
         atualizarDepois()
         return
@@ -982,9 +994,7 @@ function L.Anunciar(item)
     local preco, como = precoPara(item, v)
     if not preco then
         if not v.respondeu then
-            tentativas[item.id] = nil
-            item.doClique = true
-            L.Pesquisar({ item }, true)
+            L.PesquisarClique(item)
             avisar("o Leilão não respondeu sobre " .. item.nome .. ". Vendo de novo, clique em 1 segundo.")
         else
             avisar("sem preço para " .. item.nome .. ".")
