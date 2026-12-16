@@ -1677,8 +1677,13 @@ local ICONE_VENDER = "Interface\\Icons\\INV_Misc_Coin_02"
 -- Quadradinho com icone de moedas, do tamanho do botao "Vender lixo" do jogo e ao lado dele.
 local function posicionar(b)
     b:ClearAllPoints()
-    local lixo = _G.MerchantSellAllJunkButton
-    if lixo and lixo.IsShown and lixo:IsShown() then
+    local lixo, reparo = _G.MerchantSellAllJunkButton, _G.MerchantRepairItemButton
+    local okC, conserta = pcall(CanMerchantRepair)
+    if (okC and conserta) or (reparo and reparo.IsShown and reparo:IsShown()) then
+        -- NPC que conserta: a esquerda do lixo fica a bigorna (consertar tudo). O botao vai para o alto, ao lado do filtro.
+        b:SetSize(28, 28)
+        b:SetPoint("TOPRIGHT", MerchantFrame, "TOPLEFT", 165, -29)
+    elseif lixo and lixo.IsShown and lixo:IsShown() then
         local okW, w = pcall(lixo.GetWidth, lixo)
         local tam = (okW and type(w) == "number" and w > 10) and w or 32
         b:SetSize(tam, tam)
@@ -1686,12 +1691,7 @@ local function posicionar(b)
         pcall(b.SetFrameLevel, b, (lixo:GetFrameLevel() or 1) + 1)
     else
         b:SetSize(32, 32)
-        local reparo = _G.MerchantRepairItemButton
-        if reparo and reparo.IsShown and reparo:IsShown() then
-            b:SetPoint("RIGHT", reparo, "LEFT", -6, 0)
-        else
-            b:SetPoint("BOTTOMLEFT", MerchantFrame, "BOTTOMLEFT", 16, 34)
-        end
+        b:SetPoint("BOTTOMLEFT", MerchantFrame, "BOTTOMLEFT", 16, 34)
     end
     -- Na aba Recomprar o jogo esconde o botao de lixo: o Guia some junto.
     local aba = MerchantFrame and MerchantFrame.selectedTab
