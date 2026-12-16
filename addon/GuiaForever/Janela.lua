@@ -195,6 +195,26 @@ local function salvarPosicao()
     end
 end
 
+-- As outras janelas do Guia (Mercado, precos, opcoes, alta) tambem ficam onde a pessoa deixou, mesmo
+-- fechando o jogo (pedido do Davi). chave = nome da janela; texto, ou funcao que devolve o texto.
+function J.GuardarLugar(f, chave)
+    if type(chave) == "function" then chave = chave() end
+    local ponto, _, relativo, x, y = f:GetPoint(1)
+    if type(ponto) ~= "string" or type(x) ~= "number" or type(y) ~= "number" then return end
+    db().lugares = db().lugares or {}
+    db().lugares[chave] = { ponto, relativo or ponto, x, y }
+end
+-- Poe a janela no lugar guardado. Devolve false se a pessoa nunca arrastou (quem chama usa o lugar de sempre).
+function J.LugarGuardado(f, chave)
+    local p = type(db().lugares) == "table" and db().lugares[chave]
+    if type(p) ~= "table" or type(p[1]) ~= "string" then return false end
+    f:ClearAllPoints()
+    return (pcall(f.SetPoint, f, p[1], UIParent, p[2], p[3], p[4]))
+end
+function J.Arrastavel(f, chave)
+    f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); J.GuardarLugar(self, chave) end)
+end
+
 local function ajustarAltura()
     local cab = math.max(altura(titulo), 10)
     local total = MARGEM + cab + 6 + 1 + 9 + math.max(ICONE, altura(principal))
@@ -628,6 +648,7 @@ end
 function J.Resetar()
     db().pos = nil
     db().posMini = nil
+    db().lugares = nil
     db().escondida = nil
     if not quadro then return end
     aplicarPosicao()

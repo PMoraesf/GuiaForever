@@ -204,7 +204,10 @@ local function criar()
     janela:EnableMouse(true)
     janela:RegisterForDrag("LeftButton")
     janela:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    janela:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    ns.Janela.Arrastavel(janela, function()
+        local ah = _G.AuctionHouseFrame
+        return ah and ah:IsShown() and "alta_leilao" or "alta"
+    end)
     janela:Hide()
     local fundo = janela:CreateTexture(nil, "BACKGROUND", nil, 1)
     fundo:SetAllPoints()
@@ -323,8 +326,10 @@ function R.Lista()
                     t[#t + 1] = { id = id, preco = preco, base = g.normal, n = x[2], tem = tem }
                 end
             elseif br then
+                -- A base do robo e puxada para baixo; com o normal ja medido em 2 dias ou mais, vale o maior dos dois.
                 local base, recorde = br[1], br[2]
-                if preco >= recorde * 0.97 and preco >= base * 1.15 and preco - base >= 20 then
+                if g and (g.dias or 0) >= 2 and (g.normal or 0) > base then base = g.normal end
+                if not Din.PrecoAbsurdo(preco, base) and preco >= recorde * 0.97 and preco >= base * 1.15 and preco - base >= 20 then
                     t[#t + 1] = { id = id, preco = preco, base = base, n = x[2], tem = tem }
                 end
             end
@@ -361,7 +366,9 @@ function R.Historico(fora)
     local agora = (GetServerTime and GetServerTime()) or 0
     local t = {}
     for id, e in pairs(h) do
-        if agora - (e.t or 0) > HIST_HORAS * 3600 then
+        -- Preco absurdo anotado por uma versao antiga tambem sai.
+        local absurdo = ns.Dinheiro and ns.Dinheiro.PrecoAbsurdo and ns.Dinheiro.PrecoAbsurdo(e.preco, e.base)
+        if agora - (e.t or 0) > HIST_HORAS * 3600 or absurdo then
             h[id] = nil
         elseif not (fora and fora[id]) then
             t[#t + 1] = { id = id, preco = e.preco, base = e.base, t = e.t }
@@ -489,6 +496,7 @@ end
 function R.Posicionar()
     if not janela then return end
     local ah, merc = _G.AuctionHouseFrame, _G.MagoGuiaLeilao
+    if ns.Janela and ns.Janela.LugarGuardado and ns.Janela.LugarGuardado(janela, ah and ah:IsShown() and "alta_leilao" or "alta") then return end
     janela:ClearAllPoints()
     if ah and ah:IsShown() and merc and merc:IsShown() then
         janela:SetPoint("TOPLEFT", merc, "BOTTOMLEFT", 0, -6)
@@ -1260,7 +1268,10 @@ local function criarJanelaPrecos()
     f:SetMovable(true); f:EnableMouse(true); f:SetClampedToScreen(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    if ns.Janela and ns.Janela.Arrastavel then
+        ns.Janela.Arrastavel(f, "precos")
+        ns.Janela.LugarGuardado(f, "precos")
+    end
     if f.SetBackdrop then
         f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
         f:SetBackdropColor(0.06, 0.06, 0.08, 0.95)

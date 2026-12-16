@@ -178,10 +178,19 @@ function Din.Guardar(id, bruto)
     return nil
 end
 
+-- Preco absurdo: acabaram os baratos e sobrou um anuncio pedindo caro demais. Ninguem compra por isso,
+-- entao nao e alta (Davi viu Costelinhas de Javali a 50 pratas, +26621%, e o Leilao cheio delas em cobre).
+-- Nas fotos do robo, alta de verdade quase nunca passa de 5 vezes o normal; de 10 para cima e anuncio isolado.
+local ABSURDO = 10
+function Din.PrecoAbsurdo(preco, normal)
+    return (normal or 0) > 0 and (preco or 0) > normal * ABSURDO
+end
+
 -- Em alta? Preco de agora bem acima do normal, num item que vende.
 function Din.EmAlta(id, bruto)
     local g = Din.Giro(id)
     if not g or not bruto or not g.giro or g.dias < DIAS_MINIMOS or g.giro < GIRO_MINIMO then return nil end
+    if Din.PrecoAbsurdo(bruto, g.normal) then return nil end
     if bruto >= g.normal * math.max(ALTA_ACIMA, 1 + Din.DescontoExigido(g.normal)) and bruto - g.normal >= 10 then return g end
     return nil
 end

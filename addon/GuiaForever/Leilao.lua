@@ -1416,7 +1416,11 @@ local function criar()
     painel:EnableMouse(true)
     painel:RegisterForDrag("LeftButton")
     painel:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    painel:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    -- Com o Leilao aberto e sem ele sao dois lugares: cada um volta onde a pessoa deixou.
+    ns.Janela.Arrastavel(painel, function()
+        local ah = _G.AuctionHouseFrame
+        return ah and ah:IsShown() and "mercado_leilao" or "mercado"
+    end)
     painel:Hide()
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MagoGuiaLeilao") end
     -- Base quase opaca: o que esta atras (nomes de jogadores, cenario) nao aparece pelo painel.
@@ -2676,9 +2680,11 @@ local function vizinhoDoLeilao(ah)
 end
 
 local function encostar(ah)
-    painel:ClearAllPoints()
-    local viz = vizinhoDoLeilao(ah)
-    painel:SetPoint("TOPLEFT", viz or ah, "TOPRIGHT", viz and 4 or 8, 0)
+    if not ns.Janela.LugarGuardado(painel, "mercado_leilao") then
+        painel:ClearAllPoints()
+        local viz = vizinhoDoLeilao(ah)
+        painel:SetPoint("TOPLEFT", viz or ah, "TOPRIGHT", viz and 4 or 8, 0)
+    end
     if ns.Recordes and ns.Recordes.Posicionar then pcall(ns.Recordes.Posicionar) end
 end
 L.Encostar = function() local ah = _G.AuctionHouseFrame; if painel and ah and ah:IsShown() then encostar(ah) end end
@@ -2693,7 +2699,7 @@ function L.Abrir(qualAba)
         encostar(ah)
         -- O painel vizinho pode aparecer um instante depois do leilao: confere de novo.
         if C_Timer then C_Timer.After(0.3, L.Encostar); C_Timer.After(1, L.Encostar) end
-    else
+    elseif not ns.Janela.LugarGuardado(painel, "mercado") then
         painel:ClearAllPoints()
         painel:SetPoint("CENTER", UIParent, "CENTER", 260, 40)
     end

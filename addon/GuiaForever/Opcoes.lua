@@ -382,7 +382,8 @@ local function criar()
     janela:EnableMouse(true)
     janela:RegisterForDrag("LeftButton")
     janela:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    janela:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    ns.Janela.Arrastavel(janela, "opcoes")
+    ns.Janela.LugarGuardado(janela, "opcoes")
     janela:Hide()
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MagoGuiaOpcoes") end
     -- Fundo opaco: abre por cima das outras janelas e o texto delas nao pode aparecer atras.

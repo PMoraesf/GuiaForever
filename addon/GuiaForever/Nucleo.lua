@@ -518,7 +518,7 @@ local function ajuda()
     dizer("/guia revenda  mostra o que comprar no comerciante para vender no Leilão (também no pergaminho)")
     dizer("/guia fiscal  mostra se as vendas no NPC compensaram, comparando com o Leilão")
     dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
-    dizer("/guia reset  devolve a caixa ao lugar e traz de volta as dicas escondidas")
+    dizer("/guia reset  devolve as janelas ao lugar e traz de volta as dicas escondidas")
 end
 
 SLASH_MAGOGUIA1 = "/guia"
