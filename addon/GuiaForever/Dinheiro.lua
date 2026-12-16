@@ -808,6 +808,56 @@ local function custoCompra(id)
 end
 Din.CustoCompra = custoCompra
 
+-- Revenda (ideia do Davi): o que o comerciante vende sem limite e da lucro no Leilao, para qualquer classe.
+-- A conta usa a sobra por unidade: preco menos os 5% do Leilao, menos a taxa de anunciar, menos o comerciante.
+-- estado: "compre" (lucro no normal E agora), "anuncie" (so agora: preco em pico), "espere" (so no normal),
+-- "medindo" (ainda sem 3 dias de vendas medidas). O que nao da lucro nem agora nem no normal fica de fora.
+Din.REVENDA_SOBRA = 0.15    -- a sobra precisa ser 15% do que voce pagou
+Din.REVENDA_MAX = 200       -- no maximo 200 por vez
+Din.REVENDA_OURO = 0.25     -- e nunca mais que 1/4 do seu dinheiro
+function Din.Revendas()
+    local ids, lista = {}, {}
+    for id in pairs(VENDE_NPC) do ids[id] = true end
+    for id in pairs(MagoGuiaDB and MagoGuiaDB.lojaVende or {}) do ids[id] = true end
+    local okO, ouro = chamar(GetMoney)
+    ouro = okO and type(ouro) == "number" and ouro or 0
+    for id in pairs(ids) do
+        local custo, g = Din.LojaVende(id), Din.Giro(id)
+        local liq, _, confiavel, bruto = Din.Leilao(id)
+        if custo and g and liq and confiavel and bruto then
+            local taxa = Din.Deposito(id, Din.PrecoNPC(id) or 0)
+            local sobraAgora, sobraNormal = math.floor(liq - taxa - custo), math.floor(Din.Liquido(g.normal) - taxa - custo)
+            local minimo = math.max(1, custo * Din.REVENDA_SOBRA)
+            local boaAgora, boaNormal = sobraAgora >= minimo, sobraNormal >= minimo
+            -- Metade das vendas certas de um dia: as outras pessoas tambem anunciam.
+            local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
+            local e = { id = id, custo = math.ceil(custo), agora = bruto, normal = g.normal, tem = Din.Quantos(id) }
+            if boaAgora or boaNormal then
+                if not g.giro then
+                    e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
+                elseif porDia >= 1 then
+                    local sobra = boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or (boaAgora and sobraAgora or sobraNormal)
+                    local max = math.min(porDia, Din.REVENDA_MAX)
+                    if sobra * max >= LUCRO_MINIMO then
+                        e.sobra = sobra
+                        e.ate = math.min(max, math.floor(ouro * Din.REVENDA_OURO / custo))
+                        e.estado = boaAgora and boaNormal and "compre" or boaAgora and "anuncie" or "espere"
+                    end
+                end
+            end
+            if e.estado then lista[#lista + 1] = e end
+        end
+    end
+    local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
+    table.sort(lista, function(a, b)
+        if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
+        local va, vb = (a.sobra or 0) * math.max(1, a.ate or 1), (b.sobra or 0) * math.max(1, b.ate or 1)
+        if va ~= vb then return va > vb end
+        return a.id < b.id
+    end)
+    return lista
+end
+
 -- Lucro de fabricar uma vez, com o preco de agora: venda no Leilao (ja sem os 5%) menos o custo de comprar
 -- os materiais. mats = { id, qtd, id, qtd..., made = quantos saem }. nil se faltar preco de algo.
 function Din.LucroReceita(saida, mats)

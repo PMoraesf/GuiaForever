@@ -683,10 +683,13 @@ local function criarJanelaAcao()
     f.texto:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
     f.conselho = E.texto(f, "GameFontHighlightSmall", 310)
     f.conselho:SetPoint("TOPLEFT", f.texto, "BOTTOMLEFT", 0, -3)
+    f.fechar = E.texto(f, "GameFontDisableSmall", 310)
+    f.fechar:SetPoint("TOPLEFT", f.conselho, "BOTTOMLEFT", 0, -3)
+    f.fechar:SetText("Clique aqui para fechar.")
     -- Altura conforme o texto.
     f.Ajustar = function()
         local h = 0
-        for _, fs in ipairs({ f.titulo, f.texto, f.conselho }) do
+        for _, fs in ipairs({ f.titulo, f.texto, f.conselho, f.fechar }) do
             local a = fs:GetStringHeight()
             h = h + 3 + (type(a) == "number" and a or 12)
         end
@@ -771,9 +774,14 @@ function R.MostrarAcao(forcar)
 end
 
 function R.EsconderAcao() if janelaAcao then janelaAcao:Hide() end end
+-- /guia acoes: abre; de novo, fecha.
+function R.AlternarAcao()
+    if janelaAcao and janelaAcao:IsShown() then janelaAcao:Hide(); return end
+    return R.MostrarAcao(true)
+end
 
 ------------------------------------------------------------------------
--- Precos do Leilao (lupa, moeda e papelzinho na janela do Guia).
+-- Precos do Leilao (moeda na janela do Guia) e a lista Revenda (pergaminho).
 -- Preco de cada item: o que voce viu agora no Leilao, o de um amigo com o Guia (mais novo que o robo)
 -- ou o do robo (foto da Blizzard). Mostra de onde veio e ha quanto tempo.
 ------------------------------------------------------------------------
@@ -985,6 +993,43 @@ local function receitasQueFaltam()
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
+-- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
+function R.ListaRevenda()
+    local Din, lista = ns.Dinheiro, {}
+    for _, e in ipairs(Din and Din.Revendas and Din.Revendas() or {}) do
+        local _, _, icone = infoInstant(e.id)
+        local l = { id = e.id, icone = icone, nome = nomeDe(e.id) or ("item " .. e.id), revenda = e.estado }
+        if e.estado == "compre" then
+            l.cor = { 0.35, 0.9, 0.4 }
+            if e.ate >= 1 then
+                l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", venda a " .. moedas(e.agora)
+                l.dica = "Compre no comerciante e anuncie no Leilão."
+            else
+                l.fonte = "Junte mais dinheiro antes"
+                l.dica = "Dá lucro, mas custa " .. moedas(e.custo) .. " cada, muito para o que você tem agora."
+            end
+            l.preco = e.sobra
+        elseif e.estado == "anuncie" then
+            l.cor = { 1, 0.82, 0.25 }
+            l.fonte = e.tem > 0 and ("Você tem " .. e.tem .. ": anuncie agora") or "Preço em alta. Não compre agora"
+            l.dica = e.tem > 0 and "O preço subiu e deve cair. Venda o que você já tem, sem comprar mais."
+                or "O preço subiu e deve cair antes de você vender."
+            l.preco = e.tem > 0 and e.sobra or nil
+        elseif e.estado == "espere" then
+            l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
+            l.fonte = "Espere. Costuma vender a " .. moedas(e.normal)
+            l.dica = "Hoje está a " .. moedas(e.agora) .. " no Leilão e não dá lucro."
+        else
+            l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
+            l.fonte = "Ainda medindo as vendas"
+            l.dica = "O Guia precisa de 3 dias de vendas medidas para dizer se vale comprar."
+        end
+        lista[#lista + 1] = l
+    end
+    if #lista == 0 then lista[1] = { titulo = "Nada do comerciante dá lucro agora.", fonte = "" } end
+    return lista
+end
+
 -- Monta a lista da aba atual: cada linha { id, icone, nome, preco, fonte, cor, voltar/abrir }.
 local function montarLista()
     local lista, rodape = {}, {}
@@ -1007,6 +1052,8 @@ local function montarLista()
         end
         table.sort(lista, function(a, b) return a.nome:lower() < b.nome:lower() end)
         if #lista == 0 then lista[1] = { titulo = carregando and "Procurando... (carregando os nomes)" or "Nenhum item com esse nome no Leilão." } end
+    elseif jpAba == "revenda" then
+        return R.ListaRevenda()
     elseif jpAba == "categoria" then
         local todos = itensComPreco()
         if not jpCategoria then
@@ -1167,7 +1214,22 @@ local function pintar()
     jpInfo:SetText((carregando and "Carregando nomes...  " or "")
         .. (tRobo and ("Preços do robô " .. haQuantoTexto((GetServerTime and GetServerTime() or 0) - tRobo) .. ".  ") or "Sem preços do robô ainda.  ")
         .. (aberto and (VERDE_BOLA .. " = visto agora por você no Leilão.") or "Abra o Leilão para ver o de agora."))
+    -- Revenda: sem as abas; no lugar delas, uma frase. O texto do meio ganha espaco.
+    local revenda = jpAba == "revenda"
+    jpTitulo:SetText(revenda and "REVENDA" or "PREÇOS DO LEILÃO")
+    jp.frase:SetShown(revenda)
+    for k = 1, JP_LINHAS do
+        local b = jpLinhas[k]
+        b.nome:SetWidth(revenda and 170 or 250)
+        b.fonte:ClearAllPoints()
+        b.fonte:SetPoint("LEFT", revenda and 202 or 282, 0)
+        b.fonte:SetWidth(JP_LARG - 24 - (revenda and (202 + 62) or (282 + 96)))
+        b.preco:SetWidth(revenda and 60 or 90)
+        local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
+        if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
+    end
     for nome, b in pairs(jpAbas) do
+        b:SetShown(not revenda)
         if nome == jpAba then b:LockHighlight() else b:UnlockHighlight() end
     end
     jpBusca:SetShown(jpAba == "pesquisa")
@@ -1176,7 +1238,7 @@ local function pintar()
     local temItem = false
     for _, l in ipairs(jpLista) do if l.id then temItem = true; break end end
     for col, h in pairs(jpCab) do
-        h:SetShown(temItem and (col ~= "nivel" or receitas))
+        h:SetShown(temItem and not revenda and (col ~= "nivel" or receitas))
         local seta = ""
         if col == atual then
             if col == "nome" and receitas then seta = " (outra profissão)" else seta = jpOrdem.desc and " (maior)" or " (menor)" end
@@ -1222,6 +1284,12 @@ local function criarJanelaPrecos()
         jpAbas[a[1]] = b
         ant = b
     end
+
+    f.frase = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.frase:SetPoint("TOPLEFT", 12, -34)
+    f.frase:SetWidth(JP_LARG - 24); f.frase:SetJustifyH("LEFT")
+    f.frase:SetText("Compre no comerciante e venda no Leilão. |cff59e666Verde|r: pode comprar. |cffffd140Amarelo|r: venda o que já tem.\nÀ direita, quanto sobra em cada um, já sem as taxas.")
+    f.frase:Hide()
 
     jpBusca = CreateFrame("EditBox", "GuiaForeverPrecosBusca", f, "InputBoxTemplate")
     jpBusca:SetSize(JP_LARG - 40, 20)
@@ -1287,7 +1355,12 @@ local function criarJanelaPrecos()
             if l and l.id and GameTooltip then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 pcall(GameTooltip.SetItemByID, GameTooltip, l.id)
-                GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
+                if l.revenda then
+                    GameTooltip:AddLine("|cffd4aa55Guia Forever:|r " .. l.fonte, 1, 1, 1, true)
+                    GameTooltip:AddLine(l.dica, 0.7, 0.7, 0.7, true)
+                else
+                    GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
+                end
                 GameTooltip:Show()
             end
         end)
@@ -1333,7 +1406,7 @@ local function criarJanelaPrecos()
     return f
 end
 
--- qual: "pesquisa", "categoria" ou "receitas".
+-- qual: "pesquisa", "categoria", "receitas" ou "revenda".
 function R.AbrirPrecos(qual)
     criarJanelaPrecos()
     if qual and qual ~= jpAba then jpRolagem = 0; jpOrdem.col, jpOrdem.desc, jpOrdem.profVez = nil, false, 0 end

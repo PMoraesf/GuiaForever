@@ -426,11 +426,10 @@ function J.Criar()
         ancoraNivel = eng
     end
 
-    -- Tres botoezinhos de precos: lupa (pesquisa), moeda (por categoria) e papel (receitas).
+    -- Quatro botoes, nesta ordem (pedido do Davi): pergaminho (Revenda), moeda (precos), engrenagem e fechar.
     local BOTOES_PRECO = {
-        { "receitas", "Interface\\Icons\\INV_Scroll_03", "Receitas que faltam", "Veja as receitas da sua profissão que você ainda não aprendeu e quanto custam no Leilão." },
-        { "categoria", "Interface\\Icons\\INV_Misc_Coin_01", "Ver preços por tipo", "Escolha um tipo de item e veja quanto cada um está custando." },
-        { "pesquisa", "Interface\\Icons\\INV_Misc_Spyglass_02", "Procurar um preço", "Digite o nome do item e veja quanto ele custa." },
+        { "pesquisa", "Interface\\Icons\\INV_Misc_Coin_01", "Preços do Leilão", "Procure um item, veja preços por tipo e as receitas que faltam." },
+        { "revenda", "Interface\\Icons\\INV_Scroll_03", "Revenda", "O que comprar no comerciante para vender com lucro no Leilão." },
     }
     for _, bp in ipairs(BOTOES_PRECO) do
         local b = CreateFrame("Button", nil, f)
