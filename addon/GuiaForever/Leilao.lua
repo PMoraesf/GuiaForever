@@ -562,25 +562,63 @@ function L.AvisarAtualizar(motivo, comReload)
     return true
 end
 
+-- Versao nova no ar: o atualizador deste PC confere a cada 15 min com o jogo aberto. Passados 16 min
+-- (contados de quando soube, ou de quando o jogo abriu), avisa no meio da tela, com o botao que recarrega.
+-- O jogo nao deixa ver se o arquivo ja chegou: por isso "ja deve ter chegado". Uma vez por versao.
+L.ESPERA_VERSAO = 16 * 60
+function L.AvisarVersaoChegou()
+    local nova, minha = MagoGuiaDB and MagoGuiaDB.versaoNova, ns.D and ns.D.versao
+    if not nova or not minha or not L.VersaoMaisNova(nova.v, minha) then return false end
+    if nova.avisada == nova.v or avisouAtualizar then return false end
+    local falta = L.ESPERA_VERSAO - (agoraServidor() - math.max(nova.tv or nova.t or 0, MagoGuiaDB.sessaoInicio or 0))
+    if falta <= 0 then
+        local _, lugar = false, nil
+        if IsInInstance then _, lugar = IsInInstance() end
+        if not (InCombatLockdown and InCombatLockdown()) and not (lugar and lugar ~= "none") then
+            if type(StaticPopupDialogs) ~= "table" or not StaticPopup_Show then return false end
+            StaticPopupDialogs.GUIAFOREVER_VERSAO = {
+                text = "%s", button1 = "Atualizar agora", button2 = "Depois",
+                OnAccept = function() ReloadUI() end,
+                timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+            }
+            local ok, janela = pcall(StaticPopup_Show, "GUIAFOREVER_VERSAO", "|cffffc740Guia Forever|r\n\nA versão " .. nova.v
+                .. " do Guia já deve ter chegado.\nAtualizar leva só alguns segundos.")
+            if ok and janela then nova.avisada = nova.v; diag("versao-chegou", nova.v); return true end
+        end
+        falta = 30                                           -- lutando, em masmorra ou sem lugar na tela: tenta de novo
+    end
+    if C_Timer and not L.esperaVersao then
+        L.esperaVersao = true
+        C_Timer.After(falta, function() L.esperaVersao = nil; pcall(L.AvisarVersaoChegou) end)
+    end
+    return false
+end
+
 -- Ouviu a versao de outro Guia.
 local respondiVersao = {}
 function L.OuviuVersao(v, quem, distribuicao)
     local minha = ns.D and ns.D.versao
     if not minha or type(v) ~= "string" then return end
     if L.VersaoMaisNova(v, minha) then
-        -- Versao nova acabou de sair: o atualizador traz sozinho (a cada 15 min com o jogo aberto) e basta /reload.
+        -- Versao nova acabou de sair: o atualizador traz sozinho e o aviso com o botao aparece uns 15 min depois.
         -- So e problema se continuar velha por mais de 1 hora e meia (conta desde a 1a vez que ouviu, mesmo com /reload).
         MagoGuiaDB = MagoGuiaDB or {}
         local agoraS = agoraServidor()
         local nova = MagoGuiaDB.versaoNova
-        if not nova then nova = { v = v, t = agoraS }; MagoGuiaDB.versaoNova = nova
-        elseif L.VersaoMaisNova(v, nova.v) then nova.v = v end
-        if agoraS - (nova.t or agoraS) >= 90 * 60 then
+        if not nova then nova = { v = v, t = agoraS, tv = agoraS }; MagoGuiaDB.versaoNova = nova
+        elseif L.VersaoMaisNova(v, nova.v) then nova.v, nova.tv = v, agoraS end
+        -- O jogo acabou de abrir: o atualizador ainda nem teve tempo de trazer.
+        if agoraS - (nova.t or agoraS) >= 90 * 60 and agoraS - (MagoGuiaDB.sessaoInicio or 0) >= 20 * 60 then
             L.AvisarAtualizar("Seu Guia está na versão " .. minha .. ", mas a " .. nova.v .. " saiu faz mais de 1 hora.", true)
-        elseif not L.avisouNova and DEFAULT_CHAT_FRAME then
-            L.avisouNova = true
-            pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, "|cffffc740Guia Forever:|r saiu a versão " .. nova.v
-                .. ". Ela chega sozinha em alguns minutos; quando puder, digite /reload.")
+        elseif nova.avisada == nova.v then
+            -- Ja avisou no meio da tela e continua a antiga: recarregou antes de o arquivo chegar.
+            if not L.avisouNova and DEFAULT_CHAT_FRAME then
+                L.avisouNova = true
+                pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, "|cffffc740Guia Forever:|r a versão " .. nova.v
+                    .. " ainda não chegou neste computador. Tente /reload daqui a 15 minutos.")
+            end
+        else
+            L.AvisarVersaoChegou()
         end
     elseif L.VersaoMaisNova(minha, v) and quem and distribuicao ~= "WHISPER" then
         -- Quem esta com versao velha fica sabendo: responde direto para ele (1 vez por hora).
@@ -2849,6 +2887,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         -- Ja esta na versao que faltava (ou mais nova): esquece a espera.
         local nova = MagoGuiaDB and MagoGuiaDB.versaoNova
         if nova and ns.D and ns.D.versao and not L.VersaoMaisNova(nova.v, ns.D.versao) then MagoGuiaDB.versaoNova = nil end
+        if C_Timer then C_Timer.After(40, function() pcall(L.AvisarVersaoChegou) end) end
         -- Diz a versao (canal, grupo e guilda) depois que os canais ficam prontos.
         if C_Timer then C_Timer.After(25, function() pcall(L.DizerVersao) end) end
         -- Os canais do jogo so ficam prontos uns segundos depois do login.
