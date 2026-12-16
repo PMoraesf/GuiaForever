@@ -31,6 +31,10 @@ const COBRE_MINIMO = 20;     // e subir pelo menos 20 de cobre
 const ANUNCIOS_MINIMOS = 2;  // um anuncio sozinho nao e mercado
 const FACCOES = [["Alliance", "Alian"], ["Horde", "Horda"], ["Blackwater", "Aguanegra"]];
 
+// Arma, armadura e o resto que nao empilha (ideia do Davi): registro separado, nao mexe na conta dos materiais.
+const REGRA_EQUIP = 1;
+const FRENTE_EQUIP = 1.25;   // quem compra leva um dos mais baratos: acima de 25% do menor, sumir e cancelamento
+
 let token = null;
 async function pegarToken() {
   if (token) return token;
@@ -75,6 +79,8 @@ function resumir(lista, saida, mercadoria) {
     x.q += qtd;
     if (mercadoria) x.merc = true;
     (porItem[item] || (porItem[item] = [])).push([cada, qtd, a.id, a.time_left]);
+    // Nao empilha: [id, preco, expira-nao-antes-de (minutos), variante, faixa]. Variante = os bonus ("da Aguia", "do Urso").
+    if (!mercadoria) (x.eq || (x.eq = [])).push([a.id, cada, null, variante(a.item.bonus_lists), TEMPO[a.time_left] || null]);
   }
   for (const [item, l] of Object.entries(porItem)) {
     const x = saida[item];
@@ -171,10 +177,104 @@ function marcarDesde(precos, antes, hora, horaAntes, tNova) {
   }
 }
 
-// modificado = foto mais nova das duas partes; modMerc = so a das mercadorias (a que mede as vendas).
+function variante(bonus) {
+  if (!bonus || !bonus.length) return "";
+  let h = 7;
+  for (const b of [...bonus].sort((p, q) => p - q)) h = (h * 31 + b) % 46656;
+  return h.toString(36);
+}
+
+// Vendas provaveis do que nao empilha, entre duas fotos. Conta quando o anuncio sumiu e:
+//  nao podia ter expirado; era um dos mais baratos da mesma variante; e nao entrou outro igual mais barato
+//  (cancelou e anunciou de novo). Quem cancela e nao volta ainda conta: por isso "provavel", nunca "certa".
+// antes: { item: [[id, preco, expiraMin, variante], ...] }. Devolve { item: quantas }.
+function vendasEquip(antes, precos, tNova) {
+  const r = {};
+  for (const [item, lista] of Object.entries(antes)) {
+    const agora = (precos[item] && precos[item].eq) || [];
+    const vivos = new Set(agora.map((a) => a[0]));
+    const idsAntes = new Set(lista.map((a) => a[0]));
+    const menor = {}, sumidos = [], novos = [];
+    for (const a of lista) {
+      if (menor[a[3]] == null || a[1] < menor[a[3]]) menor[a[3]] = a[1];
+      if (!vivos.has(a[0]) && a[2] != null && a[2] * 60 > tNova) sumidos.push(a);
+    }
+    if (!sumidos.length) continue;
+    for (const a of agora) if (!idsAntes.has(a[0])) novos.push(a);
+    // Do mais caro para o mais barato: cada anuncio novo mais barato desconta um que sumiu.
+    sumidos.sort((p, q) => q[1] - p[1]);
+    const usado = new Set();
+    let n = 0;
+    for (const a of sumidos) {
+      const troca = novos.find((b) => !usado.has(b[0]) && b[3] === a[3] && b[1] < a[1]);
+      if (troca) { usado.add(troca[0]); continue; }
+      if (a[1] <= menor[a[3]] * FRENTE_EQUIP) n++;
+    }
+    if (n) r[item] = n;
+  }
+  return r;
+}
+// Guardado em texto curto: "id36.preco36.expira36.variante;..."
+const empacotarEquip = (precos) => {
+  const o = {};
+  for (const [k, x] of Object.entries(precos)) if (x.eq) o[k] = x.eq.map(([id, c, ex, v]) => id.toString(36) + "." + c.toString(36) + "." + (ex != null ? ex.toString(36) : "") + "." + v).join(";");
+  return o;
+};
+const desempacotarEquip = (o) => {
+  const r = {};
+  for (const [k, t] of Object.entries(o || {})) r[k] = t.split(";").map((s) => { const [id, c, ex, v] = s.split("."); return [parseInt(id, 36), parseInt(c, 36), ex ? parseInt(ex, 36) : null, v || ""]; });
+  return r;
+};
+// Mede uma casa. g = { h: { dia: [horas, fotos] }, i: { item: { dia: [vendas, somaAnuncios] } } }
+// guardado = { t, v, i } da foto anterior. Devolve o que guardar para a proxima, ou null (sem foto nova).
+function medirEquip(g, precos, guardado, tM, agora) {
+  if (!tM || (guardado && guardado.t && tM <= guardado.t)) return null;
+  const antes = guardado && guardado.v === REGRA_EQUIP ? desempacotarEquip(guardado.i) : null;
+  const visto = new Map();
+  if (antes) for (const l of Object.values(antes)) for (const a of l) visto.set(a[0], a[2]);
+  let nAgora = 0;
+  for (const x of Object.values(precos)) if (x.eq) for (const a of x.eq) {
+    nAgora++;
+    const proprio = a[4] ? Math.floor((tM / 1000 + PISO[a[4]]) / 60) : null, velho = visto.get(a[0]);
+    a[2] = proprio == null ? (velho != null ? velho : null) : Math.max(proprio, velho || 0);
+  }
+  const horas = antes ? (tM - guardado.t) / 3600e3 : 0;
+  // Buraco grande, ou mais da metade dos anuncios sumiu de uma vez (foto ruim): so recomeca a base.
+  if (antes && horas <= HORAS_MAX && nAgora >= visto.size * 0.5) {
+    const dia = Math.floor(agora / 86400), vend = vendasEquip(antes, precos, tM / 1000);
+    g.h = g.h || {}; g.i = g.i || {};
+    const h = g.h[dia] || (g.h[dia] = [0, 0]);
+    h[0] += horas; h[1] += 1;
+    for (const k of new Set([...Object.keys(precos).filter((k) => precos[k].eq), ...Object.keys(vend)])) {
+      const e = g.i[k] || (g.i[k] = {}), b = e[dia] || (e[dia] = [0, 0]);
+      b[0] += vend[k] || 0; b[1] += precos[k] && precos[k].eq ? precos[k].eq.length : 0;
+    }
+    for (const d of Object.keys(g.h)) if (d < dia - DIAS_CONTA) delete g.h[d];
+    for (const [k, e] of Object.entries(g.i)) {
+      for (const d of Object.keys(e)) if (d < dia - DIAS_CONTA) delete e[d];
+      if (!Object.keys(e).length) delete g.i[k];
+    }
+  }
+  return { t: tM, v: REGRA_EQUIP, i: empacotarEquip(precos) };
+}
+// Resumo para o addon: "item:vendasPorDia x10:anuncios em media:diasMedidos"
+function textoEquip(g) {
+  const dias = Object.keys((g && g.h) || {}).filter((d) => g.h[d][0] >= HORAS_DIA_MEDIDO);
+  if (!dias.length) return "";
+  const horas = dias.reduce((s, d) => s + g.h[d][0], 0), fotos = dias.reduce((s, d) => s + g.h[d][1], 0);
+  const partes = [];
+  for (const k of Object.keys(g.i).map(Number).sort((a, b) => a - b)) {
+    let v = 0, n = 0;
+    for (const d of dias) { const b = g.i[k][d]; if (b) { v += b[0]; n += b[1]; } }
+    partes.push(k + ":" + Math.round((v / horas) * 240) + ":" + Math.round(n / fotos) + ":" + dias.length);
+  }
+  return partes.join(",");
+}
+
+// modificado = foto mais nova das duas partes; modMerc = so a das mercadorias (a que mede as vendas); modEquip = a outra.
 async function baixarCasa(id) {
   const precos = {};
-  let modificado = null, modMerc = null;
+  let modificado = null, modMerc = null, modEquip = null;
   const base = "/data/wow/ruleset/" + RULESET + "/auctions/" + id;
   let faltou = false;
   for (const caminho of [base, base + "/commodities"]) {
@@ -184,9 +284,9 @@ async function baixarCasa(id) {
     resumir(r.dados.auctions, precos, merc);
     const t = r.modificado ? Date.parse(r.modificado) : 0;
     if (t > (modificado || 0)) modificado = t;
-    if (merc) modMerc = t || null;
+    if (merc) modMerc = t || null; else modEquip = t || null;
   }
-  return { precos, modificado, modMerc, faltou };
+  return { precos, modificado, modMerc, modEquip, faltou };
 }
 
 const mediana = (v) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
@@ -295,7 +395,7 @@ async function principal() {
   const baixado = {};
   let maisNovo = 0, novas = 0;
   for (const [faccao, palavra] of FACCOES) {
-    const porCasa = {}, nova = {}, modMerc = {}, guardadas = {};
+    const porCasa = {}, nova = {}, modMerc = {}, modEquip = {}, guardadas = {};
     let modificado = 0;
     for (const c of todas.filter((c) => c.nome.includes(palavra))) {
       const d = await baixarCasa(c.id);
@@ -311,19 +411,20 @@ async function principal() {
       }
       porCasa[c.id] = d.precos;
       modMerc[c.id] = d.modMerc || d.modificado || 0;
+      modEquip[c.id] = d.modEquip || 0;
       nova[c.id] = d.modificado || 0;
       if (hist.mod[c.id] && d.modificado && d.modificado <= hist.mod[c.id]) delete nova[c.id];
       else novas++;
       if (d.modificado > modificado) modificado = d.modificado;
     }
-    baixado[faccao] = { porCasa, nova, modMerc, guardadas, modificado };
+    baixado[faccao] = { porCasa, nova, modMerc, modEquip, guardadas, modificado };
     if (modificado > maisNovo) maisNovo = modificado;
   }
   if (!novas) { console.log("Sem foto nova da Blizzard ainda."); return; }
 
   let total = 0;
   for (const [faccao] of FACCOES) {
-    const { porCasa, nova, modMerc, guardadas, modificado } = baixado[faccao];
+    const { porCasa, nova, modMerc, modEquip, guardadas, modificado } = baixado[faccao];
     const ids = Object.keys(porCasa);
     const todasIds = [...ids, ...Object.keys(guardadas)].sort((a, b) => a - b);
     if (!todasIds.length) { console.log(faccao + ": nenhuma casa com anuncios."); continue; }
@@ -335,6 +436,12 @@ async function principal() {
       hist.foto[id] = textoPrecos(precos);
       atualizar(hist.casas[id] || (hist.casas[id] = {}), precos, agora);
       if (nova[id]) hist.mod[id] = nova[id];
+      // O que nao empilha: se a medida falhar, os precos e os materiais seguem normais.
+      try {
+        const ge = giro.equip || (giro.equip = {}), ae = anuncios.equip || (anuncios.equip = {});
+        const novo = medirEquip(ge[id] || (ge[id] = {}), precos, ae[id], modEquip[id], agora);
+        if (novo) ae[id] = novo;
+      } catch (e) { console.log("Casa " + id + ": sem medida de equipamento (" + e.message + ")."); }
       // Vendas e giro so com foto nova das mercadorias (a outra parte pode ter mudado sozinha).
       const tM = modMerc[id];
       const ant = anuncios[id];
@@ -394,6 +501,8 @@ async function principal() {
     // Giro com 6 espacos de recuo: o atualizador antigo dos PCs so le linhas com 4 e nao se confunde.
     lua += "  giros = {\n";
     for (const id of todasIds) lua += "      [" + id + "] = \"" + textoGiro(giro[id] || {}) + "\",\n";
+    lua += "  },\n  equips = {\n";
+    for (const id of todasIds) lua += "      [" + id + "] = \"" + textoEquip((giro.equip || {})[id]) + "\",\n";
     lua += "  },\n  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
     fs.writeFileSync(path.join(SAIDA, "precos-" + faccao + ".lua"), lua);
     total += itens.size;
