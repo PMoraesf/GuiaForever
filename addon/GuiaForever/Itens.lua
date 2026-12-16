@@ -1419,6 +1419,10 @@ local function naDica(tooltip, data)
     elseif motivo then
         tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. motivo, 1, 1, 1, true)
     end
+    if not vinculado and i and i.id and ns.Leilao and ns.Leilao.Voltou and ns.Ligado("anuncios") then
+        local okV, frase = pcall(ns.Leilao.Voltou.Frase, i.id)
+        if okV and frase then tooltip:AddLine("|cff9a958c" .. frase .. "|r", 1, 1, 1, true) end
+    end
     if codigo and COR_DECISAO[codigo] and ns.Ligado("dica_borda") then pintarBorda(tooltip, COR_DECISAO[codigo]) end
 end
 

@@ -505,6 +505,122 @@ local function debug()
 end
 
 ------------------------------------------------------------------------
+-- Medicao das missoes (/guia medir; desligada para todos): o jogo da a posicao do objetivo?
+-- Serve para decidir a luz de "quente e frio" (ideia do Pablo e do Davi). So anota no proprio computador:
+-- missoes = em quantas leituras o jogo deu um ponto; avancos = onde a pessoa estava quando o objetivo andou,
+-- e onde o jogo dizia que ele ficava LOGO ANTES (depois de andar, o ponto muda de lugar).
+------------------------------------------------------------------------
+do
+    local M = { SEGUNDOS = 2, MAX = 300 }
+    ns.Medir = M
+    local antes, ponto = {}, {}   -- por missao: o que cada objetivo marcava, e a ultima leitura da posicao
+    local rodando = false
+    local function limpo(v)       -- valor que o jogo esconde dos addons em certos momentos nao serve
+        if type(issecretvalue) == "function" and issecretvalue(v) then return nil end
+        return v
+    end
+    local function num(f, ...)
+        if type(f) ~= "function" then return nil end
+        local ok, a, b, c, d = pcall(f, ...)
+        if not ok then return nil end
+        return limpo(a), limpo(b), limpo(c), limpo(d)
+    end
+    local function inteiro(v) return type(v) == "number" and math.floor(v + 0.5) or nil end
+    function M.Ligada() return MagoGuiaDB and type(MagoGuiaDB.medida) == "table" and MagoGuiaDB.medida.ligada == true end
+
+    -- Onde o jogador esta (jardas) e, por missao, o ponto que o jogo mostra no mapa e a distancia que ele informa.
+    local function ler(ids)
+        local x, y, _, cont = num(UnitPosition, "player")
+        local mapa = num(C_Map and C_Map.GetBestMapForUnit, "player")
+        local noMapa = {}
+        local lista = mapa and num(C_QuestLog.GetQuestsOnMap, mapa)
+        for _, p in ipairs(type(lista) == "table" and lista or {}) do
+            local id, px, py = limpo(p.questID), limpo(p.x), limpo(p.y)
+            if id and px and py then noMapa[id] = { px, py, limpo(p.inProgress) } end
+        end
+        local t = {}
+        for id in pairs(ids) do
+            local r = { x = inteiro(x), y = inteiro(y), cont = cont, mapa = mapa }
+            local p = noMapa[id]
+            if p then
+                r.px, r.py, r.andamento = p[1], p[2], p[3]
+                local c2, pos = num(C_Map.GetWorldPosFromMapPos, mapa, CreateVector2D and CreateVector2D(p[1], p[2]))
+                if pos and x and c2 == cont and limpo(pos.x) and limpo(pos.y) then
+                    r.longe = inteiro(math.sqrt((pos.x - x) ^ 2 + (pos.y - y) ^ 2))
+                end
+            end
+            local d2 = num(C_QuestLog.GetDistanceSqToQuest, id)
+            if type(d2) == "number" and d2 >= 0 then r.jogo = inteiro(math.sqrt(d2)) end
+            t[id] = r
+        end
+        return t
+    end
+
+    function M.Olhar()
+        if not M.Ligada() or not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return end
+        local db = MagoGuiaDB.medida
+        db.missoes, db.avancos = db.missoes or {}, db.avancos or {}
+        local ids, n = {}, num(C_QuestLog.GetNumQuestLogEntries)
+        for k = 1, tonumber(n) or 0 do
+            local q = num(C_QuestLog.GetInfo, k)
+            if type(q) == "table" and not q.isHeader and q.questID then ids[q.questID] = q.title or "?" end
+        end
+        local agora = ler(ids)
+        for id, nome in pairs(ids) do
+            local r = agora[id]
+            local m = db.missoes[id] or { nome = nome, leituras = 0, comPonto = 0, comDistancia = 0 }
+            db.missoes[id] = m
+            m.leituras = m.leituras + 1
+            if r.px then m.comPonto = m.comPonto + 1 end
+            if r.jogo then m.comDistancia = m.comDistancia + 1 end
+            local objs = num(C_QuestLog.GetQuestObjectives, id)
+            local era, novo = antes[id], {}
+            for i, o in ipairs(type(objs) == "table" and objs or {}) do
+                local feito = tonumber(limpo(o.numFulfilled)) or (limpo(o.finished) and 1 or 0)
+                novo[i] = feito
+                if era and era[i] and feito > era[i] and #db.avancos < M.MAX then
+                    db.avancos[#db.avancos + 1] = { t = num(GetServerTime), missao = id, nome = nome, objetivo = limpo(o.text), tipo = limpo(o.type),
+                        dentro = num(IsIndoors) and true or nil, antes = ponto[id], depois = r }
+                end
+            end
+            antes[id] = novo
+            ponto[id] = r
+        end
+        for id in pairs(antes) do if not ids[id] then antes[id], ponto[id] = nil, nil end end
+    end
+
+    function M.Rodar()
+        if rodando or not C_Timer or not M.Ligada() then return end
+        rodando = true
+        local function passo()
+            if not M.Ligada() then rodando = false return end
+            local ok, erro = pcall(M.Olhar)
+            if not ok then MagoGuiaDB.medida.erro = tostring(erro) end
+            C_Timer.After(M.SEGUNDOS, passo)
+        end
+        passo()
+    end
+
+    function M.Alternar()
+        MagoGuiaDB = MagoGuiaDB or {}
+        local db = type(MagoGuiaDB.medida) == "table" and MagoGuiaDB.medida or {}
+        MagoGuiaDB.medida = db
+        db.ligada = not db.ligada
+        if db.ligada then
+            antes, ponto = {}, {}
+            M.Rodar()
+            dizer("Medição das missões ligada. Jogue normalmente: eu anoto sozinho, só neste computador. Para desligar: /guia medir")
+        else
+            dizer("Medição das missões desligada. Já anotei " .. #(db.avancos or {}) .. " avanços de missão.")
+        end
+    end
+
+    local ev = CreateFrame("Frame")
+    pcall(ev.RegisterEvent, ev, "PLAYER_LOGIN")
+    ev:SetScript("OnEvent", function() M.Rodar() end)
+end
+
+------------------------------------------------------------------------
 -- Comandos
 ------------------------------------------------------------------------
 local function ajuda()
@@ -571,6 +687,7 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         elseif quantos == 0 then dizer("Nada na sua bolsa é melhor do que o que você usa.") end
         return
     end
+    if msg == "medir" then ns.Medir.Alternar() return end
     if msg == "canal" then
         local L, s = ns.Leilao, ns.Leilao and ns.Leilao.statusCanal
         if not s then return end

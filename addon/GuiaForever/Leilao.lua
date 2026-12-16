@@ -1126,6 +1126,128 @@ local function textoChega(chega)
     return "o dinheiro chega ao correio em " .. min .. " min"
 end
 
+-- O que voltou do Leilao sem vender (ideia do Pablo). Quando o anuncio expira, o item volta por carta; o assunto
+-- diz se expirou ou vendeu. Conta RODADAS seguidas: cinco pilhas que voltam juntas sao uma vez. Vendeu, zera.
+-- MagoGuiaCharDB.voltou = { itens = { [id] = { nome, voltas = {hora...}, venda } }, cartas = { {id, qtd, hora} }, pedia = { [id] = preco } }
+do
+    local DIA, VIDA = 86400, 30          -- a carta do Leilao fica 30 dias no correio
+    local V = {}
+    L.Voltou = V
+    local function agoraS() return GetServerTime and GetServerTime() or 0 end
+    local function guardado()
+        if type(MagoGuiaCharDB) ~= "table" then MagoGuiaCharDB = {} end
+        local t = MagoGuiaCharDB.voltou
+        if type(t) ~= "table" then t = {}; MagoGuiaCharDB.voltou = t end
+        t.itens, t.cartas, t.pedia = t.itens or {}, t.cartas or {}, t.pedia or {}
+        return t
+    end
+    -- "Leilao expirado: %s" do jogo vira um padrao de busca.
+    local function bate(assunto, formato)
+        if type(assunto) ~= "string" or type(formato) ~= "string" then return nil end
+        local p = formato:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1"):gsub("%%%%s", "(.+)"):gsub("%%%%d", "%%d+")
+        return assunto:match("^" .. p .. "$")
+    end
+    function V.Pedia(id, cada) if id and cada then guardado().pedia[id] = cada end end
+    function V.Vendeu(id, quando)
+        local r = guardado().itens[id]
+        if r and quando > (r.venda or 0) then r.venda = quando end
+    end
+    -- Quantas rodadas seguidas voltaram sem vender, nos ultimos 30 dias.
+    function V.Vezes(id)
+        local r = id and type(MagoGuiaCharDB) == "table" and type(MagoGuiaCharDB.voltou) == "table"
+            and MagoGuiaCharDB.voltou.itens and MagoGuiaCharDB.voltou.itens[id]
+        if not r then return 0 end
+        local n, limite = 0, math.max(r.venda or 0, agoraS() - VIDA * DIA)
+        for _, t in ipairs(r.voltas) do if t > limite then n = n + 1 end end
+        return n, r
+    end
+    function V.Conselho(id, vezes)
+        if vezes < 2 then return nil end
+        local pedia = guardado().pedia[id]
+        local okL, loja = pcall(function() return (select(11, C_Item.GetItemInfo(id))) end)
+        loja = okL and tonumber(loja) or 0
+        -- Pedindo muito mais que o comerciante paga, o problema e o preco, nao o Leilao.
+        if vezes >= 3 and loja > 0 and pedia and pedia * 0.95 <= loja * 3 then return "Melhor vender no comerciante.", loja end
+        return vezes >= 3 and "Baixe bem o preço." or "Tente um preço menor.", loja
+    end
+    function V.Frase(id)
+        local n = V.Vezes(id)
+        if n < 1 then return nil end
+        local c = V.Conselho(id, n)
+        return "Voltou " .. n .. (n == 1 and " vez" or " vezes seguidas") .. " do Leilão sem vender." .. (c and (" " .. c) or "")
+    end
+    function V.LerCorreio()
+        if not ns.Ligado("anuncios") or type(GetInboxNumItems) ~= "function" or type(GetInboxHeaderInfo) ~= "function" then return end
+        local db, agora = guardado(), agoraS()
+        for k = #db.cartas, 1, -1 do if agora - db.cartas[k][3] > (VIDA + 1) * DIA then table.remove(db.cartas, k) end end
+        local jaVista, vendas, mudou = {}, {}, {}
+        -- O jogo costuma dizer o prazo da carta com fracao de dia (hora exata). Se so disser dias inteiros, a folga e maior.
+        for c = 1, GetInboxNumItems() or 0 do
+            local dias = select(7, GetInboxHeaderInfo(c))
+            if type(dias) == "number" and dias % 1 ~= 0 then db.exato = true end
+        end
+        for c = 1, GetInboxNumItems() or 0 do
+            local _, _, _, assunto, _, _, dias = GetInboxHeaderInfo(c)
+            if type(dias) == "number" then
+                local hora = math.floor(agora + (dias - VIDA) * DIA)
+                if bate(assunto, AUCTION_EXPIRED_MAIL_SUBJECT) then
+                    for anexo = 1, ATTACHMENTS_MAX_RECEIVE or 12 do
+                        local nome, id, _, qtd = GetInboxItem(c, anexo)
+                        if nome and type(id) == "number" then
+                            qtd = qtd or 1
+                            -- A mesma carta aparece a cada visita: cada carta conhecida casa com uma so.
+                            local folga, conhecida = db.exato and 120 or DIA + 120, false
+                            for k, v in ipairs(db.cartas) do
+                                if not jaVista[k] and v[1] == id and v[2] == qtd and math.abs(v[3] - hora) <= folga then
+                                    jaVista[k], conhecida = true, true
+                                    break
+                                end
+                            end
+                            if not conhecida then
+                                db.cartas[#db.cartas + 1] = { id, qtd, hora }
+                                jaVista[#db.cartas] = true
+                                local r = db.itens[id] or { voltas = {} }
+                                db.itens[id], r.nome = r, nome
+                                local mesma = false
+                                for _, t in ipairs(r.voltas) do if math.abs(t - hora) <= 3600 then mesma = true end end
+                                if not mesma then
+                                    r.voltas[#r.voltas + 1] = hora
+                                    table.sort(r.voltas)
+                                    if #r.voltas > 20 then table.remove(r.voltas, 1) end
+                                    mudou[id] = true
+                                end
+                            end
+                        end
+                    end
+                elseif type(GetInboxInvoiceInfo) == "function" then
+                    local tipo, nome = GetInboxInvoiceInfo(c)
+                    if tipo == "seller" and nome then vendas[nome] = math.max(vendas[nome] or 0, hora) end
+                end
+            end
+        end
+        for id, r in pairs(db.itens) do
+            if vendas[r.nome] then V.Vendeu(id, vendas[r.nome]) end
+            if agora - (r.voltas[#r.voltas] or 0) > VIDA * DIA then db.itens[id] = nil end
+        end
+        for id in pairs(mudou) do
+            if V.Vezes(id) >= 3 then avisar(db.itens[id].nome .. ": " .. V.Frase(id):gsub("^V", "v")) end
+        end
+        if next(mudou) and L.Atualizar then L.Atualizar() end
+    end
+    function V.Lista()
+        local t = {}
+        for id, r in pairs(guardado().itens) do
+            local n = V.Vezes(id)
+            if n > 0 then
+                local c, loja = V.Conselho(id, n)
+                t[#t + 1] = { id = id, nome = r.nome, vezes = n, pedia = guardado().pedia[id], conselho = c, loja = loja }
+            end
+        end
+        table.sort(t, function(a, b) if a.vezes ~= b.vezes then return a.vezes > b.vezes end return (a.nome or "") < (b.nome or "") end)
+        return t
+    end
+end
+
 -- Le os seus anuncios (o jogo responde OWNED_AUCTIONS_UPDATED depois de QueryOwnedAuctions).
 function L.LerMeusAnuncios()
     local ah = C_AuctionHouse
@@ -1149,6 +1271,7 @@ function L.LerMeusAnuncios()
             local qtd = info.quantity or 1
             local cada = info.buyoutAmount
             if info.status == VENDIDO then
+                L.Voltou.Vendeu(id, GetServerTime and GetServerTime() or 0)
                 m.vendidos = m.vendidos + qtd
                 m.valorVendido = m.valorVendido + (cada or 0) * qtd
                 -- O dinheiro so chega ao correio 1 hora depois da venda. O jogo diz quanto falta
@@ -1170,6 +1293,7 @@ function L.LerMeusAnuncios()
                 m.qtd = m.qtd + qtd
                 m.leiloes[#m.leiloes + 1] = info.auctionID
                 if cada and (not m.cada or cada < m.cada) then m.cada = cada end
+                L.Voltou.Pedia(id, m.cada)
             end
         end
     end
@@ -2546,7 +2670,8 @@ end
 
 local function abaAnuncios()
     local lista, aberto = itensDoCaderno()
-    if #lista == 0 then
+    local voltaram = ns.Ligado("anuncios") and L.Voltou.Lista() or {}
+    if #lista == 0 and #voltaram == 0 then
         vazio("Interface\\Icons\\INV_Letter_15", aberto and "Nada anunciado agora" or "Nenhum anúncio guardado",
             "Quando você anunciar, eu fico de olho e aviso se alguém vender mais barato.")
         return
@@ -2608,7 +2733,18 @@ local function abaAnuncios()
         secao("Esperando comprador")
         for _, d in ipairs(certos) do linha(d) end
     end
-    if not aberto then textoFinal(CINZA .. "Abra o Leilão para ver os preços de agora.|r") end
+    if #voltaram > 0 then
+        secao("Voltaram sem vender", "vezes seguidas, nos últimos 30 dias")
+        for k = 1, math.min(#voltaram, 8) do
+            local v = voltaram[k]
+            linha({ icone = iconeItem(v.id), itemID = v.id, nome = v.nome,
+                sub = v.vezes .. (v.vezes == 1 and " vez" or " vezes") .. (v.conselho and (". " .. v.conselho) or (v.pedia and (", você pedia " .. moedas(v.pedia)) or "")),
+                valor = (v.loja or 0) > 0 and moedas(v.loja) or "", valor2 = (v.loja or 0) > 0 and "no comerciante" or "",
+                dica = { "O anúncio acabou e ninguém comprou" .. (v.pedia and (". Você pedia " .. moedas(v.pedia) .. " a unidade.") or "."),
+                    "Cada volta perde a taxa de anunciar. Quando vender, a conta recomeça." } })
+        end
+    end
+    if not aberto and #lista > 0 then textoFinal(CINZA .. "Abra o Leilão para ver os preços de agora.|r") end
 end
 
 function L.Atualizar()
@@ -2861,7 +2997,7 @@ for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDAT
     "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_ADDED",
     "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
     "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED",
-    "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+    "MAIL_INBOX_UPDATE", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE", "PLAYER_ENTERING_WORLD" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1, ...)
@@ -2870,6 +3006,12 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
     if evento == "ITEM_SEARCH_RESULTS_ADDED" then evento = "ITEM_SEARCH_RESULTS_UPDATED" end
     if evento == "COMMODITY_SEARCH_RESULTS_UPDATED" or evento == "ITEM_SEARCH_RESULTS_UPDATED" then
         L.ResultadoPesquisa(evento, a1)
+        return
+    end
+    if evento == "MAIL_INBOX_UPDATE" then
+        -- Na hora, antes de a pessoa (ou outro addon) pegar os itens das cartas.
+        local ok, erro = pcall(L.Voltou.LerCorreio)
+        if not ok then ns.ultimoErro = tostring(erro) end
         return
     end
     if evento == "CHAT_MSG_ADDON" then
