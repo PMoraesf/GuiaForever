@@ -1078,28 +1078,31 @@ local function receitasQueFaltam()
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
+R.REV_LARGO = 100      -- quanto a janela cresce na Revenda, para caber as colunas
 -- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
 function R.ListaRevenda()
     local Din, lista = ns.Dinheiro, {}
-    for _, e in ipairs(Din and Din.Revendas and Din.Revendas() or {}) do
+    for _, e in ipairs(Din and Din.Revendas and Din.Revendas(R.revPor, R.revMenor) or {}) do
         local _, _, icone = infoInstant(e.id)
         local l = { id = e.id, icone = icone, nome = nomeDe(e.id) or ("item " .. e.id), revenda = e.estado }
+        if e.saida then l.saida = e.saida end
         if e.estado == "compre" then
             l.cor = { 0.35, 0.9, 0.4 }
             if e.ate >= 1 then
-                l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", venda a " .. moedas(e.agora)
+                l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", vende por " .. moedas(e.venda)
                 l.dica = "Compre no comerciante e anuncie no Leilão."
+                if e.agora > e.venda then l.dica = l.dica .. " Agora está a " .. moedas(e.agora) .. ", mas a conta usa o preço normal, que é menor." end
             else
                 l.fonte = "Junte mais dinheiro antes"
                 l.dica = "Dá lucro, mas custa " .. moedas(e.custo) .. " cada, muito para o que você tem agora."
             end
-            l.preco = e.sobra
+            l.preco, l.lucro = e.sobra, e.lucro
         elseif e.estado == "anuncie" then
             l.cor = { 1, 0.82, 0.25 }
             l.fonte = e.tem > 0 and ("Você tem " .. e.tem .. ": anuncie agora") or "Preço em alta. Não compre agora"
             l.dica = e.tem > 0 and "O preço subiu e deve cair. Venda o que você já tem, sem comprar mais."
                 or "O preço subiu e deve cair antes de você vender."
-            l.preco = e.tem > 0 and e.sobra or nil
+            if e.tem > 0 then l.preco, l.lucro = e.sobra, e.lucro end
         elseif e.estado == "espere" then
             l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
             l.fonte = "Espere. Costuma vender a " .. moedas(e.normal)
@@ -1113,6 +1116,13 @@ function R.ListaRevenda()
     end
     if #lista == 0 then lista[1] = { titulo = "Nada do comerciante dá lucro agora.", fonte = "" } end
     return lista
+end
+
+-- Clique no topo da Revenda: ordena por sobra, saida ou lucro, do maior para o menor; de novo, inverte.
+function R.ClicarRevenda(col)
+    if (R.revPor or "lucro") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, false end
+    jpRolagem = 0
+    if R.PintarPrecos then R.PintarPrecos() end
 end
 
 -- Monta a lista da aba atual: cada linha { id, icone, nome, preco, fonte, cor, voltar/abrir }.
@@ -1285,6 +1295,10 @@ local function pintar()
             b.preco:SetText(l.preco and moedas(l.preco) or "")
             if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
             b.fonte:SetText(l.fonte or "")
+            b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
+            b.lucro:SetText(l.revenda and l.lucro and (l.lucro .. "%") or "")
+            local claro = l.apagado and 0.6 or 1
+            b.saida:SetTextColor(claro, claro, claro)
         end
     end
     local L = ns.Leilao
@@ -1303,19 +1317,32 @@ local function pintar()
     local revenda = jpAba == "revenda"
     jpTitulo:SetText(revenda and "REVENDA" or "PREÇOS DO LEILÃO")
     jp.frase:SetShown(revenda)
+    local larg = JP_LARG + (revenda and R.REV_LARGO or 0)      -- a Revenda tem mais colunas
+    jp:SetWidth(larg)
     for k = 1, JP_LINHAS do
         local b = jpLinhas[k]
         b.nome:SetWidth(revenda and 170 or 250)
         b.fonte:ClearAllPoints()
         b.fonte:SetPoint("LEFT", revenda and 202 or 282, 0)
-        b.fonte:SetWidth(JP_LARG - 24 - (revenda and (202 + 62) or (282 + 96)))
+        b:SetWidth(larg - 24)
+        b.fonte:SetWidth(larg - 24 - (revenda and (202 + 168) or (282 + 96)))
+        b.preco:ClearAllPoints()
+        b.preco:SetPoint("RIGHT", revenda and -106 or -2, 0)
         b.preco:SetWidth(revenda and 60 or 90)
+        b.saida:SetShown(revenda); b.lucro:SetShown(revenda)
         local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
         if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
     end
     for nome, b in pairs(jpAbas) do
         b:SetShown(not revenda)
         if nome == jpAba then b:LockHighlight() else b:UnlockHighlight() end
+    end
+    local temRevenda = false
+    if revenda then for _, l in ipairs(jpLista) do if l.lucro or l.saida then temRevenda = true; break end end end
+    for col, h in pairs(R.revCab or {}) do
+        h:SetShown(temRevenda)
+        h.txt:SetText(h.rotulo)
+        if col == (R.revPor or "lucro") then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
     end
     jpBusca:SetShown(jpAba == "pesquisa")
     local receitas = jpAba == "receitas"
@@ -1382,7 +1409,7 @@ local function criarJanelaPrecos()
     f.frase = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.frase:SetPoint("TOPLEFT", 12, -34)
     f.frase:SetWidth(JP_LARG - 24); f.frase:SetJustifyH("LEFT")
-    f.frase:SetText("Compre no comerciante e venda no Leilão. |cff59e666Verde|r: pode comprar. |cffffd140Amarelo|r: venda o que já tem.\nÀ direita, quanto sobra em cada um, já sem as taxas.")
+    f.frase:SetText("Compre no comerciante e venda no Leilão. |cff59e666Verde|r: pode comprar. |cffffd140Amarelo|r: venda o que já tem.\nSobra e lucro já sem as taxas. Clique no topo da coluna para ordenar.")
     f.frase:Hide()
 
     jpBusca = CreateFrame("EditBox", "GuiaForeverPrecosBusca", f, "InputBoxTemplate")
@@ -1418,6 +1445,33 @@ local function criarJanelaPrecos()
         jpCab[c[1]] = h
     end
 
+    -- Topo das colunas da Revenda (ideia do Davi).
+    R.revCab = {}
+    for _, c in ipairs({ { "sobra", "Sobra", -118, 60, "Quanto sobra em cada um, já sem as taxas." },
+        { "saida", "Saem/dia", -62, 54, "Quantos vendem por dia no Leilão. Anúncio que pode ter expirado não conta." },
+        { "lucro", "Lucro", -14, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." } }) do
+        local h = CreateFrame("Button", nil, f)
+        h:SetSize(c[4], 18)
+        h:SetPoint("TOPRIGHT", c[3], -88)
+        h.txt = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        h.txt:SetAllPoints(h); h.txt:SetJustifyH("RIGHT")
+        h.rotulo = c[2]
+        local hl = h:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(h); hl:SetColorTexture(1, 0.82, 0.3, 0.1)
+        h:SetScript("OnClick", function() R.ClicarRevenda(c[1]) end)
+        h:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(c[2])
+            GameTooltip:AddLine(c[5], 1, 1, 1, true)
+            GameTooltip:AddLine("Clique para ordenar.", 0.3, 1, 0.3)
+            GameTooltip:Show()
+        end)
+        h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        h:Hide()
+        R.revCab[c[1]] = h
+    end
+
     for k = 1, JP_LINHAS do
         local b = CreateFrame("Button", nil, f)
         b:SetSize(JP_LARG - 24, JP_ALT_LINHA)
@@ -1431,6 +1485,11 @@ local function criarJanelaPrecos()
         if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
         b.preco = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.preco:SetPoint("RIGHT", -2, 0); b.preco:SetWidth(90); b.preco:SetJustifyH("RIGHT")
+        b.saida = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.saida:SetPoint("RIGHT", -50, 0); b.saida:SetWidth(54); b.saida:SetJustifyH("RIGHT")
+        b.lucro = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.lucro:SetPoint("RIGHT", -2, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
+        b.lucro:SetTextColor(0.35, 0.9, 0.4)
         b.fonte = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         b.fonte:SetPoint("LEFT", 282, 0); b.fonte:SetWidth(JP_LARG - 24 - 282 - 96); b.fonte:SetJustifyH("LEFT")
         if b.fonte.SetWordWrap then b.fonte:SetWordWrap(false) end

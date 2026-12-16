@@ -824,7 +824,7 @@ Din.CustoCompra = custoCompra
 Din.REVENDA_SOBRA = 0.15    -- a sobra precisa ser 15% do que voce pagou
 Din.REVENDA_MAX = 200       -- no maximo 200 por vez
 Din.REVENDA_OURO = 0.25     -- e nunca mais que 1/4 do seu dinheiro
-function Din.Revendas()
+function Din.Revendas(por, menor)
     local ids, lista = {}, {}
     for id in pairs(VENDE_NPC) do ids[id] = true end
     for id in pairs(MagoGuiaDB and MagoGuiaDB.lojaVende or {}) do ids[id] = true end
@@ -835,12 +835,16 @@ function Din.Revendas()
         local liq, _, confiavel, bruto = Din.Leilao(id)
         if custo and g and liq and confiavel and bruto then
             local taxa = Din.Deposito(id, Din.PrecoNPC(id) or 0)
-            local sobraAgora, sobraNormal = math.floor(liq - taxa - custo), math.floor(Din.Liquido(g.normal) - taxa - custo)
+            -- Um preco so para a conta e para a tela: o menor entre o do seu anuncio e o de mercado
+            -- (o Davi viu "compre por 10, venda a 15, sobra 6": a sobra usava um preco e a linha mostrava outro).
+            local agora = math.min(math.ceil(liq / CORTE), bruto)
+            local sobraAgora, sobraNormal = math.floor(Din.Liquido(agora) - taxa - custo), math.floor(Din.Liquido(g.normal) - taxa - custo)
             local minimo = math.max(1, custo * Din.REVENDA_SOBRA)
             local boaAgora, boaNormal = sobraAgora >= minimo, sobraNormal >= minimo
             -- Metade das vendas certas de um dia: as outras pessoas tambem anunciam.
             local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
-            local e = { id = id, custo = math.ceil(custo), agora = bruto, normal = g.normal, tem = Din.Quantos(id) }
+            local e = { id = id, custo = math.ceil(custo), agora = agora, normal = g.normal, tem = Din.Quantos(id),
+                saida = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil }   -- vendas certas por dia, sem as que podem ter expirado
             if boaAgora or boaNormal then
                 if not g.giro then
                     e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
@@ -848,7 +852,8 @@ function Din.Revendas()
                     local sobra = boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or (boaAgora and sobraAgora or sobraNormal)
                     local max = math.min(porDia, Din.REVENDA_MAX)
                     if sobra * max >= LUCRO_MINIMO then
-                        e.sobra = sobra
+                        e.sobra, e.lucro = sobra, math.floor(sobra / custo * 100 + 0.5)     -- lucro em %, ja sem as taxas (pedido do Davi)
+                        e.venda = boaAgora and boaNormal and math.min(agora, g.normal) or (boaAgora and agora or g.normal)
                         e.ate = math.min(max, math.floor(ouro * Din.REVENDA_OURO / custo))
                         e.estado = boaAgora and boaNormal and "compre" or boaAgora and "anuncie" or "espere"
                     end
@@ -857,10 +862,15 @@ function Din.Revendas()
             if e.estado then lista[#lista + 1] = e end
         end
     end
+    -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
     local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
+    local col = por == "saida" and "saida" or por == "sobra" and "sobra" or "lucro"
+    local outra = col == "saida" and "lucro" or "saida"
     table.sort(lista, function(a, b)
         if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
-        local va, vb = (a.sobra or 0) * math.max(1, a.ate or 1), (b.sobra or 0) * math.max(1, b.ate or 1)
+        local va, vb = a[col] or -1, b[col] or -1
+        if va ~= vb then if menor then return va < vb end return va > vb end
+        va, vb = a[outra] or -1, b[outra] or -1
         if va ~= vb then return va > vb end
         return a.id < b.id
     end)

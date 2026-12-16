@@ -353,7 +353,7 @@ ns.ESTILOS.PALADIN.protecao = {
 ------------------------------------------------------------------------
 do
     -- FORA: quanto pesa andar fora da rua. Com 2,4 o risco cortava pelo mato; com 4 segue a estrada e so sai perto do alvo (Davi, 16/12).
-    local C = { FORA = 4, EMENDA = 2.4, ENTRA = 600, PERTO = 60, DESVIO = 50, CHEGOU = 12 }
+    local C = { FORA = 4, EMENDA = 2.4, ENTRA = 600, PERTO = 60, DESVIO = 50, CHEGOU = 12, ALI = 120, VOLTA = 1.5 }
     ns.Caminho = C
     local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 
@@ -437,6 +437,21 @@ do
         return topo[1], topo[2]
     end
 
+    -- Missao logo ali (menos de 120 jardas): se pela estrada a volta e bem maior, corta reto (Pablo, 16/12: "estou praticamente em cima da missao").
+    -- Nao vale quando se sabe a rua da porta: ali pode haver muro.
+    function C.Cortar(r)
+        local n = #r
+        local bx, by, resto, corte = r[n - 1], r[n], 0, nil
+        for i = n - 3, 1, -2 do
+            resto = resto + dist(r[i], r[i + 1], r[i + 2], r[i + 3])
+            local d = dist(r[i], r[i + 1], bx, by)
+            if d <= C.ALI and resto > d * C.VOLTA then corte = i end
+        end
+        if not corte then return r, true end
+        for i = n, corte + 2, -1 do r[i] = nil end
+        r[#r + 1], r[#r + 2] = bx, by
+        return r, corte > 1
+    end
     -- Pontos { x1, y1, x2, y2, ... } de A ate B; o segundo valor diz se vai pela estrada (false = linha reta).
     -- rua = { x, y }: por onde se chega ao destino (a rua da altura dele, nao a mais perto do outro lado do muro).
     function C.Rota(cont, ax, ay, bx, by, rua, livre)
@@ -487,7 +502,8 @@ do
         local r = { ax, ay }
         for i = #volta, 1, -1 do r[#r + 1], r[#r + 2] = X[volta[i]], Y[volta[i]] end
         r[#r + 1], r[#r + 2] = bx, by
-        return r, true
+        if porta then return r, true end
+        return C.Cortar(r)
     end
 
     -- Missoes ---------------------------------------------------------------
@@ -658,6 +674,12 @@ do
             else
                 local novo = not rota or rota.cont ~= cont or dist(rota.bx, rota.by, a.x, a.y) > 5
                 if not novo and longeDaRota(rota, x, y) > C.DESVIO and agora >= rota.quando + 3 then novo = true end
+                if not novo and rota.estrada and not a.rua and dist(x, y, a.x, a.y) <= C.ALI then      -- chegou perto: ainda vale a volta?
+                    local _, i = longeDaRota(rota, x, y)
+                    local resto, px, py = 0, x, y
+                    for k = i + 2, #rota.p - 1, 2 do resto, px, py = resto + dist(px, py, rota.p[k], rota.p[k + 1]), rota.p[k], rota.p[k + 1] end
+                    novo = resto > dist(x, y, a.x, a.y) * C.VOLTA
+                end
                 if novo then
                     local p, estrada = C.Rota(cont, x, y, a.x, a.y, a.rua)
                     rota, versao = { cont = cont, p = p, estrada = estrada, bx = a.x, by = a.y, quando = agora, passo = 1 }, versao + 1

@@ -1409,6 +1409,11 @@ local function naDica(tooltip, data)
     if not okT then doItem, motivo = nil, nil end
     local okE, rotulo, doItemR, motivoR = pcall(It.TextoDaReceita, codigo, link)
     if okE then doItem, motivo = doItemR or doItem, motivoR or motivo else rotulo = nil end
+    -- Material da sua profissao: continua "Guarde", mas diz quanto vale (o Davi sentiu falta do preco do cobre, 16/12).
+    if codigo == "GUARDAR" and not motivo and i and not vinculado and ns.Dinheiro and It.ProfissaoQueUsa(i) == texto then
+        local okP, _, vale = pcall(so_preco_texto, i, link, false, ns.Dinheiro)
+        if okP and vale then motivo = "Vale " .. vale end
+    end
     if codigo then
         tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (rotulo and (hex(COR_DECISAO.VENDER) .. rotulo .. "|r") or CORES[codigo] or codigo) .. "  " .. (doItem or texto), 1, 1, 1, true)
         if motivo then tooltip:AddLine("|cff9a958c" .. motivo .. "|r", 1, 1, 1, true) end
