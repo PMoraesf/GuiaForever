@@ -653,12 +653,28 @@ function It.InstalarFicha()
 end
 
 ------------------------------------------------------------------------
--- Lixo marcado por voce (Alt + clique): vale para o item em todos os personagens.
+-- Lixo marcado por voce (Alt + clique): vale para o que esta na bolsa deste personagem, ate vender.
+-- Vendeu tudo, a marca sai: o proximo chega sem o X (ideia do Davi, que perdeu malaquita por uma marca antiga).
 ------------------------------------------------------------------------
 local function lixoDB()
-    MagoGuiaDB = MagoGuiaDB or {}
-    MagoGuiaDB.lixo = MagoGuiaDB.lixo or {}
-    return MagoGuiaDB.lixo
+    MagoGuiaCharDB = MagoGuiaCharDB or {}
+    if not MagoGuiaCharDB.lixo then
+        MagoGuiaCharDB.lixo = {}      -- antes a marca era da conta toda: traz uma vez as que existiam
+        for id, v in pairs(MagoGuiaDB and MagoGuiaDB.lixo or {}) do MagoGuiaCharDB.lixo[id] = v end
+    end
+    return MagoGuiaCharDB.lixo
+end
+
+-- No comerciante (depois de vender e ao fechar): tira a marca do que nao esta mais na bolsa.
+-- Item que o comerciante recusou, ou venda parada no meio, continua na bolsa e continua marcado.
+function It.LimparMarcas()
+    if not (C_Item and C_Item.GetItemCount) then return end
+    local db, sairam = lixoDB(), {}
+    for id in pairs(db) do
+        local ok, n = pcall(C_Item.GetItemCount, id, false)
+        if ok and type(n) == "number" and not secreto(n) and n == 0 then sairam[#sairam + 1] = id end
+    end
+    for _, id in ipairs(sairam) do db[id] = nil end
 end
 
 function It.EhLixo(id)
@@ -1474,10 +1490,13 @@ do
     if ev then
         pcall(ev.RegisterEvent, ev, "MERCHANT_SHOW")
         pcall(ev.RegisterEvent, ev, "MERCHANT_CLOSED")
-        ev:SetScript("OnEvent", function(_, evento) npcAberto = evento == "MERCHANT_SHOW" end)
+        ev:SetScript("OnEvent", function(_, evento) It.MarcarNPC(evento == "MERCHANT_SHOW") end)
     end
 end
-function It.MarcarNPC(aberto) npcAberto = aberto and true or false end
+function It.MarcarNPC(aberto)
+    if npcAberto and not aberto then pcall(It.LimparMarcas) end
+    npcAberto = aberto and true or false
+end
 
 local function comercianteAberto()
     return npcAberto and MerchantFrame and MerchantFrame.IsShown and MerchantFrame:IsShown() and true or false
@@ -1642,7 +1661,7 @@ local function vender(fila, sozinho)
                 dizer((sozinho and "Vendi sozinho " or "Vendi ") .. vendidos .. (vendidos == 1 and " item" or " itens") .. " por " .. moedas(total) .. ". Errou? A aba Recomprar do NPC devolve.")
             end
             if ns.Pedir then ns.Pedir("bolsas", 0.3) end
-            if C_Timer then C_Timer.After(0.4, function() It.Recontar() end) end
+            if C_Timer then C_Timer.After(0.4, function() It.LimparMarcas(); It.Recontar() end) end
             return
         end
         local link = lerEspaco(item.bolsa, item.espaco)
@@ -1919,7 +1938,7 @@ function It.CliqueModificado(link, itemLocation)
     local marcado = It.AlternarLixo(d.itemID)
     local link = d.hyperlink or ("item " .. d.itemID)
     if marcado then
-        local quando = (ns.Ligado and ns.Ligado("venda_auto")) and "Vende sozinho no próximo NPC." or "Vai junto nas moedas douradas do NPC."
+        local quando = (ns.Ligado and ns.Ligado("venda_auto")) and "Vende sozinho no próximo NPC, e depois a marca sai." or "Vai junto nas moedas douradas do NPC, e depois a marca sai."
         dizer(link .. " marcado como lixo. " .. quando .. " Alt + clique de novo desmarca.")
     else
         dizer(link .. " desmarcado. Não é mais lixo.")

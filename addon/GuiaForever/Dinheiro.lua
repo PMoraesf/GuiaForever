@@ -145,6 +145,25 @@ function Din.Giro(id)
     return giroTab[id]
 end
 
+-- Arma e armadura: quantas vendem por dia na sua casa, medido pelo robo (ideia do Davi). E venda provavel: anuncio que
+-- sumiu sem poder expirar e sem outro igual mais barato no lugar. Formato: "item:vendasPorDia x10:anuncios:diasMedidos".
+do
+    local tab, texto
+    function Din.SaidaEquip(id)
+        local P = _G.MagoGuiaPrecos
+        local c = casaEscolhida()
+        local t = type(P) == "table" and type(P.equips) == "table" and c and P.equips[c]
+        if type(t) ~= "string" or not id then return nil end
+        if t ~= texto then
+            tab, texto = {}, t
+            for i, v, n, d in string.gmatch(t, "(%d+):(%d+):(%d+):(%d+)") do
+                tab[tonumber(i)] = { porDia = tonumber(v) / 10, anuncios = tonumber(n), dias = tonumber(d) }
+            end
+        end
+        return tab[id]
+    end
+end
+
 -- Desconto exigido por faixa de preco (como no TSM): no item barato, 10% e so 1 ou 2 cobres e o aviso
 -- vira barulho. Quanto mais barato o item, maior a diferenca que o Guia exige para dizer "compre" ou "guarde".
 function Din.DescontoExigido(normal)
@@ -1032,7 +1051,22 @@ end
 function Din.BoaSaida(id)
     local g = Din.Giro(id)
     if g and g.giro and g.dias >= DIAS_MINIMOS then return g.giro >= GIRO_MINIMO end
-    return true
+    return Din.EquipVende(id) ~= false
+end
+-- Equipamento vende? true, false, ou nil enquanto nao ha 5 dias medidos.
+-- Precisa sair pelo menos 1 por dia e a mesma parte do estoque que o Guia exige dos materiais.
+function Din.EquipVende(id)
+    local e = Din.SaidaEquip(id)
+    if not e or e.dias < DIAS_MINIMOS then return nil end
+    return e.porDia >= 1 and e.porDia * 100 >= e.anuncios * GIRO_MINIMO
+end
+
+-- A venda esta comprovada? So quando o robo mediu o item saindo. Sem medida ainda, o Guia diz "se vender"
+-- (pergunta do Davi: "eu posso confiar nisso aqui?").
+function Din.VendaCerta(id)
+    local g = Din.Giro(id)
+    if g and g.giro and g.dias >= DIAS_MINIMOS then return g.giro >= GIRO_MINIMO end
+    return Din.EquipVende(id) == true
 end
 
 -- Material seu parado: voce tem, e ele quase nao vende (estoque parado) ou no Leilao
@@ -1061,6 +1095,30 @@ function Din.PlanoProfissao(linha, nivel, max)
     local plano = Din.CalcularPlano(linha, nivel, max)
     cachePlano[chave] = { t = agora, plano = plano }
     return plano
+end
+
+-- "Para ganhar dinheiro", na ordem do Davi: em 1o, o maior lucro entre o que a pessoa ja sabe fazer; em 2o e 3o,
+-- o que sobe a profissao (laranja ou amarela) sem prejuizo. Sobrou vaga: mais lucro que ja sabe, e so entao o que falta aprender.
+function Din.EscolherGanhar(plano)
+    local lista, ja = {}, {}
+    local function por(x, ponto)
+        if #lista < 3 and not ja[x] then ja[x] = true; x.daPonto = ponto or nil; lista[#lista + 1] = x end
+    end
+    for _, x in ipairs(plano.lucro) do if x.sabe then por(x) break end end
+    local sobem = {}
+    for _, x in ipairs(plano.subir) do
+        if x.sabe and x.ganho >= 0 and (x.cor == "laranja" or x.cor == "amarela") then sobem[#sobem + 1] = x end
+    end
+    table.sort(sobem, function(a, b)
+        if a.certo ~= b.certo then return a.certo end
+        if a.cor ~= b.cor then return a.cor == "laranja" end
+        if a.ganho ~= b.ganho then return a.ganho > b.ganho end
+        return a.r.spell < b.r.spell
+    end)
+    for _, x in ipairs(sobem) do por(x, true) end
+    for _, x in ipairs(plano.lucro) do if x.sabe then por(x) end end
+    for _, x in ipairs(plano.lucro) do por(x) end
+    return lista
 end
 
 function Din.CalcularPlano(linha, nivel, max)
@@ -1094,15 +1152,23 @@ function Din.CalcularPlano(linha, nivel, max)
                 local x = { r = r, nome = nomeReceita(r), custo = custo, mats = lista, sabe = sabe,
                     aprender = (not sabe and r.source == "trainer") and (r.cost or 0) or 0,
                     revenda = revenda, vendeLeilao = leilaoV > lojaV, pode = podeFazer, feitos = feitos }
+                x.vendaCerta = Din.VendaCerta(r.item)
+                -- Na conta de subir so entra o dinheiro garantido: venda medida ou o que o comerciante paga.
+                local garantido = x.vendaCerta and revenda or lojaV
+                x.seVender = garantido < custo and revenda >= custo
+                -- Quanto sobra na venda. O Leilao so entra com 3 anuncios ou mais e se a peca nao esta encalhada.
+                local leilaoBom = leilaoV > 0 and anuncios and anuncios >= 3 and Din.BoaSaida(r.item)
+                x.ganho = math.max(lojaV, leilaoBom and leilaoV or 0) - custo
+                x.certo = garantido - custo >= 0
                 local chance, cor = chanceECor(r, nivel)
                 x.cor = cor
                 if chance >= 0.4 then
-                    x.porPonto = math.max(0, custo - revenda) / chance
+                    x.porPonto = math.max(0, custo - garantido) / chance
                     -- Ate que nivel compensa: enquanto estiver laranja ou amarela.
                     x.ate = math.floor(((r.yellow or nivel) + (r.grey or nivel)) / 2)
                     plano.subir[#plano.subir + 1] = x
                 end
-                if leilaoV > 0 and anuncios and anuncios >= 3 and Din.BoaSaida(r.item) then
+                if leilaoBom then
                     x.lucro = leilaoV - custo
                     if x.lucro >= LUCRO_MINIMO and x.lucro >= custo * MARGEM_MINIMA then
                         x.margem = custo > 0 and math.floor(x.lucro / custo * 100 + 0.5) or nil
@@ -1121,12 +1187,14 @@ function Din.CalcularPlano(linha, nivel, max)
         if pa ~= pb then return pa < pb end
         return (a.r.yellow or 0) > (b.r.yellow or 0)
     end)
-    -- Primeiro as que usam material seu parado; depois o maior lucro.
+    -- Primeiro as de venda comprovada; depois as que usam material seu parado; depois o maior lucro.
     table.sort(plano.lucro, function(a, b)
+        if a.vendaCerta ~= b.vendaCerta then return a.vendaCerta end
         local pa, pb = #(a.parados or {}) > 0, #(b.parados or {}) > 0
         if pa ~= pb then return pa end
         return a.lucro > b.lucro
     end)
+    plano.ganhar = Din.EscolherGanhar(plano)
 
     for _, g in ipairs(dados.ranks or {}) do
         if not plano.proximoGrau and g.cap and g.cap > (max or 75) and g.skill and nivel >= g.skill - 25 then

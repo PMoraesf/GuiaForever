@@ -1273,7 +1273,7 @@ function L.LerMeusAnuncios()
             if info.status == VENDIDO then
                 L.Voltou.Vendeu(id, GetServerTime and GetServerTime() or 0)
                 m.vendidos = m.vendidos + qtd
-                m.valorVendido = m.valorVendido + (cada or 0) * qtd
+                m.valorVendido = m.valorVendido + (cada or 0)     -- no vendido o jogo ja manda o total da venda (print do Davi: 12 Linhos, 228)
                 -- O dinheiro so chega ao correio 1 hora depois da venda. O jogo diz quanto falta
                 -- (timeLeftSeconds); sem isso, conta 1 hora a partir de quando o Guia viu a venda.
                 local agoraS = GetServerTime and GetServerTime() or 0
@@ -1999,9 +1999,15 @@ local function dicaReceita(x)
     if x.cor and CHANCE_TEXTO[x.cor] then t[#t + 1] = (CORES_RECEITA[x.cor] or "") .. "Hoje esta receita " .. CHANCE_TEXTO[x.cor] .. ".|r" end
     t[#t + 1] = "Custo dos materiais: " .. moedas(x.custo)
     if x.revenda > 0 then
-        t[#t + 1] = "Você recupera " .. moedas(x.revenda) .. " vendendo o que fizer " .. (x.vendeLeilao and "no Leilão." or "ao comerciante.")
-        if x.revenda >= x.custo then t[#t + 1] = VERDE .. "A venda paga todo o material, então subir assim sai de graça.|r" end
+        local duvida = x.vendeLeilao and not x.vendaCerta
+        t[#t + 1] = (duvida and "Se vender, você recupera " or "Você recupera ") .. moedas(x.revenda) .. " vendendo o que fizer " .. (x.vendeLeilao and "no Leilão." or "ao comerciante.")
+        if duvida then
+            t[#t + 1] = AMARELO .. (Din.BoaSaida(x.r.item) and "Ainda não sei se esta peça vende rápido. Faça uma ou duas e veja se sai antes de fazer mais.|r"
+                or "Esta peça quase não vende. Faça só para subir a profissão.|r")
+        elseif x.revenda >= x.custo then t[#t + 1] = VERDE .. "A venda paga todo o material, então subir assim sai de graça.|r" end
     end
+    local e = x.vendeLeilao and x.vendaCerta and x.r and Din.SaidaEquip(x.r.item)
+    if e then t[#t + 1] = CINZA .. "Vendem uns " .. math.floor(e.porDia + 0.5) .. " por dia no Leilão.|r" end
     if x.aprender > 0 then t[#t + 1] = AMARELO .. "Aprenda no instrutor: " .. moedas(x.aprender) .. "|r" end
     if x.pode and x.pode > 0 then t[#t + 1] = VERDE .. "Dá para fazer " .. x.pode .. " agora.|r" end
     return t
@@ -2451,7 +2457,7 @@ local function abaProf()
 
     -- Preco de agora: materiais e produtos das receitas mostradas.
     local ids = {}
-    for _, grupo in ipairs({ plano.subir, plano.lucro }) do
+    for _, grupo in ipairs({ plano.subir, plano.ganhar or plano.lucro }) do
         for k = 1, math.min(3, #grupo) do
             local x = grupo[k]
             if x.r then
@@ -2477,8 +2483,8 @@ local function abaProf()
                 sub = (CORES_RECEITA[x.cor] or "") .. (CHANCE_PONTO[x.cor] or "") .. "|r"
                     .. (((x.pode or 0) > 0) and (CINZA .. ", |r" .. VERDE .. "e você já pode fazer " .. x.pode .. "|r") or ""),
                 -- De graca: vender o que fez paga o material (explicado na dica).
-                valor = gratis and (VERDE .. "se paga|r") or moedas(math.ceil(x.porPonto)),
-                valor2 = gratis and "quando vender" or "por ponto",
+                valor = gratis and (VERDE .. "se paga|r") or x.seVender and (AMARELO .. "se paga,|r") or moedas(math.ceil(x.porPonto)),
+                valor2 = gratis and "quando vender" or x.seVender and (AMARELO .. "se vender|r") or "por ponto",
                 dica = dicaReceita(x),
             })
         end
@@ -2488,7 +2494,7 @@ local function abaProf()
         for _, m in ipairs(compras.itens) do if m.comprar > 0 and m.onde ~= "loja" then ids[#ids + 1] = m.id end end
         local faltam = 0
         for _, m in ipairs(compras.itens) do if m.comprar > 0 then faltam = faltam + 1 end end
-        secao("O que comprar", "já descontei o que você tem")
+        secao("O que comprar", "total até o " .. compras.alvo .. ", compre aos poucos")
         if faltam == 0 then
             linha({ icone = ICONE_PROF[profEscolhida], nome = VERDE .. "Você já tem todo o material|r",
                 sub = "É só fabricar o que está logo acima" })
@@ -2540,21 +2546,25 @@ local function abaProf()
 
     if nivel > 0 then
         secao("Para ganhar dinheiro", "faça e venda no Leilão")
-        if #plano.lucro == 0 then
+        local ganhar = plano.ganhar or plano.lucro
+        if #ganhar == 0 then
             linha({ nome = CINZA .. "Nada dá lucro no seu nível agora|r", sub = "Eu confiro de novo quando os preços mudarem",
                 icone = ICONE_PROF[profEscolhida], apagado = true })
         end
-        for k = 1, math.min(3, #plano.lucro) do
-            local x = plano.lucro[k]
+        for k = 1, math.min(3, #ganhar) do
+            local x = ganhar[k]
+            local certo = x.vendaCerta or (x.daPonto and x.certo)
+            local sobra = x.daPonto and x.ganho or x.lucro
             local parado = x.parados and #x.parados > 0
             linha({
                 icone = iconeItem(x.r.item), itemID = x.r.item,
                 nome = x.nome,
                 sub = (parado and (VERDE .. "Aproveita: " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material seu") .. "|r"))
+                    or (not x.sabe and (AMARELO .. "Aprenda antes no instrutor|r"))
                     or (((x.pode or 0) > 0) and (VERDE .. "Você já pode fazer " .. x.pode .. "|r"))
                     or (CINZA .. matsCurto(x) .. "|r"),
-                valor = VERDE .. "+" .. moedas(x.lucro) .. "|r",
-                valor2 = x.margem and ("+" .. x.margem .. "% de lucro") or "de lucro",
+                valor = (certo and VERDE or AMARELO) .. (sobra >= 1 and ("+" .. moedas(sobra)) or "se paga") .. "|r",
+                valor2 = not certo and (AMARELO .. "se vender|r") or x.daPonto and "e dá ponto" or x.margem and ("+" .. x.margem .. "% de lucro") or "de lucro",
                 dica = dicaReceita(x),
             })
         end
