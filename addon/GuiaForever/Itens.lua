@@ -1400,7 +1400,8 @@ local function naDica(tooltip, data)
     end
     local okN, nivel = chamar(UnitLevel, "player")
     nivel = okN and nivel or 1
-    local ok, codigo, texto, _, d = pcall(It.Classificar, link, nivel, dicaVinculada(tooltip, data))
+    local vinculado = dicaVinculada(tooltip, data)
+    local ok, codigo, texto, i, d = pcall(It.Classificar, link, nivel, vinculado)
     if not ok then return end
     local okD = true
     if not d then okD, d = pcall(It.Decidir, link, { nivel = nivel }) end
@@ -1411,6 +1412,10 @@ local function naDica(tooltip, data)
     if codigo then
         tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (rotulo and (hex(COR_DECISAO.VENDER) .. rotulo .. "|r") or CORES[codigo] or codigo) .. "  " .. (doItem or texto), 1, 1, 1, true)
         if motivo then tooltip:AddLine("|cff9a958c" .. motivo .. "|r", 1, 1, 1, true) end
+        if codigo == "VENDER" and not vinculado and ns.Dinheiro and ns.Dinheiro.PorQueNaoLeilao then
+            local okL, nota = pcall(ns.Dinheiro.PorQueNaoLeilao, i, link)
+            if okL and nota then tooltip:AddLine("|cff9a958c" .. nota .. "|r", 1, 1, 1, true) end
+        end
     elseif motivo then
         tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. motivo, 1, 1, 1, true)
     end

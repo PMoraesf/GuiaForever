@@ -386,6 +386,23 @@ function Din.PrecoCrivel(id, leilao, npc, qualidade)
     return g ~= nil and (g.giro or 0) > 0
 end
 
+-- Mandou vender ao comerciante: quanto o Leilao renderia (ja sem a taxa), para a pessoa ver que o Guia olhou.
+-- Pedido do Davi. Devolve nil quando nao ha preco; preco que nao da para confiar aparece dito assim.
+function Din.PorQueNaoLeilao(i, link)
+    local loja = i and i.preco or 0
+    if loja <= 0 or i.qualidade == 0 then return nil end
+    local leilao, _, confiavel = Din.Leilao(i.id, link)
+    if not leilao or leilao <= 0 then return nil end
+    local sobra = leilao - Din.Deposito(i.id, loja)
+    if sobra > loja then
+        if not confiavel then return "No Leilão pedem " .. Din.Moedas(leilao) .. ", mas há poucos anúncios." end
+        if not Din.PrecoCrivel(i.id, leilao, loja, i.qualidade) then return "No Leilão pedem " .. Din.Moedas(leilao) .. ", mas quase ninguém compra." end
+        return nil
+    end
+    if sobra <= 0 then return "No Leilão a taxa come o lucro." end
+    return "No Leilão renderia " .. Din.Moedas(sobra) .. ", já sem a taxa."
+end
+
 function Din.OndeVender(i, link, motivo)
     -- Dica de bater o olho: o que fazer e quanto rende por unidade. Nada de frase.
     local loja = i.preco or 0
