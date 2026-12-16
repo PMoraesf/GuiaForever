@@ -61,7 +61,7 @@ O.GRUPOS = {
         { chave = "alta_queda", nome = "Avisar quando cair", tambem = "alta_aviso", dica = "Um material seu que estava em alta caiu 10% ou saiu da alta: o Guia avisa, para você vender antes de cair mais." },
         { chave = "alta_painel", nome = "Painel Em alta na esquerda", dica = "Lista os seus materiais em alta, com quanto rendem." },
         { chave = "acoes", nome = "Mercado de Ações", padrao = false,
-          dica = "O Guia escolhe o item que mais vende no Leilão e acompanha o preço. Caiu 10% do normal: compre. Subiu 10%: venda o que você tem. Se outro item passar a vender mais, ele troca e avisa. Veja com /guia acoes." },
+          dica = "O Guia escolhe o item que mais vende no Leilão e acompanha o preço. Caiu 10% do normal: compre. Subiu 10%: venda o que você tem. Se outro item passar a vender mais, ele troca e avisa. Veja na barra de ouro da caixinha." },
     } },
 }
 

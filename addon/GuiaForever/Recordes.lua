@@ -385,6 +385,29 @@ local function haQuanto(t)
     return "há " .. math.floor(min / 60) .. " h"
 end
 
+-- Historico dos avisos de preco (alta, queda e Mercado de Acoes), das ultimas 24 horas. Aparece na janela do
+-- Mercado de Acoes: o aviso some da tela em 15 segundos e da para ler depois (pedido do Davi).
+local AVISOS_MAX, AVISOS_LINHAS, AVISO_TEMPO = 20, 6, 15
+function R.AnotarAviso(texto, alta)
+    MagoGuiaDB = MagoGuiaDB or {}
+    local h = type(MagoGuiaDB.avisosPreco) == "table" and MagoGuiaDB.avisosPreco or {}
+    MagoGuiaDB.avisosPreco = h
+    table.insert(h, 1, { t = (GetServerTime and GetServerTime()) or 0, texto = texto, alta = alta and true or nil })
+    while #h > AVISOS_MAX do table.remove(h) end
+end
+function R.TextoAvisos()
+    local h = MagoGuiaDB and MagoGuiaDB.avisosPreco
+    local agora = (GetServerTime and GetServerTime()) or 0
+    local t = {}
+    for _, e in ipairs(type(h) == "table" and h or {}) do
+        if #t < AVISOS_LINHAS and type(e.texto) == "string" and agora - (e.t or 0) <= HIST_HORAS * 3600 then
+            t[#t + 1] = "|cff9a9aa2" .. haQuanto(e.t) .. "|r  " .. (e.alta and "|cff66e680" or "|cffff7a5e") .. e.texto .. "|r"
+        end
+    end
+    if #t == 0 then return "|cffffc740Últimos avisos de preço|r\nNenhum nas últimas 24 horas." end
+    return "|cffffc740Últimos avisos de preço|r\n" .. table.concat(t, "\n")
+end
+
 function R.EsconderAviso()
     if ns.Janela and ns.Janela.FecharAviso then ns.Janela.FecharAviso("alta") end
 end
@@ -518,11 +541,12 @@ end
 -- O jogo so le precos novos ao entrar, no /reload ou ao abrir o Leilao: e nessas horas que avisa.
 ------------------------------------------------------------------------
 -- Mostra na janela de avisos do Guia (a mesma do item melhor, com fila).
-local function mostrarAviso(id, alta, titulo, texto)
+local function mostrarAviso(id, alta, titulo, texto, resumo)
+    R.AnotarAviso(titulo .. ", " .. resumo, alta)
     local J = ns.Janela
     if not (J and J.Aviso) then return false end
     local ok, icone = pcall(C_Item.GetItemIconByID, id)
-    return J.Aviso({ id = "alta", icone = ok and icone or 134400, titulo = titulo, texto = texto, alta = alta,
+    return J.Aviso({ id = "alta", icone = ok and icone or 134400, titulo = titulo, texto = texto, alta = alta, tempo = AVISO_TEMPO,
         som = (not ns.Ligado or ns.Ligado("alta_som")) and ((SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) or nil }) and true or false
 end
 
@@ -595,13 +619,15 @@ function R.AvisarAltas(lista)
         local detalhe = "Foi de " .. moedas(q.antes) .. " para " .. moedas(q.preco)
             .. (acima >= 3 and ", mas ainda está acima do normal. Se quiser vender, é melhor não esperar." or ". Voltou ao preço de sempre.")
         return mostrarAviso(q.id, false, nomeQ .. (R.NoPlural(nomeQ) and " caíram de preço" or " caiu de preço"),
-            detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and (" Mais " .. (#quedas - 1) .. (#quedas == 2 and " material seu também caiu." or " materiais seus também caíram.")) or ""))
+            detalhe .. R.MarcaProfissao(q.id) .. (#quedas > 1 and (" Mais " .. (#quedas - 1) .. (#quedas == 2 and " material seu também caiu." or " materiais seus também caíram.")) or ""),
+            "de " .. moedas(q.antes) .. " para " .. moedas(q.preco))
     end
     local x = novos[1]
     local nome = (Din and Din.NomeItem(x.id)) or ("item " .. x.id)
     return mostrarAviso(x.id, true, nome .. (R.NoPlural(nome) and " subiram de preço" or " subiu de preço"),
         "É uma boa hora para vender. Agora custa " .. moedas(x.preco) .. ", e o normal é " .. moedas(x.base) .. "."
-            .. R.MarcaProfissao(x.id) .. (#novos > 1 and (" Mais " .. (#novos - 1) .. (#novos == 2 and " material seu também subiu." or " materiais seus também subiram.")) or ""))
+            .. R.MarcaProfissao(x.id) .. (#novos > 1 and (" Mais " .. (#novos - 1) .. (#novos == 2 and " material seu também subiu." or " materiais seus também subiram.")) or ""),
+        "para " .. moedas(x.preco) .. " (normal " .. moedas(x.base) .. ")")
 end
 
 ------------------------------------------------------------------------
@@ -677,13 +703,23 @@ local function criarJanelaAcao()
     f:SetSize(380, 66)
     f:SetPoint("TOP", UIParent, "TOP", 0, -212)
     f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.arrastou = GetTime and GetTime() or 0
+        if ns.Janela.GuardarLugar then ns.Janela.GuardarLugar(self, "acoes") end
+    end)
+    if ns.Janela.LugarGuardado then ns.Janela.LugarGuardado(f, "acoes") end
     local fundo = f:CreateTexture(nil, "BACKGROUND")
     fundo:SetAllPoints()
     E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
     E.moldura(f, 0.4, 0.8, 1, 1)
     f.icone = f:CreateTexture(nil, "ARTWORK")
     f.icone:SetSize(34, 34)
-    f.icone:SetPoint("LEFT", 10, 0)
+    f.icone:SetPoint("TOPLEFT", 10, -10)
     f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     f.titulo = E.texto(f, "GameFontNormal", 310, 0.4, 0.8, 1)
     f.titulo:SetPoint("TOPLEFT", f, "TOPLEFT", 54, -8)
@@ -691,19 +727,41 @@ local function criarJanelaAcao()
     f.texto:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
     f.conselho = E.texto(f, "GameFontHighlightSmall", 310)
     f.conselho:SetPoint("TOPLEFT", f.texto, "BOTTOMLEFT", 0, -3)
+    f.hist = E.texto(f, "GameFontHighlightSmall", 310)
+    f.hist:SetPoint("TOPLEFT", f.conselho, "BOTTOMLEFT", 0, -10)
+    f.hist:SetSpacing(3)
     f.fechar = E.texto(f, "GameFontDisableSmall", 310)
-    f.fechar:SetPoint("TOPLEFT", f.conselho, "BOTTOMLEFT", 0, -3)
     f.fechar:SetText("Clique aqui para fechar.")
     -- Altura conforme o texto.
     f.Ajustar = function()
         local h = 0
-        for _, fs in ipairs({ f.titulo, f.texto, f.conselho, f.fechar }) do
-            local a = fs:GetStringHeight()
-            h = h + 3 + (type(a) == "number" and a or 12)
+        for _, fs in ipairs({ f.titulo, f.texto, f.conselho, f.hist, f.fechar }) do
+            if fs ~= f.hist or f.pedido then
+                local a = fs:GetStringHeight()
+                h = h + 3 + (type(a) == "number" and a or 12)
+            end
         end
-        f:SetHeight(math.max(54, h + 17))
+        f:SetHeight(math.max(54, h + 17 + (f.pedido and 14 or 0)))
     end
-    f:SetScript("OnClick", function(self) self:Hide() end)
+    -- pedido = a pessoa abriu: mostra tambem os ultimos avisos e fica ate clicar. Sozinha: so o conselho, por 15 s.
+    f.pedido, f.vez, f.arrastou = false, 0, false
+    f.Abrir = function(pedido)
+        f.pedido = pedido or (f:IsShown() and f.pedido) or false
+        f.vez = f.vez + 1
+        if f.pedido then f.hist:SetText(R.TextoAvisos()); f.hist:Show() else f.hist:Hide() end
+        f.fechar:ClearAllPoints()
+        f.fechar:SetPoint("TOPLEFT", f.pedido and f.hist or f.conselho, "BOTTOMLEFT", 0, f.pedido and -10 or -3)
+        pcall(f.Ajustar)
+        f:Show()
+        if not f.pedido and C_Timer then
+            local vez = f.vez
+            C_Timer.After(AVISO_TEMPO, function() if f.vez == vez then f:Hide() end end)
+        end
+    end
+    f:SetScript("OnClick", function(self)
+        if self.arrastou and GetTime and GetTime() - self.arrastou < 0.3 then return end   -- soltar depois de arrastar nao fecha
+        self:Hide()
+    end)
     f:Hide()
     return f
 end
@@ -725,8 +783,7 @@ function R.MostrarAcao(forcar)
                 janelaAcao.titulo:SetText("Ainda estou juntando preços")
                 janelaAcao.texto:SetText("Já tenho " .. dias .. " de 5 dias de Leilão.")
                 janelaAcao.conselho:SetText("Com 5 dias, escolho o melhor item e aviso quando comprar e vender.")
-                pcall(janelaAcao.Ajustar)
-                janelaAcao:Show()
+                janelaAcao.Abrir(true)
             elseif ns.Dizer then
                 ns.Dizer("Mercado de Ações: " .. dias .. " de 5 dias de Leilão guardados. Com 5 dias o Guia escolhe o item e começa a avisar.")
             end
@@ -734,7 +791,17 @@ function R.MostrarAcao(forcar)
         return false
     end
     local s = R.SituacaoAcao(id)
-    if not s then return false end
+    if not s then
+        if not forcar then return false end
+        janelaAcao = janelaAcao or criarJanelaAcao()
+        if not janelaAcao then return false end
+        janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Ingot_03")
+        janelaAcao.titulo:SetText("Estou de olho em " .. nomeDe(id))
+        janelaAcao.texto:SetText("Não há nenhum à venda no Leilão agora.")
+        janelaAcao.conselho:SetText("Eu aviso quando valer a pena comprar ou vender.")
+        janelaAcao.Abrir(true)
+        return true
+    end
     local a = MagoGuiaDB.acoes
     local avisar = forcar or antes ~= nil or primeira
     if s.sinal == "espere" then
@@ -772,19 +839,29 @@ function R.MostrarAcao(forcar)
     janelaAcao.titulo:SetText(t)
     janelaAcao.texto:SetText("Agora custa " .. moedas(s.preco) .. ", e o normal é " .. moedas(s.normal) .. ".")
     janelaAcao.conselho:SetText(c)
-    pcall(janelaAcao.Ajustar)
-    janelaAcao:Show()
+    if not forcar and s.sinal ~= "espere" then R.AnotarAviso(t .. ", a " .. moedas(s.preco) .. " (normal " .. moedas(s.normal) .. ")", s.sinal == "venda") end
+    janelaAcao.Abrir(forcar)
     if not forcar then
         if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
-        if C_Timer then C_Timer.After(15, function() if janelaAcao then janelaAcao:Hide() end end) end
     end
     return true
 end
 
 function R.EsconderAcao() if janelaAcao then janelaAcao:Hide() end end
 -- /guia acoes: abre; de novo, fecha.
+-- Desligado nas opcoes: abre do mesmo jeito, dizendo como ligar, com os ultimos avisos de preco.
 function R.AlternarAcao()
     if janelaAcao and janelaAcao:IsShown() then janelaAcao:Hide(); return end
+    if ns.Ligado and not ns.Ligado("acoes") then
+        janelaAcao = janelaAcao or criarJanelaAcao()
+        if not janelaAcao then return false end
+        janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Ingot_03")
+        janelaAcao.titulo:SetText("Mercado de Ações desligado")
+        janelaAcao.texto:SetText("Clique na engrenagem da caixinha e ligue no grupo Avisos.")
+        janelaAcao.conselho:SetText("Eu escolho o item que mais vende e aviso quando comprar e vender.")
+        janelaAcao.Abrir(true)
+        return true
+    end
     return R.MostrarAcao(true)
 end
 

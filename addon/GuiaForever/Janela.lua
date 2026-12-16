@@ -446,8 +446,10 @@ function J.Criar()
         ancoraNivel = eng
     end
 
-    -- Quatro botoes, nesta ordem (pedido do Davi): pergaminho (Revenda), moeda (precos), engrenagem e fechar.
+    -- Cinco botoes, nesta ordem (pedidos do Davi): pergaminho (Revenda), moeda (precos), barra de ouro
+    -- (Mercado de Acoes), engrenagem e fechar. A lista vai da direita para a esquerda.
     local BOTOES_PRECO = {
+        { "acoes", "Interface\\Icons\\INV_Ingot_03", "Mercado de Ações", "O item que mais vende no Leilão, quando comprar e vender, e os últimos avisos de preço." },
         { "pesquisa", "Interface\\Icons\\INV_Misc_Coin_01", "Preços do Leilão", "Procure um item, veja preços por tipo e as receitas que faltam." },
         { "revenda", "Interface\\Icons\\INV_Scroll_03", "Revenda", "O que comprar no comerciante para vender com lucro no Leilão." },
     }
@@ -459,7 +461,11 @@ function J.Criar()
         tx:SetAllPoints(b); tx:SetTexture(bp[2]); tx:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         local hl = b:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(b); hl:SetColorTexture(1, 1, 1, 0.25)
-        b:SetScript("OnClick", function() if ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos(bp[1]) end end)
+        b:SetScript("OnClick", function()
+            local R = ns.Recordes
+            if not R then return end
+            if bp[1] == "acoes" then R.AlternarAcao() else R.AbrirPrecos(bp[1]) end
+        end)
         b:SetScript("OnEnter", function(self)
             if GameTooltip then
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -657,7 +663,7 @@ end
 
 ------------------------------------------------------------------------
 -- Janela de avisos, no alto da tela: material em alta e item melhor usam a mesma, um aviso por vez.
--- a = { id (o mesmo id troca o aviso antigo), icone, titulo, texto, alta (verde) ou nao (vermelho), som, chat (texto do chat) }
+-- a = { id (o mesmo id troca o aviso antigo), tempo (segundos na tela; sem ele, 60), icone, titulo, texto, alta (verde) ou nao (vermelho), som, chat (texto do chat) }
 ------------------------------------------------------------------------
 local quadroAviso, avisoAtual
 local filaAvisos, senhaAviso = {}, 0
@@ -752,7 +758,7 @@ local function abrirAviso(a)
     pcall(f.Ajustar)
     f:Show()
     if a.som and PlaySound then pcall(PlaySound, a.som) end
-    fecharDepois(#filaAvisos > 0 and TEMPO_COM_FILA or TEMPO_AVISO)
+    fecharDepois(#filaAvisos > 0 and TEMPO_COM_FILA or a.tempo or TEMPO_AVISO)
 end
 
 function J.ProximoAviso()
