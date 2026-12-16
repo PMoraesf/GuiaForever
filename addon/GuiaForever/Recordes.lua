@@ -1335,6 +1335,12 @@ local function pintar()
 end
 R.PintarPrecos = pintar
 
+-- Clicar num item abre a tela de compra dele. So com o Leilao aberto; arrematar continua sendo o clique da pessoa la.
+function R.CompraNoClique(l)
+    local L = ns.Leilao
+    return l and l.id and l.nome and L and L.PesquisarNoLeilao and L.LeilaoAberto and L.LeilaoAberto() or false
+end
+
 local function criarJanelaPrecos()
     if jp then return jp end
     local f = CreateFrame("Frame", "GuiaForeverPrecos", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -1436,6 +1442,7 @@ local function criarJanelaPrecos()
             elseif l.voltar then
                 if jpSub then jpSub = nil else jpCategoria = nil end
                 jpRolagem = 0; pintar()
+            elseif R.CompraNoClique(l) then ns.Leilao.PesquisarNoLeilao(l.nome, l.id, l.preco)     -- ideia do Davi: abre a compra no Leilao
             end
         end)
         b:SetScript("OnEnter", function(self)
@@ -1449,6 +1456,7 @@ local function criarJanelaPrecos()
                 else
                     GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
                 end
+                if R.CompraNoClique(l) then GameTooltip:AddLine("Clique para abrir a compra no Leilão.", 0.3, 1, 0.3, true) end
                 GameTooltip:Show()
             end
         end)
@@ -1543,3 +1551,96 @@ ev:SetScript("OnEvent", function(_, evento, a1)
         pcall(guardarPosse, false)
     end
 end)
+
+------------------------------------------------------------------------
+-- Barato ou caro? Na tela de compra do Leilao, ao lado do botao Voltar (ideia do Davi).
+-- Material: compara com o preco do meio dos ultimos dias, que o robo mede. Receita e equipamento nao tem esse
+-- preco: ai mostro so o menor e o maior ja vistos. So leio a tela do jogo: nao engancho nem mudo nada nela.
+------------------------------------------------------------------------
+do
+    local VERDE, AMARELO, VERMELHO, NEUTRO = { 0.35, 1, 0.45 }, { 1, 0.82, 0.25 }, { 1, 0.4, 0.35 }, { 0.95, 0.95, 0.92 }
+    local DIAS, PASSO = 3, 0.15
+
+    -- Devolve (titulo, detalhe, cor) ou nil quando o Guia nao tem com o que comparar.
+    function R.BaratoOuCaro(id, preco)
+        local Din = ns.Dinheiro
+        if not Din or not id or not preco or preco <= 0 then return nil end
+        local g = Din.Giro and Din.Giro(id)
+        if g and g.normal and g.normal > 0 and (g.dias or 0) >= DIAS then
+            local detalhe = "Normal: " .. moedas(g.normal) .. ", nos últimos " .. g.dias .. " dias"
+            local passo = math.max(PASSO, Din.DescontoExigido and Din.DescontoExigido(g.normal) or 0)
+            local var = preco / g.normal - 1
+            if var <= -passo then return "Barato: " .. math.floor(-var * 100 + 0.5) .. "% abaixo do normal", detalhe, VERDE end
+            if var >= 1 then return string.format("Muito caro: %s vezes o normal", (string.format("%.1f", preco / g.normal):gsub("%.0$", ""):gsub("%.", ","))), detalhe, VERMELHO end
+            if var >= passo then return "Caro: " .. math.floor(var * 100 + 0.5) .. "% acima do normal", detalhe, VERMELHO end
+            return "Preço normal", detalhe, NEUTRO
+        end
+        local b = Din.BaseRecorde and Din.BaseRecorde(id)
+        local menor, maior = b and b[1], b and b[2]
+        if not menor or menor <= 0 or not maior or maior < menor * 1.1 then return nil end      -- quase nao mudou: nada a dizer
+        local detalhe = "Já visto de " .. moedas(menor) .. " a " .. moedas(maior)
+        if preco <= menor * 1.1 then return "Perto do menor preço já visto", detalhe, VERDE end
+        if preco >= menor * 2 then return "Já esteve bem mais barato", detalhe, AMARELO end
+        return "Dentro do que já foi visto", detalhe, NEUTRO
+    end
+
+    -- O item e o preco que estao na tela agora. Material: o preco por unidade da quantidade escolhida.
+    -- Outros itens: o anuncio que a pessoa marcou, ou o mais barato da lista.
+    local function naTela(tela, material)
+        if material then
+            local d = tela.BuyDisplay
+            return d:GetItemID(), d.UnitPrice:GetAmount()
+        end
+        local k = tela.itemKey
+        if type(k) ~= "table" or (k.itemSuffix or 0) ~= 0 then return nil end                    -- "do Macaco", "da Aguia": cada um tem seu preco
+        local s = tela.ItemList and tela.ItemList.GetSelectedEntry and tela.ItemList:GetSelectedEntry()
+        if s and s.buyoutAmount then return k.itemID, s.buyoutAmount end
+        local menor
+        for i = 1, math.min(C_AuctionHouse.GetNumItemSearchResults(k) or 0, 50) do
+            local x = C_AuctionHouse.GetItemSearchResultInfo(k, i)
+            local v = x and x.buyoutAmount
+            if v and v > 0 and (not menor or v < menor) then menor = v end
+        end
+        return k.itemID, menor
+    end
+
+    local selos = {}
+    local function pintarSelo(f)
+        local ok, id, preco = pcall(naTela, f.tela, f.material)
+        local titulo, detalhe, cor
+        if ok and ns.Ligado("compra_aviso") and not (ns.Leilao and ns.Leilao.Neutro and ns.Leilao.Neutro()) then titulo, detalhe, cor = R.BaratoOuCaro(id, preco) end
+        f.titulo:SetText(titulo or "")
+        f.detalhe:SetText(detalhe or "")
+        if cor then f.titulo:SetTextColor(cor[1], cor[2], cor[3]) end
+    end
+
+    function R.PorSelos()
+        local ah = _G.AuctionHouseFrame
+        local E = ns.Janela and ns.Janela.estilo
+        if not ah or not E then return end
+        for _, d in ipairs({ { "CommoditiesBuyFrame", true }, { "ItemBuyFrame", false } }) do
+            local tela = ah[d[1]]
+            if tela and tela.BackButton and not selos[d[1]] then
+                local f = CreateFrame("Frame", nil, tela)
+                f:SetSize(300, 26)
+                f:SetPoint("LEFT", tela.BackButton, "RIGHT", 12, 0)
+                f.tela, f.material = tela, d[2]
+                f.titulo = E.texto(f, "GameFontNormal", 300)
+                f.titulo:SetPoint("TOPLEFT", 0, 0)
+                f.detalhe = E.texto(f, "GameFontDisableSmall", 300)
+                f.detalhe:SetPoint("TOPLEFT", 0, -14)
+                local passou = 1
+                f:SetScript("OnUpdate", function(_, dt)
+                    passou = passou + dt
+                    if passou >= 0.3 then passou = 0; pintarSelo(f) end
+                end)
+                selos[d[1]] = f
+            end
+        end
+        return selos
+    end
+    R.PintarSelo = pintarSelo
+    local ev = CreateFrame("Frame")
+    pcall(ev.RegisterEvent, ev, "AUCTION_HOUSE_SHOW")
+    ev:SetScript("OnEvent", function() pcall(R.PorSelos) end)
+end

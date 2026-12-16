@@ -352,7 +352,8 @@ ns.ESTILOS.PALADIN.protecao = {
 -- Mundo em jardas: x cresce para o norte e y para o oeste, como UnitPosition devolve.
 ------------------------------------------------------------------------
 do
-    local C = { FORA = 2.4, ENTRA = 600, PERTO = 60, DESVIO = 50, CHEGOU = 12 }
+    -- FORA: quanto pesa andar fora da rua. Com 2,4 o risco cortava pelo mato; com 4 segue a estrada e so sai perto do alvo (Davi, 16/12).
+    local C = { FORA = 4, EMENDA = 2.4, ENTRA = 600, PERTO = 60, DESVIO = 50, CHEGOU = 12 }
     ns.Caminho = C
     local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 
@@ -403,7 +404,7 @@ do
             end
         end
         ler(txt, 1)
-        ler(dados.emendas and dados.emendas[cont] or "", C.FORA)
+        ler(dados.emendas and dados.emendas[cont] or "", C.EMENDA)
         ler(dados.metro and dados.metro[cont] or "", 0.2)      -- metro de Ventobravo a Altaforja
         grafos[cont] = g
         return g
@@ -891,4 +892,121 @@ do
             end
         end
     end)
+end
+
+------------------------------------------------------------------------
+-- Scroll no mapa-mundi (pedido do Pablo). O jogo salta de um zoom para o outro, sem animar. Aqui ele desliza, o ponto
+-- embaixo do mouse fica parado, e no limite troca de mapa: para tras, zona > continente > mundo; para a frente, entra
+-- na zona embaixo do mouse. Ao sair, o continente ja abre em cima da zona, do mesmo
+-- tamanho, e afasta um pouco a cada giro: da para parar em qualquer ponto e arrastar. Trocar de mapa, so fora de combate.
+------------------------------------------------------------------------
+do
+    local W = {}
+    ns.Rodinha = W
+    local DESCANSO = 0.25      -- um giro comprido nao pode pular da zona direto para o mundo
+    local PASSO = 1.3          -- quanto cada giro aproxima ou afasta
+    local RAPIDEZ = 13         -- quanto maior, mais depressa o zoom chega
+    local ultima = 0
+    local anda                 -- { mapa, alvo, x, y, dx, dy, depois }: o movimento de agora
+
+    local function limites(rolo) return rolo:GetScaleForMinZoom(), rolo:GetScaleForMaxZoom() end
+    local function prender(v, a, b) return math.max(a, math.min(b, v)) end
+    -- Zoom em que um pedaco do mapa enche a janela.
+    local function zoomDoPedaco(rolo, largura) return rolo:GetWidth() / (rolo.Child:GetWidth() * largura) end
+    -- x, y = ponto do mapa que fica parado na tela.
+    local function ir(rolo, id, alvo, x, y)
+        local s = rolo:GetCanvasScale()
+        anda = { mapa = id, alvo = alvo, x = x, y = y, dx = (x - rolo:GetCurrentScrollX()) * s, dy = (y - rolo:GetCurrentScrollY()) * s }
+    end
+
+    local function sair(mapa, rolo, id)
+        local aqui = C_Map.GetMapInfo(id)
+        local acima = aqui and (aqui.parentMapID or 0) > 0 and C_Map.GetMapInfo(aqui.parentMapID)
+        if not acima or acima.mapType == 0 then return end                             -- 0 = o universo, depois do mundo: nao interessa
+        local okR, e, d, c, b = pcall(C_Map.GetMapRectOnMap, id, aqui.parentMapID)
+        mapa:NavigateToParentMap()
+        ultima = GetTime()
+        if not (okR and e and d and c and b and d > e and b > c) then return end
+        -- Pode passar do limite de zoom do jogo: sem isso o continente abriria de longe, num salto.
+        local mn = limites(rolo)
+        local s = math.max(mn, zoomDoPedaco(rolo, d - e))
+        rolo:InstantPanAndZoom(s, (e + d) / 2, (c + b) / 2, true)
+        ir(rolo, aqui.parentMapID, math.max(mn, s / PASSO), rolo:GetCurrentScrollX(), rolo:GetCurrentScrollY())
+    end
+
+    -- A zona embaixo do mouse, e o zoom a partir do qual vale entrar nela.
+    local function zonaAqui(mapa, rolo, id)
+        local x, y = mapa:GetNormalizedCursorPosition()
+        local alvo = x and C_Map.GetMapInfoAtPosition(id, x, y, mapa:ShouldNavigateIgnoreZoneMapPositionData())
+        if not alvo or alvo.mapID == id then return nil end
+        local _, mx = limites(rolo)
+        local okR, e, d = pcall(C_Map.GetMapRectOnMap, alvo.mapID, id)
+        if okR and e and d and d > e then mx = zoomDoPedaco(rolo, d - e) end
+        return alvo.mapID, mx
+    end
+
+    local function trocar(mapa, rolo, id, delta)
+        if (InCombatLockdown and InCombatLockdown()) or GetTime() - ultima < DESCANSO then return end
+        if delta < 0 then sair(mapa, rolo, id)
+        elseif zonaAqui(mapa, rolo, id) then
+            mapa:NavigateToCursor(mapa:ShouldNavigateIgnoreZoneMapPositionData())
+            ultima = GetTime()
+        end
+    end
+
+    function W.Girou(rolo, delta)
+        local mapa = _G.WorldMapFrame
+        local id = mapa:GetMapID()
+        if anda and anda.mapa ~= id then anda = nil end
+        local mn, mx = limites(rolo)
+        local s = rolo:GetCanvasScale()
+        local alvo = anda and anda.alvo or s
+        local fim = math.max(mx, s)
+        if delta > 0 then local z, q = zonaAqui(mapa, rolo, id); if z then fim = math.max(mn, q) end end
+        if (delta < 0 and alvo <= mn * 1.001) or (delta > 0 and alvo >= fim * 0.999) then
+            local falta = delta < 0 and s / mn or fim / s
+            if anda and falta > 1.06 then anda.depois = delta else trocar(mapa, rolo, id, delta) end      -- ainda deslizando: troca quando chegar
+            return
+        end
+        local x, y = mapa:GetNormalizedCursorPosition()
+        ir(rolo, id, prender(alvo * PASSO ^ delta, mn, fim), x or 0.5, y or 0.5)
+    end
+
+    function W.Andar(rolo, dt)
+        local a = anda
+        if not a then return end
+        local mapa = _G.WorldMapFrame
+        if mapa:GetMapID() ~= a.mapa or rolo:IsPanning() then anda = nil return end      -- clicou em outro mapa ou esta arrastando: quem manda e a pessoa
+        local s = rolo:GetCanvasScale()
+        s = s * (a.alvo / s) ^ (1 - math.exp(-RAPIDEZ * dt))
+        local chegou = math.abs(s / a.alvo - 1) < 0.004
+        if chegou then s = a.alvo end
+        rolo:InstantPanAndZoom(s, a.x - a.dx / s, a.y - a.dy / s, true)
+        if a.depois and math.abs(s / a.alvo - 1) < 0.06 then
+            local para = a.depois
+            a.depois = nil
+            trocar(mapa, rolo, a.mapa, para)
+        end
+        if chegou and anda == a then anda = nil end
+    end
+
+    function W.Ligar()
+        local rolo = _G.WorldMapFrame and _G.WorldMapFrame.ScrollContainer
+        if W.ligada or not (rolo and rolo.GetScript and rolo.InstantPanAndZoom and rolo.GetScaleForMinZoom) then return end
+        local doJogo = rolo:GetScript("OnMouseWheel")
+        rolo:SetScript("OnMouseWheel", function(self, delta)
+            if ns.Ligado("mapa_roda") and pcall(W.Girou, self, delta) then return end
+            anda = nil
+            if doJogo then doJogo(self, delta) end
+        end)
+        local motor = CreateFrame("Frame", nil, rolo)       -- so roda com o mapa aberto
+        motor:SetScript("OnUpdate", function(_, dt) if anda and not pcall(W.Andar, rolo, dt) then anda = nil end end)
+        motor:SetScript("OnHide", function() anda = nil end)
+        W.ligada = true
+    end
+    function W.Parado() return anda == nil end
+    local ev = CreateFrame("Frame")
+    pcall(ev.RegisterEvent, ev, "PLAYER_LOGIN")
+    pcall(ev.RegisterEvent, ev, "ADDON_LOADED")
+    ev:SetScript("OnEvent", function() pcall(W.Ligar); if W.ligada then ev:UnregisterAllEvents() end end)
 end

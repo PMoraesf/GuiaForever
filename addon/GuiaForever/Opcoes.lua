@@ -49,6 +49,7 @@ O.GRUPOS = {
         { chave = "leilao", nome = "Anunciar com um clique", tambem = { "inventario", "mercado" }, dica = "Clicar num item do Mercado anuncia logo abaixo do menor preço." },
         { chave = "precos_grupo", nome = "Trocar preços com o grupo", dica = "Quando você ou um amigo do grupo com o Guia abre o Leilão, os preços vistos vão para todos. Cada um fica com o mais novo." },
         { chave = "precos_todos", nome = "Trocar preços com todos do Guia", dica = "Um canal escondido junta todo mundo do seu reino que tem o Guia, mesmo fora do grupo. Quem abre o Leilão manda os preços para todos. Quem entra no jogo recebe os mais novos." },
+        { chave = "compra_aviso", nome = "Barato ou caro na compra", dica = "Na tela de compra do Leilão, diz se o preço está abaixo ou acima do normal dos últimos dias. Em receitas e equipamentos, mostra o menor e o maior preço já vistos." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato. Também anota o que voltou sem vender." },
         { chave = "banco", nome = "Guarde no banco", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
         { chave = "fiscal", nome = "Fiscal das vendas", dica = "Anota o que o Guia vende no NPC e depois compara com o Leilão: mostra se a decisão compensou. Veja com /guia fiscal." },
@@ -66,6 +67,7 @@ O.GRUPOS = {
     { chave = "caminhos", nome = "Missões", texto = "Para achar o caminho sem se perder.", coluna = 2, itens = {
         { chave = "estrada", nome = "Guia Estrada", dica = "Desenha no minimapa e no mapa um risco, pela estrada, até a missão que você está seguindo. Também leva até a exclamação roxa em que você clicar." },
         { chave = "exclamacao", nome = "Exclamação roxa no mapa", dica = "No mapa da zona, mostra onde há missão do seu nível que você ainda não pegou. Passe o mouse para ver qual é; clique para ver o caminho." },
+        { chave = "mapa_roda", nome = "Mapa inteiro no scroll", dica = "O zoom do mapa desliza com o scroll do mouse. Para trás, sai da zona para o continente e o mundo. Para a frente, entra na zona embaixo do mouse. Em combate, só o zoom." },
     } },
     { chave = "combate", nome = "Na luta", texto = "O que aparece enquanto você luta.", coluna = 2, itens = {
         { chave = "medidor", nome = "Medidor de dano", dica = "Uma barra fina por pessoa: o dano total e, entre parênteses, o dano por segundo. Arraste para onde quiser." },
