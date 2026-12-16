@@ -67,7 +67,7 @@ for (const c in est) {
   // Passagens por dentro da montanha, que o terreno nao mostra: Selva do Espinhaco, Dun Algaz e Domadeira.
   for (const [x, y, x2, y2] of ({ 0: [[-11283, -369, -11408, -283], [-4083, -2621, -4358, -2567]], 1: [[6860, -2115, 6902, -2298]] })[c] || []) { const u = id.get(x + ',' + y), v = id.get(x2 + ',' + y2); if (u === undefined && !extras.some(l => l.some(q => q[0] === x && q[1] === y)) || v === undefined) { console.log('PASSAGEM PERDIDA', x, y); continue; } extras.push([[x, y], [x2, y2]]); if (u !== undefined) pai[f(u)] = f(v); }
   console.log('   trilhas usadas', extras.length, 'jardas', Math.round(soma));
-  saida.estradas[c] = linhas.map(z).join('|'); saida.emendas[c] = em.map(e => z([V[e.a], V[e.b]])).concat(extras.map(z)).join('|');
+  saida.estradas[c] = linhas; saida.emendas[c] = em.map(e => z([V[e.a], V[e.b]])).concat(extras.map(z)).join('|');
   const cont = {}; V.forEach((_, i) => { const k = f(i); cont[k] = (cont[k] || 0) + 1; });
   console.log('continente', c, 'pontos', V.length, 'linhas', linhas.length, 'grupos', grupos0, '->', Object.keys(cont).length, 'emendas', em.length, 'barradas', barradas, 'maior grupo', (100 * Math.max(...Object.values(cont)) / V.length).toFixed(0) + '%');
 }
@@ -90,7 +90,33 @@ for (const q of j('quest')) {
   // id, nivel, nivel minimo, lado, classes, racas, repete, quem da, quem recebe, precisa antes (! = basta uma), lugar do objetivo
   linhasM.push([q.id, q.level || 0, q.min_level || 0, q.side || 0, q.classes || 0, q.races || 0, q.repeatable ? 1 : 0, [...new Set(a)].join('.'), [...new Set(b)].join('.'), (qualquer ? '!' : '') + [...new Set(p.map(x => x.pre))].join('.'), o].join(',').replace(/,+$/, ''));
 }
-const quemTxt = [...quem.keys()].map(k => { const ps = pos.get(k), u = ps.length > 1 ? denso(ps) : ps[0]; return [u.map, Math.round(u.x), Math.round(u.y)].join(','); }).join(';');
+// Por qual rua se chega a cada personagem: a mais perto NA ALTURA dele. Sem isso o caminho acaba do outro lado da muralha ou no pe do barranco.
+// A altura da rua vem de quem esta parado em cima dela (ate 12 jardas) e corre pela propria rua ate 300 jardas: moveis e gente dentro de casa enganam menos.
+const DEN = {}; for (const c in saida.estradas) {
+  const N = [], A = [], id = new Map(), no = (x, y) => { const k = x.toFixed(1) + ',' + y.toFixed(1); if (!id.has(k)) { id.set(k, N.length); N.push([x, y]); A.push([]); } return id.get(k); }, q = {};
+  for (const l of saida.estradas[c]) for (let i = 1; i < l.length; i++) { const [ax, ay] = l[i - 1], [bx, by] = l[i], d = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(d / 12)); let u = no(ax, ay); for (let k = 1; k <= n; k++) { const v = k === n ? no(bx, by) : no(ax + (bx - ax) * k / n, ay + (by - ay) * k / n); A[u].push([v, d / n]); A[v].push([u, d / n]); u = v; } }
+  N.forEach((p, i) => { const k = Math.floor(p[0] / 20) + ',' + Math.floor(p[1] / 20); (q[k] = q[k] || []).push(i); });
+  const perto = (x, y, max) => { let m = -1, d = max; const a = Math.floor(x / 20), b = Math.floor(y / 20); for (let i = -1; i < 2; i++) for (let k = -1; k < 2; k++) for (const n of q[(a + i) + ',' + (b + k)] || []) { const e = Math.hypot(N[n][0] - x, N[n][1] - y); if (e < d) { d = e; m = n; } } return m; };
+  DEN[c] = { N, A, perto, z: new Map() }; }
+for (const [k, ps] of pos) if (k[0] === 'n') for (const s of ps) if (typeof s.z === 'number' && DEN[s.map]) { const D = DEN[s.map], n = D.perto(s.x, s.y, 12); if (n >= 0) (D.z.get(n) || D.z.set(n, []).get(n)).push(s.z); }
+const altura = (c, x, y) => { const D = DEN[c], s = D.perto(x, y, 20); if (s < 0) return null; const d = new Map([[s, 0]]), f = [s], ach = [];
+  while (f.length && ach.length < 3) { let m = 0; for (let i = 1; i < f.length; i++) if (d.get(f[i]) < d.get(f[m])) m = i; const u = f.splice(m, 1)[0], du = d.get(u); if (du > 300) break; if (D.z.has(u)) { const l = D.z.get(u).slice().sort((a, b) => a - b); ach.push([du, l[Math.floor(l.length / 2)]]); } for (const [v, w] of D.A[u]) if (!d.has(v) || du + w < d.get(v)) { if (!d.has(v)) f.push(v); d.set(v, du + w); } }
+  if (!ach.length) return null; let a = 0, b = 0; for (const [e, z] of ach) { const w = 1 / (e + 5) ** 2; a += z * w; b += w; } return a / b; };
+let comRua = 0, mudou = 0, andares = 0; const acesso = new Map(), novos = [];
+for (const k of quem.keys()) { const ps = pos.get(k), u = ps.length > 1 ? denso(ps) : ps[0], cands = [];
+  (saida.estradas[u.map] || []).forEach(l => { for (let i = 1; i < l.length; i++) { const [ax, ay] = l[i - 1], [bx, by] = l[i], L2 = (bx - ax) ** 2 + (by - ay) ** 2, t = Math.max(0, Math.min(1, ((u.x - ax) * (bx - ax) + (u.y - ay) * (by - ay)) / L2)), x = Math.round(ax + t * (bx - ax)), y = Math.round(ay + t * (by - ay)), d = Math.hypot(x - u.x, y - u.y); if (d < 200) cands.push({ d, x, y, l, i }); } });
+  let r = null; cands.sort((a, b) => a.d - b.d);
+  for (const q of cands.slice(0, 60)) { const h = typeof u.z === 'number' ? altura(u.map, q.x, q.y, u.id) : null; q.dz = h === null ? null : u.z - h; q.custo = q.d + (q.dz === null ? 0 : Math.max(0, Math.abs(q.dz) - 8) * 8); if (!r || q.custo < r.custo) r = q; }
+  if (r) { comRua++; if (r !== cands[0] && Math.hypot(r.x - cands[0].x, r.y - cands[0].y) > 30) mudou++; acesso.set(k, r); novos.push(r); } }
+// Poe cada chegada dentro da linha da estrada (do fim para o comeco, para os indices valerem).
+novos.sort((a, b) => b.i - a.i || 0); for (const r of novos) { const l = r.l; if (l.some(p => p[0] === r.x && p[1] === r.y)) continue; let m = 1, md = 1e9; for (let i = 1; i < l.length; i++) { const e = Math.hypot(l[i - 1][0] - r.x, l[i - 1][1] - r.y) + Math.hypot(l[i][0] - r.x, l[i][1] - r.y) - Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); if (e < md) { md = e; m = i; } } l.splice(m, 0, [r.x, r.y]); }
+// mapa, x, y, id do personagem (0 = objeto), rua x, rua y, quanto esta acima (+) ou abaixo (-) da rua
+const quemTxt = [...quem.keys()].map(k => { const ps = pos.get(k), u = ps.length > 1 ? denso(ps) : ps[0], r = acesso.get(k); let dz = r && r.dz !== null && r.d < 120 && Math.abs(r.dz) >= 6 && Math.abs(r.dz) < 60 ? Math.round(r.dz) : 0; if (dz) andares++;
+  return [u.map, Math.round(u.x), Math.round(u.y), k[0] === 'n' ? u.id : 0].concat(r ? [r.x, r.y] : dz ? [0, 0] : [], dz ? [dz] : []).join(','); }).join(';');
+console.log('com rua', comRua, 'rua trocada pela altura', mudou, 'acima ou abaixo da rua', andares);
+const novosPontos = new Set(saida.estradas[0].flatMap(l => l.map(p => p + '')));
+const zz = p => p[0].join(',') + p.slice(1).map((v, i) => ';' + (v[0] - p[i][0]) + ',' + (v[1] - p[i][1])).join('');
+for (const c in saida.estradas) saida.estradas[c] = saida.estradas[c].map(zz).join('|');
 console.log('missoes', linhasM.length, 'com quem da', nIni, 'com lugar do objetivo', nObj, 'personagens', quem.size);
 
 const L = ['', '-- CAMINHOS (gerado por ferramentas/gerar-caminhos.js)',
@@ -98,6 +124,8 @@ const L = ['', '-- CAMINHOS (gerado por ferramentas/gerar-caminhos.js)',
   '-- Missoes: base aberta do Polestar (GPL-3.0), https://github.com/Polestar-Guides/polestar, com pfQuest (MIT), CMaNGOS, VMaNGOS, ForeverTDB, EG Link (CC BY 4.0) e QuestieDB',
   'ns.CAMINHOS = { estradas = {}, emendas = {} }'];
 for (const c in saida.estradas) { L.push(`ns.CAMINHOS.estradas[${c}] = "${saida.estradas[c]}"`, `ns.CAMINHOS.emendas[${c}] = "${saida.emendas[c]}"`); }
+// Metro entre Ventobravo e Altaforja: da porta de um lado a porta do outro, no ponto de rua mais perto.
+{ const v = DEN[0].N.filter(q => Number.isInteger(q[0]) && Number.isInteger(q[1]) && novosPontos.has(q + '')), p = (x, y) => v.reduce((m, q) => Math.hypot(q[0] - x, q[1] - y) < Math.hypot(m[0] - x, m[1] - y) ? q : m); L.push(`ns.CAMINHOS.metro = { [0] = "${zz([p(-8361, 529), p(-4838, -1318)])}" }`); }
 L.push(`ns.CAMINHOS.quem = "${quemTxt}"`, `ns.CAMINHOS.missoes = "${linhasM.join(';')}"`, '-- FIM CAMINHOS', '');
 const arq = path.join(B, 'addon/GuiaForever/Dados.lua'); let t = fs.readFileSync(arq, 'utf8').replace(/\r?\n-- CAMINHOS \(gerado[\s\S]*?-- FIM CAMINHOS\r?\n/, '');
 const nl = t.includes('\r\n') ? '\r\n' : '\n'; fs.writeFileSync(arq, t.replace(/\s*$/, nl) + L.join(nl)); console.log('bloco', Math.round(L.join('\n').length / 1024), 'KB');

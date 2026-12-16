@@ -375,7 +375,8 @@ do
         local dados = ns.CAMINHOS
         local txt = dados and dados.estradas and dados.estradas[cont]
         if not txt then grafos[cont] = false return false end
-        local g, id = { x = {}, y = {}, viz = {} }, {}
+        local id = {}
+        local g = { x = {}, y = {}, viz = {}, id = id }
         local function no(x, y)
             local k = x * 100000 + y
             local n = id[k]
@@ -403,6 +404,7 @@ do
         end
         ler(txt, 1)
         ler(dados.emendas and dados.emendas[cont] or "", C.FORA)
+        ler(dados.metro and dados.metro[cont] or "", 0.2)      -- metro de Ventobravo a Altaforja
         grafos[cont] = g
         return g
     end
@@ -435,19 +437,30 @@ do
     end
 
     -- Pontos { x1, y1, x2, y2, ... } de A ate B; o segundo valor diz se vai pela estrada (false = linha reta).
-    function C.Rota(cont, ax, ay, bx, by)
+    -- rua = { x, y }: por onde se chega ao destino (a rua da altura dele, nao a mais perto do outro lado do muro).
+    function C.Rota(cont, ax, ay, bx, by, rua, livre)
         local reta = dist(ax, ay, bx, by)
-        local g = reta > C.PERTO and grafo(cont)
+        local longe = rua and dist(ax, ay, rua[1], rua[2]) > dist(bx, by, rua[1], rua[2]) + 10   -- ainda nao esta do lado da porta
+        local g = reta > (longe and 15 or C.PERTO) and grafo(cont)
         if not g then return { ax, ay, bx, by }, false end
         local X, Y, viz = g.x, g.y, g.viz
         local d, vem, feito, fim, h = {}, {}, {}, {}, {}
+        local porta = rua and g.id[rua[1] * 100000 + rua[2]]
+        if porta then fim[porta] = dist(X[porta], Y[porta], bx, by) end
+        -- Quem ja esta numa rua segue por ela: nao corta reto ate outra rua, que pode estar do outro lado do muro.
+        local entra = C.ENTRA
+        if not livre then
+            local perto = huge
+            for n = 1, #X do perto = math.min(perto, dist(X[n], Y[n], ax, ay)) end
+            if perto < 40 then entra = perto + 30 end
+        end
         for n = 1, #X do
             local b = dist(X[n], Y[n], bx, by)
-            if b < C.ENTRA then fim[n] = b * C.FORA end
+            if b < C.ENTRA and not porta then fim[n] = b * C.FORA end
             local a = dist(X[n], Y[n], ax, ay)
-            if a < C.ENTRA then d[n] = a * C.FORA poe(h, d[n] + b, n) end
+            if a < entra then d[n] = a * C.FORA poe(h, d[n] + b, n) end
         end
-        local melhor, ultimo = reta * C.FORA, nil
+        local melhor, ultimo = reta * (porta and longe and C.FORA * 4 or C.FORA), nil   -- do lado errado do muro, cortar reto so se a volta for enorme
         while #h > 0 do
             local p, u = tira(h)
             if p >= melhor then break end
@@ -464,7 +477,10 @@ do
                 end
             end
         end
-        if not ultimo then return { ax, ay, bx, by }, false end
+        if not ultimo then
+            if entra < C.ENTRA then return C.Rota(cont, ax, ay, bx, by, rua, true) end   -- a rua de perto nao leva la: procura mais longe
+            return { ax, ay, bx, by }, false
+        end
         local volta = {}
         while ultimo do volta[#volta + 1] = ultimo ultimo = vem[ultimo] end
         local r = { ax, ay }
@@ -480,8 +496,10 @@ do
         missoes, quem = {}, {}
         local dados = ns.CAMINHOS
         if not dados then return end
-        for c, x, y in (dados.quem or ""):gmatch("(%d+),(%-?%d+),(%-?%d+)") do
-            quem[#quem + 1] = { cont = tonumber(c), x = tonumber(x), y = tonumber(y), da = {} }
+        for linha in (dados.quem or ""):gmatch("[^;]+") do
+            local v = {}
+            for n in linha:gmatch("%-?%d+") do v[#v + 1] = tonumber(n) end
+            quem[#quem + 1] = { cont = v[1], x = v[2], y = v[3], npc = v[4] ~= 0 and v[4] or nil, rua = v[6] and { v[5], v[6] } or nil, andar = v[7], da = {} }
         end
         local function lista(t)
             local r = {}
@@ -547,7 +565,7 @@ do
                 if mx > 0.01 and mx < 0.99 and my > 0.01 and my < 0.99 then
                     local l
                     for _, m in ipairs(o.da) do if C.DaParaPegar(m, p) then l = l or {} l[#l + 1] = m end end
-                    if l then r[#r + 1] = { n = n, cont = o.cont, x = o.x, y = o.y, mx = mx, my = my, missoes = l } end
+                    if l then r[#r + 1] = { n = n, cont = o.cont, x = o.x, y = o.y, mx = mx, my = my, missoes = l, npc = o.npc, rua = o.rua, andar = o.andar } end
                 end
             end
         end
@@ -640,7 +658,7 @@ do
                 local novo = not rota or rota.cont ~= cont or dist(rota.bx, rota.by, a.x, a.y) > 5
                 if not novo and longeDaRota(rota, x, y) > C.DESVIO and agora >= rota.quando + 3 then novo = true end
                 if novo then
-                    local p, estrada = C.Rota(cont, x, y, a.x, a.y)
+                    local p, estrada = C.Rota(cont, x, y, a.x, a.y, a.rua)
                     rota, versao = { cont = cont, p = p, estrada = estrada, bx = a.x, by = a.y, quando = agora, passo = 1 }, versao + 1
                 end
             end
@@ -654,6 +672,12 @@ do
 
     -- Desenho -------------------------------------------------------------------
     local COR, COR_RETA = { 1, 0.87, 0.55 }, { 0.75, 0.75, 0.75 }
+    -- O fim fora da rua (entrar na casa, subir a escada) sai cinza: ali o Guia sabe o lugar, mas nao a porta.
+    local function corDe(r, i)
+        local d = dist(r.p[i], r.p[i + 1], r.p[i - 2], r.p[i - 1])
+        if not r.estrada or (i >= #r.p - 1 and d > 8) or d > 2000 then return COR_RETA end      -- mais de 2000 de uma vez: metro
+        return COR
+    end
     local function riscos(q)                      -- cada risco: um escuro embaixo, para aparecer em qualquer terreno
         local l, usados = {}, 0
         return {
@@ -704,12 +728,12 @@ do
                 local dir, cima = -(py - y) * esc, (px - x) * esc
                 return dir * co + cima * se, cima * co - dir * se
             end
-            local p, cor = rota.p, rota.estrada and COR or COR_RETA
+            local p = rota.p
             local ax, ay = 0, 0                    -- o risco sai sempre da pessoa
             for i = rota.passo + 2, #p - 1, 2 do
                 local bx, by = tela(p[i], p[i + 1])
                 local a, b, c, d = C.NoCirculo(ax, ay, bx, by, cabe)
-                if a then r.risca(a, b, c, d, 2.5, cor, "CENTER") end
+                if a then r.risca(a, b, c, d, 2.5, corDe(rota, i), "CENTER") end
                 if i - rota.passo > 160 then break end
                 ax, ay = bx, by
             end
@@ -725,7 +749,7 @@ do
             for i = rota.passo + 2, #p - 1, 2 do
                 local bx, by = C.NoMapa(quadro, p[i], p[i + 1])
                 if math.max(ax, bx) > 0 and math.min(ax, bx) < 1 and math.max(ay, by) > 0 and math.min(ay, by) < 1 then
-                    r.risca(ax * w, -ay * h, bx * w, -by * h, 3 / escala, rota.estrada and COR or COR_RETA, "TOPLEFT")
+                    r.risca(ax * w, -ay * h, bx * w, -by * h, 3 / escala, corDe(rota, i), "TOPLEFT")
                 end
                 ax, ay = bx, by
             end
@@ -738,6 +762,24 @@ do
         if not t or t == "" then chama(C_QuestLog and C_QuestLog.RequestLoadQuestByID, m.id) t = "Missão" end
         return t
     end
+    -- Nome de quem da a missao, na lingua do jogo (a mesma dica que o jogo mostra ao passar o mouse na pessoa).
+    local nomes = {}
+    local function nomeDe(npc)
+        if not npc then return nil end
+        if not nomes[npc] then
+            local d = chama(C_TooltipInfo and C_TooltipInfo.GetHyperlink, "unit:Creature-0-0-0-0-" .. npc .. "-0000000000")
+            local l = type(d) == "table" and type(d.lines) == "table" and d.lines[1]
+            local s = type(l) == "table" and limpo(l.leftText)
+            if type(s) == "string" and s ~= "" then nomes[npc] = s end
+        end
+        return nomes[npc]
+    end
+    function C.Onde(o)      -- "Procure: Fulano." e se fica mais alto ou mais baixo que a rua
+        local nome = nomeDe(o.npc)
+        local s = nome and ("Procure: " .. nome .. ".") or ""
+        if o.andar then s = s .. (s ~= "" and " " or "") .. (o.andar > 0 and "Fica mais alto que a rua." or "Fica mais baixo que a rua.") end
+        return s ~= "" and s or nil
+    end
     local function dica(b)
         local o = b.o
         if not (GameTooltip and o) then return end
@@ -747,6 +789,8 @@ do
             if i > 8 then GameTooltip:AddLine("e mais " .. (#o.missoes - 8), 0.7, 0.7, 0.7) break end
             GameTooltip:AddLine(tituloDe(m) .. (m.nivel > 0 and "  |cff9d9d9dnível " .. m.nivel .. "|r" or ""), 1, 1, 1)
         end
+        local onde = C.Onde(o)
+        if onde then GameTooltip:AddLine(onde, 0.8, 0.8, 0.8) end
         GameTooltip:AddLine(escolhido and escolhido.n == o.n and "Clique para apagar o caminho." or "Clique para ver o caminho até lá.", 1, 0.82, 0.35)
         GameTooltip:Show()
     end

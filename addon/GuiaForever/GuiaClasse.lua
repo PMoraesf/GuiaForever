@@ -446,3 +446,227 @@ function G.Ligar()
     G.Pedir(1)
     C_Timer.After(5, function() G.Pedir(0.1) end)
 end
+
+------------------------------------------------------------------------
+-- Medidor de dano (ideia do Davi). O jogo fechou o registro de combate para os addons, mas ele mesmo soma o dano
+-- (C_DamageMeter) e deixa mostrar. Durante a luta os numeros sao "secretos": dao para desenhar, mas nao para somar,
+-- comparar nem guardar.
+-- Desenho fino e sempre na tela, como o da referencia do Davi: posicao, icone da classe, total e (dano por segundo).
+------------------------------------------------------------------------
+do
+    local D = { linhas = {}, vez = 0 }
+    ns.Dano = D
+    local LINHAS, LARGURA, ALT, TOPO, SOME = 5, 220, 14, 16, 15
+    local AGORA, DANO = 1, 0   -- Enum.DamageMeterSessionType.Current e Enum.DamageMeterType.DamageDone
+
+    local function secreto(v) return issecretvalue ~= nil and issecretvalue(v) and true or false end
+    local function ligado() return not ns.Ligado or ns.Ligado("medidor") end
+    local function milhar(n)
+        local s = string.format("%.0f", n)
+        while true do
+            local t, k = s:gsub("^(%d+)(%d%d%d)", "%1.%2")
+            s = t
+            if k == 0 then return s end
+        end
+    end
+    D.Milhar = milhar
+
+    local function sessao()
+        local A = C_DamageMeter
+        if type(A) ~= "table" or type(A.GetCombatSessionFromType) ~= "function" then return nil end
+        local ok, s = pcall(A.GetCombatSessionFromType, AGORA, DANO)
+        if not ok or type(s) ~= "table" or secreto(s.combatSources) or type(s.combatSources) ~= "table" then return nil end
+        return s
+    end
+
+    -- Os primeiros da lista (o jogo ja manda em ordem). Se eu fiquei de fora, entro na ultima linha.
+    function D.Escolher(lista)
+        local r, eu = {}, false
+        for i = 1, math.min(#lista, LINHAS) do r[i] = lista[i]; eu = eu or lista[i].isLocalPlayer end
+        if not eu then
+            for i = LINHAS + 1, #lista do if lista[i].isLocalPlayer then r[LINHAS] = lista[i]; break end end
+        end
+        return r
+    end
+
+    local function icone(tex, classe)
+        local atlas = "classicon-" .. tostring(classe or ""):lower()
+        if tex.SetAtlas and C_Texture and C_Texture.GetAtlasInfo then
+            local ok, info = pcall(C_Texture.GetAtlasInfo, atlas)
+            if ok and info then tex:SetAtlas(atlas) tex:Show() return end
+        end
+        local c = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classe]
+        if not c then tex:Hide() return end
+        tex:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+        tex:SetTexCoord(c[1], c[2], c[3], c[4])
+        tex:Show()
+    end
+
+    local function relogio(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s % 60)) end
+
+    local function criar()
+        local E = ns.Janela and ns.Janela.estilo
+        if not E then return nil end
+        local f = CreateFrame("Frame", "GuiaForeverDano", UIParent)
+        f:SetSize(LARGURA, 60)
+        f:SetPoint("BOTTOM", UIParent, "BOTTOM", 380, 170)
+        f:SetFrameStrata("MEDIUM")
+        f:SetClampedToScreen(true)
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+        if ns.Janela.Arrastavel then ns.Janela.Arrastavel(f, "dano") end
+        if ns.Janela.LugarGuardado then ns.Janela.LugarGuardado(f, "dano") end
+        local fundo = f:CreateTexture(nil, "BACKGROUND")
+        fundo:SetAllPoints()
+        E.cor(fundo, 0.03, 0.03, 0.04, 0.6)
+        f.titulo = E.texto(f, "GameFontNormalSmall", 120)
+        f.titulo:SetPoint("TOPLEFT", 4, -3)
+        f.titulo:SetText("Dano")
+        f.tempo = E.texto(f, "GameFontNormalSmall", 60)
+        f.tempo:SetPoint("TOPRIGHT", -4, -3)
+        f.tempo:SetJustifyH("RIGHT")
+        for i = 1, LINHAS do
+            local b = CreateFrame("StatusBar", nil, f)
+            b:SetSize(LARGURA - ALT - 5, ALT)
+            b:SetPoint("TOPLEFT", ALT + 3, -TOPO - (i - 1) * (ALT + 1))
+            b:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+            b.icone = b:CreateTexture(nil, "ARTWORK")
+            b.icone:SetSize(ALT, ALT)
+            b.icone:SetPoint("RIGHT", b, "LEFT", -1, 0)
+            b.valor = E.texto(b, "GameFontHighlightSmall")
+            b.valor:SetPoint("RIGHT", -3, 0)
+            b.valor:SetJustifyH("RIGHT")
+            b.valor:SetJustifyV("MIDDLE")
+            b.nome = E.texto(b, "GameFontHighlightSmall", 118)
+            b.nome:SetPoint("LEFT", 3, 0)
+            b.nome:SetHeight(ALT)
+            b.nome:SetJustifyV("MIDDLE")
+            if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
+            D.linhas[i] = b
+        end
+        f:Hide()
+        return f
+    end
+
+    -- Barra do chefe repartida (ideia do Davi): cada um ocupa a parte do dano que fez, e todas somadas dao uma barra
+    -- inteira. Enche da direita para a esquerda, com o numero no meio. Desligada: quem bateu mais fica com a barra cheia.
+    local function jeito(b, repartida)
+        if b.repartida == repartida then return end
+        b.repartida = repartida
+        if b.SetReverseFill then b:SetReverseFill(repartida) end
+        b.valor:ClearAllPoints()
+        if repartida then b.valor:SetPoint("CENTER", 38, 0) else b.valor:SetPoint("RIGHT", -3, 0) end
+        b.nome:SetWidth(repartida and 100 or 118)
+    end
+
+    -- Logo depois de entrar no jogo ele acha que a luta ja dura 49 dias, e o dano por segundo sai zero. Ai mostro so o total.
+    local function tempoCerto(durou)
+        local A = C_DamageMeter
+        if type(A.GetSessionDurationSeconds) ~= "function" then return false end
+        local ok, s = pcall(A.GetSessionDurationSeconds, AGORA)
+        return ok and not secreto(s) and type(s) == "number" and s > 0 and s <= durou + 30
+    end
+
+    -- fim = a luta acabou e os numeros ja podem ser lidos. durou = segundos no meu relogio.
+    local function desenhar(s, fim, durou)
+        D.janela = D.janela or criar()
+        local f = D.janela
+        if not f then return end
+        local mostra = D.Escolher(s.combatSources)
+        if #mostra == 0 then return end
+        local porSegundo
+        local repartida = not ns.Ligado or ns.Ligado("medidor_parte")
+        if fim then porSegundo = durou >= 1 and D.certo else D.certo = tempoCerto(durou); porSegundo = D.certo end
+        for i, b in ipairs(D.linhas) do
+            local c = mostra[i]
+            if c then
+                local k = RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.classFilename]
+                b:SetStatusBarColor(k and k.r or 0.6, k and k.g or 0.6, k and k.b or 0.6, 0.7)
+                jeito(b, repartida)
+                b:SetMinMaxValues(0, repartida and s.totalAmount or s.maxAmount)
+                b:SetValue(c.totalAmount)
+                icone(b.icone, c.classFilename)
+                local lugar = i
+                if i == LINHAS and c ~= s.combatSources[i] then for n, o in ipairs(s.combatSources) do if o == c then lugar = n end end end
+                b.nome:SetFormattedText("%d. %s", lugar, c.name)
+                if c.isLocalPlayer then b.nome:SetTextColor(1, 0.82, 0) else b.nome:SetTextColor(1, 1, 1) end
+                if fim then
+                    b.valor:SetText(milhar(c.totalAmount) .. (porSegundo and (" (" .. milhar(c.totalAmount / durou) .. ")") or ""))
+                elseif porSegundo then
+                    b.valor:SetFormattedText("%.0f (%.0f)", c.totalAmount, c.amountPerSecond)
+                else
+                    b.valor:SetFormattedText("%.0f", c.totalAmount)
+                end
+                b:Show()
+            else
+                b:Hide()
+            end
+        end
+        f.tempo:SetText(relogio(durou))
+        f:SetHeight(TOPO + #mostra * (ALT + 1) + 2)
+        f:Show()
+    end
+
+    local function sumir(vez)
+        local f = D.janela
+        if vez ~= D.vez or not f then return end
+        if f.IsMouseOver and f:IsMouseOver() then C_Timer.After(3, function() sumir(vez) end) else f:Hide() end
+    end
+
+    local function acompanhar(vez)
+        if vez ~= D.vez or not D.lutando then return end
+        if not ligado() then D.Aplicar() return end
+        if D.novo then
+            local s = sessao()
+            if s then pcall(desenhar, s, false, GetTime() - D.comeco) end
+        end
+        C_Timer.After(0.5, function() acompanhar(vez) end)
+    end
+
+    local function terminar(vez, durou, tentativa)
+        if vez ~= D.vez or not ligado() then return end
+        local s = sessao()
+        if not s then return end
+        if secreto(s.totalAmount) or (s.combatSources[1] and secreto(s.combatSources[1].totalAmount)) then
+            if tentativa < 8 then C_Timer.After(0.5, function() terminar(vez, durou, tentativa + 1) end) else sumir(vez) end
+            return
+        end
+        if not D.novo then return end      -- lutou sem ninguem causar dano: a lista ainda e a da luta anterior
+        pcall(desenhar, s, true, durou)
+        if not ns.Ligado or ns.Ligado("medidor_some") then C_Timer.After(SOME, function() sumir(vez) end) end
+    end
+
+    function D.Aplicar()
+        if not ligado() and D.janela then D.vez = D.vez + 1; D.lutando = false; D.janela:Hide()
+        elseif D.janela and not D.lutando and ns.Ligado and ns.Ligado("medidor_some") then D.janela:Hide() end
+    end
+
+    function D.Evento(ev)
+        if ev == "PLAYER_REGEN_DISABLED" then
+            if not ligado() or type(C_DamageMeter) ~= "table" then return end
+            D.vez, D.lutando, D.comeco, D.certo = D.vez + 1, true, GetTime(), false
+            D.novo = D.avisou ~= nil and GetTime() - D.avisou < 1      -- o primeiro golpe pode chegar antes do aviso de combate
+            acompanhar(D.vez)
+        elseif ev == "PLAYER_REGEN_ENABLED" then
+            if not D.lutando then return end
+            D.lutando = false
+            local vez, durou = D.vez, GetTime() - D.comeco
+            C_Timer.After(0.2, function() terminar(vez, durou, 1) end)
+        else
+            D.avisou = GetTime()
+            if D.lutando then D.novo = true end
+        end
+    end
+
+    if CreateFrame then
+        local q = CreateFrame("Frame")
+        if q and q.RegisterEvent and q.SetScript then
+            for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DAMAGE_METER_COMBAT_SESSION_UPDATED", "DAMAGE_METER_CURRENT_SESSION_UPDATED" }) do
+                pcall(q.RegisterEvent, q, e)
+            end
+            q:SetScript("OnEvent", function(_, ev) pcall(D.Evento, ev) end)
+        end
+    end
+end

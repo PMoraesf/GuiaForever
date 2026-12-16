@@ -67,6 +67,11 @@ O.GRUPOS = {
         { chave = "estrada", nome = "Guia Estrada", dica = "Desenha no minimapa e no mapa um risco, pela estrada, até a missão que você está seguindo. Também leva até a exclamação roxa em que você clicar." },
         { chave = "exclamacao", nome = "Exclamação roxa no mapa", dica = "No mapa da zona, mostra onde há missão do seu nível que você ainda não pegou. Passe o mouse para ver qual é; clique para ver o caminho." },
     } },
+    { chave = "combate", nome = "Na luta", texto = "O que aparece enquanto você luta.", coluna = 2, itens = {
+        { chave = "medidor", nome = "Medidor de dano", dica = "Uma barra fina por pessoa: o dano total e, entre parênteses, o dano por segundo. Arraste para onde quiser." },
+        { chave = "medidor_parte", nome = "Barra do chefe repartida", tambem = "medidor", dica = "Cada um ocupa a parte do dano que fez: tirou 20%, enche 20% da barra. Todas somadas dão uma barra inteira. Desligado, quem bateu mais fica com a barra cheia." },
+        { chave = "medidor_some", nome = "Sumir depois da luta", padrao = false, tambem = "medidor", dica = "O medidor some 15 segundos depois que a luta acaba. Desligado, ele fica na tela com a última luta." },
+    } },
 }
 
 -- Cada dica da caixinha pertence a uma (ou mais) chaves acima.
@@ -207,6 +212,7 @@ function O.Aplicar()
         if not ns.Ligado("mercado") then pcall(ns.Leilao.Fechar) else pcall(ns.Leilao.Atualizar) end
     end
     if ns.Recordes and ns.Recordes.Esconder and not ns.Ligado("alta_painel") then pcall(ns.Recordes.Esconder) end
+    if ns.Dano then pcall(ns.Dano.Aplicar) end
     if ns.Itens and ns.Itens.PedirPintura then pcall(ns.Itens.PedirPintura) end
     if ns.Itens and ns.Itens.PintarLoja and MerchantFrame and MerchantFrame:IsShown() then pcall(ns.Itens.PintarLoja) end
     if ns.Itens and ns.Itens.PintarRecompensa and QuestFrame and QuestFrame:IsShown() then pcall(ns.Itens.PintarRecompensa) end
