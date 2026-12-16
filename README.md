@@ -24,3 +24,7 @@ Tudo o que roda no computador de quem usa está aqui, sem nada escondido:
 O que o Guia mexe no Windows: a pasta do addon no jogo, a pasta `%LOCALAPPDATA%\GuiaForever`,
 a chave `HKCU\...\Run\GuiaForever` (só com "Atualizar sozinho" marcado) e a entrada de desinstalar em Configurações > Aplicativos.
 Só acessa endereços do GitHub.
+
+## Licença
+
+GPL-3.0 (`LICENSE`). As estradas e as missões vêm de projetos abertos: veja `CREDITOS.md`.

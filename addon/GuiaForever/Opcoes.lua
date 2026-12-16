@@ -63,6 +63,10 @@ O.GRUPOS = {
         { chave = "acoes", nome = "Mercado de Ações", padrao = false,
           dica = "O Guia escolhe o item que mais vende no Leilão e acompanha o preço. Caiu 10% do normal: compre. Subiu 10%: venda o que você tem. Se outro item passar a vender mais, ele troca e avisa. Veja na barra de ouro da caixinha." },
     } },
+    { chave = "caminhos", nome = "Missões", texto = "Para achar o caminho sem se perder.", coluna = 2, itens = {
+        { chave = "estrada", nome = "Guia Estrada", dica = "Desenha no minimapa e no mapa um risco, pela estrada, até a missão que você está seguindo. Também leva até a exclamação roxa em que você clicar." },
+        { chave = "exclamacao", nome = "Exclamação roxa no mapa", dica = "No mapa da zona, mostra onde há missão do seu nível que você ainda não pegou. Passe o mouse para ver qual é; clique para ver o caminho." },
+    } },
 }
 
 -- Cada dica da caixinha pertence a uma (ou mais) chaves acima.

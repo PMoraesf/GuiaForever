@@ -345,3 +345,506 @@ ns.ESTILOS.PALADIN.protecao = {
     1311087,                                    -- 59    Sacred Arbiter 1/1 (Retribution)
     20143,                                      -- 60    Toughness 3/5
 } -- Protection leveling 0/35/16 (WoW Forever), kami-labs: https://kami-labs.fr/en/wow-forever/build-paladin-protection-leveling-wow-forever/ (based on https://www.icy-veins.com/wow-forever/protection-paladin-leveling)
+
+------------------------------------------------------------------------
+-- Guia Estrada (ideia do Davi): um risco no minimapa e no mapa ate a missao, pela estrada, e uma
+-- exclamacao roxa no mapa onde ha missao que a pessoa ainda nao pegou. Dados: ns.CAMINHOS (Dados.lua).
+-- Mundo em jardas: x cresce para o norte e y para o oeste, como UnitPosition devolve.
+------------------------------------------------------------------------
+do
+    local C = { FORA = 2.4, ENTRA = 600, PERTO = 60, DESVIO = 50, CHEGOU = 12 }
+    ns.Caminho = C
+    local floor, sqrt, huge = math.floor, math.sqrt, math.huge
+
+    local function limpo(v)
+        if type(issecretvalue) == "function" and issecretvalue(v) then return nil end
+        return v
+    end
+    local function chama(f, ...)
+        if type(f) ~= "function" then return nil end
+        local ok, a, b, c, d = pcall(f, ...)
+        if not ok then return nil end
+        return limpo(a), limpo(b), limpo(c), limpo(d)
+    end
+    local function dist(ax, ay, bx, by) return sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+
+    -- Estradas ------------------------------------------------------------
+    local grafos = {}
+    local function grafo(cont)
+        if grafos[cont] ~= nil then return grafos[cont] end
+        local dados = ns.CAMINHOS
+        local txt = dados and dados.estradas and dados.estradas[cont]
+        if not txt then grafos[cont] = false return false end
+        local g, id = { x = {}, y = {}, viz = {} }, {}
+        local function no(x, y)
+            local k = x * 100000 + y
+            local n = id[k]
+            if not n then
+                n = #g.x + 1
+                id[k], g.x[n], g.y[n], g.viz[n] = n, x, y, {}
+            end
+            return n
+        end
+        local function ler(t, peso)
+            for linha in t:gmatch("[^|]+") do
+                local x, y, antes = 0, 0, nil
+                for dx, dy in linha:gmatch("(%-?%d+),(%-?%d+)") do
+                    x, y = x + tonumber(dx), y + tonumber(dy)
+                    local n = no(x, y)
+                    if antes and antes ~= n then
+                        local w = dist(x, y, g.x[antes], g.y[antes]) * peso
+                        local a, b = g.viz[antes], g.viz[n]
+                        a[#a + 1], a[#a + 2] = n, w
+                        b[#b + 1], b[#b + 2] = antes, w
+                    end
+                    antes = n
+                end
+            end
+        end
+        ler(txt, 1)
+        ler(dados.emendas and dados.emendas[cont] or "", C.FORA)
+        grafos[cont] = g
+        return g
+    end
+
+    local function poe(h, p, v)
+        local i = #h + 1
+        h[i] = { p, v }
+        while i > 1 do
+            local m = floor(i / 2)
+            if h[m][1] <= h[i][1] then break end
+            h[m], h[i] = h[i], h[m]
+            i = m
+        end
+    end
+    local function tira(h)
+        local topo, n = h[1], #h
+        h[1] = h[n]
+        h[n] = nil
+        n = n - 1
+        local i = 1
+        while true do
+            local e, d, m = 2 * i, 2 * i + 1, i
+            if e <= n and h[e][1] < h[m][1] then m = e end
+            if d <= n and h[d][1] < h[m][1] then m = d end
+            if m == i then break end
+            h[i], h[m] = h[m], h[i]
+            i = m
+        end
+        return topo[1], topo[2]
+    end
+
+    -- Pontos { x1, y1, x2, y2, ... } de A ate B; o segundo valor diz se vai pela estrada (false = linha reta).
+    function C.Rota(cont, ax, ay, bx, by)
+        local reta = dist(ax, ay, bx, by)
+        local g = reta > C.PERTO and grafo(cont)
+        if not g then return { ax, ay, bx, by }, false end
+        local X, Y, viz = g.x, g.y, g.viz
+        local d, vem, feito, fim, h = {}, {}, {}, {}, {}
+        for n = 1, #X do
+            local b = dist(X[n], Y[n], bx, by)
+            if b < C.ENTRA then fim[n] = b * C.FORA end
+            local a = dist(X[n], Y[n], ax, ay)
+            if a < C.ENTRA then d[n] = a * C.FORA poe(h, d[n] + b, n) end
+        end
+        local melhor, ultimo = reta * C.FORA, nil
+        while #h > 0 do
+            local p, u = tira(h)
+            if p >= melhor then break end
+            if not feito[u] then
+                feito[u] = true
+                if fim[u] and d[u] + fim[u] < melhor then melhor, ultimo = d[u] + fim[u], u end
+                local l = viz[u]
+                for k = 1, #l, 2 do
+                    local v, nd = l[k], d[u] + l[k + 1]
+                    if not d[v] or nd < d[v] then
+                        d[v], vem[v] = nd, u
+                        poe(h, nd + dist(X[v], Y[v], bx, by), v)
+                    end
+                end
+            end
+        end
+        if not ultimo then return { ax, ay, bx, by }, false end
+        local volta = {}
+        while ultimo do volta[#volta + 1] = ultimo ultimo = vem[ultimo] end
+        local r = { ax, ay }
+        for i = #volta, 1, -1 do r[#r + 1], r[#r + 2] = X[volta[i]], Y[volta[i]] end
+        r[#r + 1], r[#r + 2] = bx, by
+        return r, true
+    end
+
+    -- Missoes ---------------------------------------------------------------
+    local missoes, quem
+    local function lerMissoes()
+        if missoes then return end
+        missoes, quem = {}, {}
+        local dados = ns.CAMINHOS
+        if not dados then return end
+        for c, x, y in (dados.quem or ""):gmatch("(%d+),(%-?%d+),(%-?%d+)") do
+            quem[#quem + 1] = { cont = tonumber(c), x = tonumber(x), y = tonumber(y), da = {} }
+        end
+        local function lista(t)
+            local r = {}
+            for n in (t or ""):gmatch("%d+") do r[#r + 1] = tonumber(n) end
+            return r
+        end
+        for linha in (dados.missoes or ""):gmatch("[^;]+") do
+            local p = {}
+            for v in (linha .. ","):gmatch("([^,]*),") do p[#p + 1] = v end
+            local m = { id = tonumber(p[1]), nivel = tonumber(p[2]) or 0, minimo = tonumber(p[3]) or 0, lado = tonumber(p[4]) or 0,
+                classes = tonumber(p[5]) or 0, racas = tonumber(p[6]) or 0, repete = p[7] == "1",
+                recebe = lista(p[9]), antes = lista(p[10]), basta = (p[10] or ""):sub(1, 1) == "!" }
+            local oc, ox, oy = (p[11] or ""):match("^(%d+)%.(%-?%d+)%.(%-?%d+)$")
+            if oc then m.alvo = { cont = tonumber(oc), x = tonumber(ox), y = tonumber(oy) } end
+            missoes[m.id] = m
+            for _, q in ipairs(lista(p[8])) do if quem[q] then table.insert(quem[q].da, m) end end
+        end
+    end
+    function C.Missao(id) lerMissoes() return missoes[id] end
+
+    local function tem(mascara, id)   -- mascara de raca ou classe; 0 = todas
+        if mascara == 0 or not id then return true end
+        return floor(mascara / 2 ^ (id - 1)) % 2 == 1
+    end
+    local function completa(id) return chama(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, id) == true end
+    local function eu()
+        local _, _, classe = UnitClass("player")
+        local _, _, raca = UnitRace("player")
+        local faixa = tonumber((chama(UnitQuestTrivialLevelRange, "player"))) or 5
+        return { nivel = UnitLevel("player") or 1, classe = classe, raca = raca, faixa = faixa,
+            lado = UnitFactionGroup("player") == "Horde" and 2 or 1 }
+    end
+    -- Da para pegar agora? Do lado, da raca e da classe da pessoa, perto do nivel dela, com as anteriores feitas.
+    function C.DaParaPegar(m, p)
+        if m.repete or m.minimo > p.nivel then return false end
+        if m.nivel > 0 and (m.nivel < p.nivel - p.faixa or m.nivel > p.nivel + 7) then return false end
+        if m.lado ~= 0 and m.lado ~= p.lado then return false end
+        if not tem(m.classes, p.classe) or not tem(m.racas, p.raca) then return false end
+        if completa(m.id) or chama(C_QuestLog and C_QuestLog.IsOnQuest, m.id) == true then return false end
+        if #m.antes > 0 then
+            local feitas = 0
+            for _, id in ipairs(m.antes) do if completa(id) then feitas = feitas + 1 end end
+            if feitas < (m.basta and 1 or #m.antes) then return false end
+        end
+        return true
+    end
+    -- Quadro de um mapa no mundo (o jogo informa os cantos): serve para por qualquer ponto nele.
+    function C.Quadro(mapa)
+        if not (mapa and C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+        local c1, a = chama(C_Map.GetWorldPosFromMapPos, mapa, CreateVector2D(0, 0))
+        local c2, b = chama(C_Map.GetWorldPosFromMapPos, mapa, CreateVector2D(1, 1))
+        if not (a and b and c1 == c2 and limpo(a.x) and limpo(b.x)) or a.x == b.x or a.y == b.y then return nil end
+        return { cont = c1, x = a.x, y = a.y, dx = b.x - a.x, dy = b.y - a.y }
+    end
+    function C.NoMapa(q, x, y) return (y - q.y) / q.dy, (x - q.x) / q.dx end   -- 0 a 1, da esquerda e de cima
+    -- Quem tem missao para a pessoa dentro deste quadro.
+    function C.Faltam(q)
+        lerMissoes()
+        local r, p = {}, eu()
+        for n, o in ipairs(quem) do
+            if o.cont == q.cont and #o.da > 0 then
+                local mx, my = C.NoMapa(q, o.x, o.y)
+                if mx > 0.01 and mx < 0.99 and my > 0.01 and my < 0.99 then
+                    local l
+                    for _, m in ipairs(o.da) do if C.DaParaPegar(m, p) then l = l or {} l[#l + 1] = m end end
+                    if l then r[#r + 1] = { n = n, cont = o.cont, x = o.x, y = o.y, mx = mx, my = my, missoes = l } end
+                end
+            end
+        end
+        return r
+    end
+
+    -- Para onde ir ------------------------------------------------------------
+    local escolhido, superAntes = nil, nil      -- escolhido: exclamacao roxa clicada no mapa
+    function C.Escolher(o)
+        escolhido = not (escolhido and o and escolhido.n == o.n) and o or nil
+        C.Refazer()
+        return escolhido ~= nil
+    end
+    local function noMundo(mapa, x, y)
+        if not (mapa and x and y and CreateVector2D) then return nil end
+        local cont, pos = chama(C_Map and C_Map.GetWorldPosFromMapPos, mapa, CreateVector2D(x, y))
+        if not (cont and pos and limpo(pos.x) and limpo(pos.y)) then return nil end
+        return { cont = cont, x = pos.x, y = pos.y }
+    end
+    function C.Alvo(cont, x, y)
+        local id = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+        if id == 0 then id = nil end
+        if id ~= superAntes then superAntes = id if id then escolhido = nil end end   -- escolheu outra missao: vale a ultima escolha
+        if escolhido then
+            if escolhido.cont == cont and dist(x, y, escolhido.x, escolhido.y) < C.CHEGOU then escolhido = nil
+            else return escolhido end
+        end
+        if id then
+            local m = C.Missao(id)
+            if chama(C_QuestLog.ReadyForTurnIn, id) == true or chama(C_QuestLog.IsComplete, id) == true then
+                local perto, d
+                for _, n in ipairs(m and m.recebe or {}) do
+                    local o = quem[n]
+                    if o and o.cont == cont then
+                        local e = dist(x, y, o.x, o.y)
+                        if not d or e < d then perto, d = o, e end
+                    end
+                end
+                if perto then return perto end
+            end
+            local mapa, px, py = chama(C_QuestLog.GetNextWaypoint, id)
+            local o = noMundo(mapa, px, py)
+            if o then return o end
+            local aqui = chama(C_Map and C_Map.GetBestMapForUnit, "player")
+            local l = aqui and chama(C_QuestLog.GetQuestsOnMap, aqui)
+            for _, p in ipairs(type(l) == "table" and l or {}) do
+                if limpo(p.questID) == id then
+                    o = noMundo(aqui, limpo(p.x), limpo(p.y))
+                    if o then return o end
+                end
+            end
+            return m and m.alvo or nil
+        end
+        if chama(C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint) == true then
+            local p = chama(C_Map and C_Map.GetUserWaypoint)
+            local v = type(p) == "table" and p.position
+            return v and noMundo(p.uiMapID, limpo(v.x), limpo(v.y)) or nil
+        end
+        return nil
+    end
+
+    -- A rota de agora: refeita quando o alvo muda ou a pessoa sai do caminho; andando nela, so encurta.
+    local rota, versao, proxima = nil, 0, 0
+    function C.Refazer() rota, proxima, versao = nil, 0, versao + 1 end
+    function C.RotaAtual() return rota, versao end
+    local function longeDaRota(r, x, y)
+        local melhor, onde = huge, r.passo
+        for i = r.passo, math.min(#r.p - 3, r.passo + 40), 2 do
+            local ax, ay, bx, by = r.p[i], r.p[i + 1], r.p[i + 2], r.p[i + 3]
+            local dx, dy = bx - ax, by - ay
+            local l2 = dx * dx + dy * dy
+            local t = l2 > 0 and math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) or 0
+            local d = dist(x, y, ax + t * dx, ay + t * dy)
+            if d < melhor then melhor, onde = d, i end
+        end
+        return melhor, onde
+    end
+    function C.Andar(agora)
+        local x, y, _, cont = chama(UnitPosition, "player")
+        if not (x and y and cont) or not ns.Ligado("estrada") then
+            if rota then C.Refazer() end
+            return nil
+        end
+        if agora >= proxima then
+            proxima = agora + 1
+            local a = C.Alvo(cont, x, y)
+            if not a or a.cont ~= cont or dist(a.x, a.y, x, y) < C.CHEGOU then
+                if rota then rota, versao = nil, versao + 1 end
+            else
+                local novo = not rota or rota.cont ~= cont or dist(rota.bx, rota.by, a.x, a.y) > 5
+                if not novo and longeDaRota(rota, x, y) > C.DESVIO and agora >= rota.quando + 3 then novo = true end
+                if novo then
+                    local p, estrada = C.Rota(cont, x, y, a.x, a.y)
+                    rota, versao = { cont = cont, p = p, estrada = estrada, bx = a.x, by = a.y, quando = agora, passo = 1 }, versao + 1
+                end
+            end
+        end
+        if rota then
+            local _, onde = longeDaRota(rota, x, y)
+            if onde ~= rota.passo then rota.passo, versao = onde, versao + 1 end
+        end
+        return x, y
+    end
+
+    -- Desenho -------------------------------------------------------------------
+    local COR, COR_RETA = { 1, 0.87, 0.55 }, { 0.75, 0.75, 0.75 }
+    local function riscos(q)                      -- cada risco: um escuro embaixo, para aparecer em qualquer terreno
+        local l, usados = {}, 0
+        return {
+            comeca = function() usados = 0 end,
+            risca = function(ax, ay, bx, by, grossura, cor, ancora)
+                usados = usados + 1
+                local r = l[usados]
+                if not r then
+                    r = { q:CreateLine(nil, "ARTWORK"), q:CreateLine(nil, "OVERLAY") }
+                    l[usados] = r
+                end
+                for i = 1, 2 do
+                    r[i]:SetThickness(i == 1 and grossura * 1.9 or grossura)
+                    if i == 1 then r[i]:SetColorTexture(0.08, 0.05, 0.02, 0.65) else r[i]:SetColorTexture(cor[1], cor[2], cor[3], 0.95) end
+                    r[i]:SetStartPoint(ancora, q, ax, ay)
+                    r[i]:SetEndPoint(ancora, q, bx, by)
+                    r[i]:Show()
+                end
+            end,
+            acaba = function() for i = usados + 1, #l do l[i][1]:Hide() l[i][2]:Hide() end return usados end,
+        }
+    end
+    -- Corta o pedaco que fica dentro do circulo do minimapa (centro 0,0).
+    function C.NoCirculo(ax, ay, bx, by, r)
+        local dx, dy = bx - ax, by - ay
+        local a, b, c = dx * dx + dy * dy, 2 * (ax * dx + ay * dy), ax * ax + ay * ay - r * r
+        if a == 0 then return nil end
+        local d = b * b - 4 * a * c
+        if d <= 0 then return nil end
+        d = sqrt(d)
+        local t1, t2 = math.max(0, (-b - d) / (2 * a)), math.min(1, (-b + d) / (2 * a))
+        if t1 >= t2 then return nil end
+        return ax + t1 * dx, ay + t1 * dy, ax + t2 * dx, ay + t2 * dy
+    end
+
+    function C.DesenharMini(q, r, x, y)
+        r.comeca()
+        local raio = chama(C_Minimap and C_Minimap.GetViewRadius)
+        if rota and x and raio and raio > 0 then
+            local meio = q:GetWidth() / 2
+            local esc, cabe = meio / raio, meio - 4
+            local co, se = 1, 0
+            if (C_CVar and C_CVar.GetCVar or GetCVar or function() end)("rotateMinimap") == "1" then
+                local v = chama(GetPlayerFacing)
+                if v then co, se = math.cos(v), math.sin(v) end
+            end
+            local function tela(px, py)
+                local dir, cima = -(py - y) * esc, (px - x) * esc
+                return dir * co + cima * se, cima * co - dir * se
+            end
+            local p, cor = rota.p, rota.estrada and COR or COR_RETA
+            local ax, ay = 0, 0                    -- o risco sai sempre da pessoa
+            for i = rota.passo + 2, #p - 1, 2 do
+                local bx, by = tela(p[i], p[i + 1])
+                local a, b, c, d = C.NoCirculo(ax, ay, bx, by, cabe)
+                if a then r.risca(a, b, c, d, 2.5, cor, "CENTER") end
+                if i - rota.passo > 160 then break end
+                ax, ay = bx, by
+            end
+        end
+        return r.acaba()
+    end
+
+    function C.DesenharMapa(q, r, quadro, escala)
+        r.comeca()
+        if rota and quadro and quadro.cont == rota.cont then
+            local w, h, p = q:GetWidth(), q:GetHeight(), rota.p
+            local ax, ay = C.NoMapa(quadro, p[rota.passo], p[rota.passo + 1])
+            for i = rota.passo + 2, #p - 1, 2 do
+                local bx, by = C.NoMapa(quadro, p[i], p[i + 1])
+                if math.max(ax, bx) > 0 and math.min(ax, bx) < 1 and math.max(ay, by) > 0 and math.min(ay, by) < 1 then
+                    r.risca(ax * w, -ay * h, bx * w, -by * h, 3 / escala, rota.estrada and COR or COR_RETA, "TOPLEFT")
+                end
+                ax, ay = bx, by
+            end
+        end
+        return r.acaba()
+    end
+
+    local function tituloDe(m)
+        local t = chama(C_QuestLog and C_QuestLog.GetTitleForQuestID, m.id)
+        if not t or t == "" then chama(C_QuestLog and C_QuestLog.RequestLoadQuestByID, m.id) t = "Missão" end
+        return t
+    end
+    local function dica(b)
+        local o = b.o
+        if not (GameTooltip and o) then return end
+        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(#o.missoes == 1 and "Missão que você ainda não pegou" or (#o.missoes .. " missões que você ainda não pegou"), 0.8, 0.55, 1)
+        for i, m in ipairs(o.missoes) do
+            if i > 8 then GameTooltip:AddLine("e mais " .. (#o.missoes - 8), 0.7, 0.7, 0.7) break end
+            GameTooltip:AddLine(tituloDe(m) .. (m.nivel > 0 and "  |cff9d9d9dnível " .. m.nivel .. "|r" or ""), 1, 1, 1)
+        end
+        GameTooltip:AddLine(escolhido and escolhido.n == o.n and "Clique para apagar o caminho." or "Clique para ver o caminho até lá.", 1, 0.82, 0.35)
+        GameTooltip:Show()
+    end
+    local function marca(pai)
+        local b = CreateFrame("Button", nil, pai)
+        b:SetSize(16, 16)
+        b.img = b:CreateTexture(nil, "OVERLAY")
+        b.img:SetAllPoints()
+        b.img:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+        b.img:SetDesaturated(true)
+        b.img:SetVertexColor(0.86, 0.42, 1)   -- roxo: o jogo ja usa amarelo, azul, verde, laranja e vermelho
+        b.luz = b:CreateTexture(nil, "OVERLAY", nil, 1)   -- a mesma figura somada por cima: brilha como as do jogo
+        b.luz:SetAllPoints()
+        b.luz:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+        b.luz:SetDesaturated(true)
+        b.luz:SetBlendMode("ADD")
+        b.luz:SetVertexColor(0.5, 0.2, 0.65)
+        b:SetScript("OnClick", function(self)
+            if not self.o then return end
+            if not ns.Ligado("estrada") then return end
+            C.Escolher(self.o)
+            dica(self)
+        end)
+        b:SetScript("OnEnter", dica)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        return b
+    end
+
+    local sujo = true
+    function C.MarcarSujo() sujo = true end
+    local function ligarMapa()
+        if C.mapa or not (WorldMapFrame and WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child) then return end
+        local tela = WorldMapFrame.ScrollContainer.Child
+        local q = CreateFrame("Frame", nil, tela)   -- filho do mapa: so trabalha com o mapa aberto
+        C.mapa = q
+        q:SetAllPoints(tela)
+        q:SetFrameLevel((tela:GetFrameLevel() or 0) + 2100)
+        local r, marcas, espera = riscos(q), {}, 0
+        local mapa, quadro, escala, vi
+        q:SetScript("OnShow", function() sujo = true end)
+        q:SetScript("OnUpdate", function(_, passou)
+            espera = espera - passou
+            if espera > 0 then return end
+            espera = 0.2
+            local m = chama(WorldMapFrame.GetMapID, WorldMapFrame)
+            local e = tonumber((chama(WorldMapFrame.ScrollContainer.GetCanvasScale, WorldMapFrame.ScrollContainer))) or 1
+            if e <= 0 then e = 1 end
+            local mudou = m ~= mapa or e ~= escala
+            if m ~= mapa then mapa, quadro, sujo = m, C.Quadro(m), true end
+            escala = e
+            if mudou or vi ~= versao then vi = versao C.DesenharMapa(q, r, quadro, e) end
+            if sujo or mudou then
+                local info = chama(C_Map.GetMapInfo, m)
+                local zona = info and (info.mapType == 3 or info.mapType == 5 or info.mapType == 6)   -- zona; no continente viraria um mar de marcas
+                if sujo then C.naTela = zona and quadro and ns.Ligado("exclamacao") and C.Faltam(quadro) or {} end
+                sujo = false
+                local w, h = q:GetWidth(), q:GetHeight()
+                for i, o in ipairs(C.naTela) do
+                    local b = marcas[i] or marca(q)
+                    marcas[i], b.o = b, o
+                    b:SetScale(1 / e)
+                    b:ClearAllPoints()
+                    b:SetPoint("CENTER", q, "TOPLEFT", o.mx * w * e, -o.my * h * e)
+                    b:Show()
+                end
+                for i = #C.naTela + 1, #marcas do marcas[i]:Hide() end
+            end
+        end)
+    end
+    local function ligarMini()
+        if C.mini or not Minimap then return end
+        local q = CreateFrame("Frame", nil, Minimap)
+        C.mini = q
+        q:SetAllPoints(Minimap)
+        q:SetFrameLevel((Minimap:GetFrameLevel() or 0) + 1)
+        local r, espera = riscos(q), 0
+        q:SetScript("OnUpdate", function(_, passou)
+            espera = espera - passou
+            if espera > 0 then return end
+            local x, y = C.Andar(GetTime())
+            espera = rota and 0.04 or 0.5          -- sem caminho, quase parado
+            C.DesenharMini(q, r, x, y)
+        end)
+    end
+
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "QUEST_REMOVED", "PLAYER_LEVEL_UP", "SUPER_TRACKING_CHANGED", "QUEST_LOG_UPDATE" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", function(_, e, a)
+        if e == "PLAYER_LOGIN" or (e == "ADDON_LOADED" and a == "Blizzard_WorldMap") then
+            pcall(ligarMini) pcall(ligarMapa)
+        elseif e ~= "ADDON_LOADED" then
+            proxima = 0
+            if e ~= "SUPER_TRACKING_CHANGED" and e ~= "QUEST_LOG_UPDATE" then sujo = true end
+            if e == "QUEST_ACCEPTED" and escolhido then
+                for _, m in ipairs(escolhido.missoes or {}) do if m.id == a then escolhido = nil break end end
+            end
+        end
+    end)
+end
