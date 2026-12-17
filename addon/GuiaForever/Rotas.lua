@@ -527,7 +527,8 @@ do
             local p = {}
             for v in (linha .. ","):gmatch("([^,]*),") do p[#p + 1] = v end
             local m = { id = tonumber(p[1]), nivel = tonumber(p[2]) or 0, minimo = tonumber(p[3]) or 0, lado = tonumber(p[4]) or 0,
-                classes = tonumber(p[5]) or 0, racas = tonumber(p[6]) or 0, repete = p[7] == "1",
+                classes = tonumber(p[5]) or 0, racas = tonumber(p[6]) or 0, repete = (tonumber(p[7]) or 0) % 2 == 1,
+                grupo = (tonumber(p[7]) or 0) >= 4 and "raide" or (tonumber(p[7]) or 0) >= 2 and "masmorra" or nil,
                 recebe = lista(p[9]), antes = lista(p[10]), basta = (p[10] or ""):sub(1, 1) == "!" }
             local oc, ox, oy = (p[11] or ""):match("^(%d+)%.(%-?%d+)%.(%-?%d+)$")
             if oc then m.alvo = { cont = tonumber(oc), x = tonumber(ox), y = tonumber(oy) } end
@@ -816,6 +817,18 @@ do
         if o.andar then s = s .. (s ~= "" and " " or "") .. (o.andar > 0 and "Fica mais alto que a rua." or "Fica mais baixo que a rua.") end
         return s ~= "" and s or nil
     end
+    -- Roxa; rosa escuro quando ali so tem missao de masmorra: essa a turma pega quando for para la (ideia da Lara).
+    function C.SoMasmorra(o)
+        for _, m in ipairs(o.missoes) do if not m.grupo then return false end end
+        return true
+    end
+    local function pinta(b, o)
+        local rosa = C.SoMasmorra(o)
+        if b.rosa == rosa then return end
+        b.rosa = rosa
+        if rosa then b.img:SetVertexColor(0.95, 0.16, 0.45) b.luz:SetVertexColor(0.42, 0.03, 0.16)
+        else b.img:SetVertexColor(0.86, 0.42, 1) b.luz:SetVertexColor(0.5, 0.2, 0.65) end
+    end
     local function dica(b)
         local o = b.o
         if not (GameTooltip and o) then return end
@@ -823,7 +836,7 @@ do
         GameTooltip:AddLine(#o.missoes == 1 and "Missão que você ainda não pegou" or (#o.missoes .. " missões que você ainda não pegou"), 0.8, 0.55, 1)
         for i, m in ipairs(o.missoes) do
             if i > 8 then GameTooltip:AddLine("e mais " .. (#o.missoes - 8), 0.7, 0.7, 0.7) break end
-            GameTooltip:AddLine(tituloDe(m) .. (m.nivel > 0 and "  |cff9d9d9dnível " .. m.nivel .. "|r" or ""), 1, 1, 1)
+            GameTooltip:AddLine(tituloDe(m) .. (m.nivel > 0 and "  |cff9d9d9dnível " .. m.nivel .. "|r" or "") .. (m.grupo and "  |cfff24d82" .. m.grupo .. "|r" or ""), 1, 1, 1)
         end
         local onde = C.Onde(o)
         if onde then GameTooltip:AddLine(onde, 0.8, 0.8, 0.8) end
@@ -913,6 +926,57 @@ do
         end
         return r
     end
+    -- Quem vende um item (clique na Revenda: ideia do Davi e do Pablo). O mais perto, em linha reta, no mesmo continente.
+    C.NomeDe = nomeDe
+    local lojas, conjuntos
+    local function lerLojas()
+        if lojas then return end
+        lerMissoes()
+        lojas, conjuntos = {}, {}
+        local d = ns.CAMINHOS or {}
+        for c in (d.lojaConjuntos or ""):gmatch("[^;]+") do
+            local t = {}
+            for id in c:gmatch("%d+") do t[tonumber(id)] = true end
+            conjuntos[#conjuntos + 1] = t
+        end
+        for n, lado, c in (d.lojas or ""):gmatch("(%d+),(%d),(%d+)") do lojas[#lojas + 1] = { n = tonumber(n), lado = tonumber(lado), c = tonumber(c) } end
+    end
+    function C.LojaPerto(id, cont, x, y)
+        lerLojas()
+        local lado = UnitFactionGroup("player") == "Horde" and 2 or 1
+        local melhor, d
+        for _, l in ipairs(lojas) do
+            local o = quem[l.n]
+            if o and o.cont == cont and (l.lado == 0 or l.lado == lado) and conjuntos[l.c] and conjuntos[l.c][id] then
+                local e = dist(x, y, o.x, o.y)
+                if not d or e < d then melhor, d = l, e end
+            end
+        end
+        if not melhor then return nil end
+        local o = quem[melhor.n]
+        return { n = melhor.n, cont = o.cont, x = o.x, y = o.y, npc = o.npc, rua = o.rua, andar = o.andar, loja = id }, floor(d * 0.9144 + 0.5)
+    end
+    -- Devolve quem vende e a distancia em metros. Clicar de novo no mesmo item apaga (terceiro valor).
+    function C.IrALoja(id)
+        local x, y, _, cont = chama(UnitPosition, "player")
+        if escolhido and escolhido.loja == id then C.Escolher(escolhido) sujo = true return nil, nil, true end
+        if not (x and y and cont) then return nil end
+        local o, metros = C.LojaPerto(id, cont, x, y)
+        if not o then return nil end
+        escolhido = nil
+        C.Escolher(o)
+        sujo = true
+        return o, metros
+    end
+    -- O vendedor escolhido aparece no mapa, mesmo com os outros desligados.
+    function C.LojaNoMapa(q)
+        local o = escolhido
+        if not (o and o.loja and o.cont == q.cont) then return nil end
+        local mx, my = C.NoMapa(q, o.x, o.y)
+        if mx <= 0.01 or mx >= 0.99 or my <= 0.01 or my >= 0.99 then return nil end
+        o.mx, o.my = mx, my
+        return o
+    end
     -- As linhas da dica: quem e, o que ensina e ate onde, o que vende.
     function C.TextoNPC(o)
         local t = { nomeDe(o.npc) or (o.ensina and "Treinador" or "Vendedor") }
@@ -926,6 +990,10 @@ do
             local l = {}
             for _, cod in ipairs(o.vende) do l[#l + 1] = nomeCod[cod] end
             t[#t + 1] = "Vende material de " .. table.concat(l, ", ") .. "."
+        end
+        if o.loja then
+            local nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(o.loja)
+            t[#t + 1] = "Vende " .. (nome or "o item que você escolheu") .. "."
         end
         if o.andar then t[#t + 1] = o.andar > 0 and "Fica mais alto que a rua." or "Fica mais baixo que a rua." end
         return t
@@ -1047,6 +1115,7 @@ do
                 for i, o in ipairs(C.naTela) do
                     local b = marcas[i] or marca(q)
                     marcas[i], b.o = b, o
+                    pinta(b, o)
                     b:SetScale(1 / e)
                     b:ClearAllPoints()
                     b:SetPoint("CENTER", q, "TOPLEFT", o.mx * w * e, -o.my * h * e)
@@ -1056,6 +1125,11 @@ do
                 local ligado = ns.Ligado("npcs_mapa")
                 if C.botaoNPC then C.botaoNPC:SetShown(ligado and true or false) end
                 C.npcsNaTela = zona and quadro and ligado and C.NPCs(quadro) or {}
+                local lj = zona and quadro and C.LojaNoMapa(quadro)
+                if lj then
+                    for i = #C.npcsNaTela, 1, -1 do if C.npcsNaTela[i].n == lj.n then table.remove(C.npcsNaTela, i) end end
+                    C.npcsNaTela[#C.npcsNaTela + 1] = lj
+                end
                 local roxa = {}
                 for _, o in ipairs(C.naTela) do roxa[o.n] = true end
                 for i, o in ipairs(C.npcsNaTela) do

@@ -638,6 +638,7 @@ end
 local ACAO_VALE = 3 * 86400       -- depois de 3 dias sem vender, larga o combinado: vende pelo preco do dia
 local ACAO_REPETE = 12 * 3600     -- o mesmo item nao avisa de novo antes disso
 local ACAO_COMPRAS, ACAO_LINHAS = 10, 12      -- as dez melhores, em ordem (pedido do Davi)
+R.ACAO_LARGO = 600
 local janelaAcao
 
 local function acoesDB()
@@ -687,7 +688,7 @@ function R.MelhoresRevendas(n)
     for _, e in ipairs(ok and type(todas) == "table" and todas or {}) do
         if #lista >= n then break end
         if e.estado == "compre" and (e.ate or 0) >= 1 and e.sobra and e.lucro then
-            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate, pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate, lucro = e.lucro }
+            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate, pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate, lucro = e.lucro, saida = e.saida }
         end
     end
     return lista
@@ -717,11 +718,29 @@ function R.FraseAcao(e)
         "Pague até " .. moedas(e.pague) .. (e.qtd > 1 and " cada" or "") .. " e anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobra) .. "|r."
 end
 
+-- "Saem 40 por dia, 12 na frente": verde se a fila acaba em um dia, laranja se demora mais.
+function R.TextoSaida(e)
+    if e.vender or not e.saida then return "" end
+    local s = "Saem " .. e.saida .. " por dia"
+    if e.frente then s = s .. ", " .. (e.frente <= e.saida and "|cff9fd67f" or "|cffffa54f") .. e.frente .. " na frente|r" end
+    return s
+end
+function R.ExplicaSaida(e)
+    if e.vender or not e.saida then return nil end
+    local t = { "Saem uns " .. e.saida .. " por dia no seu Leilão." }
+    if e.frente == 0 then t[2] = "Ninguém anuncia mais barato que o seu preço: o seu é o primeiro da fila."
+    elseif e.frente then
+        t[2] = e.frente .. " estão mais baratos que o seu preço e vendem antes."
+        t[3] = e.frente <= e.saida and "Essa fila costuma acabar em um dia." or "Essa fila deve passar de um dia: compre menos ou espere."
+    end
+    return t
+end
+
 local function criarJanelaAcao()
     local E = ns.Janela and ns.Janela.estilo
     if not E then return nil end
     local f = CreateFrame("Button", "GuiaForeverAcoes", UIParent)
-    f:SetSize(400, 66)
+    f:SetSize(R.ACAO_LARGO, 66)
     f:SetPoint("TOP", UIParent, "TOP", 0, -212)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
@@ -742,22 +761,22 @@ local function criarJanelaAcao()
     f.icone:SetSize(34, 34)
     f.icone:SetPoint("TOPLEFT", 10, -10)
     f.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    f.titulo = E.texto(f, "GameFontNormal", 310, 0.4, 0.8, 1)
+    f.titulo = E.texto(f, "GameFontNormal", 470, 0.4, 0.8, 1)
     f.titulo:SetPoint("TOPLEFT", f, "TOPLEFT", 54, -8)
-    f.texto = E.texto(f, "GameFontHighlightSmall", 310)
+    f.texto = E.texto(f, "GameFontHighlightSmall", 470)
     f.texto:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
-    f.conselho = E.texto(f, "GameFontHighlightSmall", 310)
+    f.conselho = E.texto(f, "GameFontHighlightSmall", 470)
     f.conselho:SetPoint("TOPLEFT", f.texto, "BOTTOMLEFT", 0, -3)
     -- Uma linha por item: icone, o que fazer e quanto sobra. Com o Leilao aberto, clicar abre o item la.
     f.linhas = {}
     for k = 1, ACAO_LINHAS do
         local b = CreateFrame("Button", nil, f)
-        b:SetSize(380, 34)
+        b:SetSize(R.ACAO_LARGO - 20, 34)
         b.icone = b:CreateTexture(nil, "ARTWORK")
         b.icone:SetSize(28, 28)
         b.icone:SetPoint("LEFT", 3, 0)
         b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        b.oque = E.texto(b, "GameFontHighlight", 285)
+        b.oque = E.texto(b, "GameFontHighlight", 400)
         b.oque:SetPoint("TOPLEFT", 38, -3)
         b.oque:SetWordWrap(false)
         b.conta = E.texto(b, "GameFontHighlightSmall", 340)
@@ -766,6 +785,19 @@ local function criarJanelaAcao()
         b.lucro = E.texto(b, "GameFontNormal", 56, 0.62, 0.84, 0.5)      -- lucro em %, para comparar com a Revenda (pedido do Davi)
         b.lucro:SetPoint("TOPRIGHT", -2, -3)
         b.lucro:SetJustifyH("RIGHT")
+        b.saida = E.texto(b, "GameFontHighlightSmall", 190)      -- quantos saem e quantos vendem antes (pedido do Davi)
+        b.saida:SetPoint("BOTTOMRIGHT", -2, 4)
+        b.saida:SetJustifyH("RIGHT"); b.saida:SetWordWrap(false)
+        b:SetScript("OnEnter", function(self)
+            local e = self.acao
+            local s = e and R.ExplicaSaida(e)
+            if not (s and GameTooltip) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Vende rápido?", 1, 0.82, 0.35)
+            for _, t in ipairs(s) do GameTooltip:AddLine(t, 1, 1, 1, true) end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         b:SetScript("OnClick", function(self)
             local L, Din = ns.Leilao, ns.Dinheiro
             local e = self.acao
@@ -775,9 +807,9 @@ local function criarJanelaAcao()
         b:Hide()
         f.linhas[k] = b
     end
-    f.hist = E.texto(f, "GameFontHighlightSmall", 370)
+    f.hist = E.texto(f, "GameFontHighlightSmall", 530)
     f.hist:SetSpacing(3)
-    f.fechar = E.texto(f, "GameFontDisableSmall", 370)
+    f.fechar = E.texto(f, "GameFontDisableSmall", 530)
     f.fechar:SetText("Clique aqui para fechar.")
     -- lista: as linhas de agora. Depois posiciona tudo de cima para baixo, pela altura de cada texto.
     f.Linhas = function(lista)
@@ -790,6 +822,7 @@ local function criarJanelaAcao()
                 b.icone:SetTexture(okI and icone or 134400)
                 local oque, conta = R.FraseAcao(e)
                 b.oque:SetText(oque); b.conta:SetText(conta); b.lucro:SetText(e.lucro and ("+" .. e.lucro .. "%") or "")
+                b.saida:SetText(R.TextoSaida(e))
             end
         end
     end
@@ -1120,7 +1153,7 @@ local function receitasQueFaltam()
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
-R.REV_LARGO = 100      -- quanto a janela cresce na Revenda, para caber as colunas
+R.REV_LARGO = 270      -- quanto a janela cresce na Revenda, para caber as colunas
 -- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
 function R.ListaRevenda()
     local Din, lista = ns.Dinheiro, {}
@@ -1128,12 +1161,15 @@ function R.ListaRevenda()
         local _, _, icone = infoInstant(e.id)
         local l = { id = e.id, icone = icone, nome = nomeDe(e.id) or ("item " .. e.id), revenda = e.estado }
         if e.saida then l.saida = e.saida end
+        l.loja = e.loja or "Comerciante"
         if e.estado == "compre" then
             l.cor = { 0.35, 0.9, 0.4 }
             if e.ate >= 1 then
                 l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", vende por " .. moedas(e.venda)
+                -- Os dois precos na linha: so com o normal, o Davi achou que o Guia estava atrasado (55 na linha, 99 no Leilao).
+                if e.agora > e.venda then l.fonte = l.fonte .. " a " .. moedas(e.agora) end
                 l.dica = "Compre no comerciante e anuncie no Leilão."
-                if e.agora > e.venda then l.dica = l.dica .. " Agora está a " .. moedas(e.agora) .. ", mas a conta usa o preço normal, que é menor." end
+                if e.agora > e.venda then l.dica = l.dica .. " Agora está a " .. moedas(e.agora) .. ", mas o normal é " .. moedas(e.venda) .. ". A sobra conta com o normal, porque o preço pode cair." end
             else
                 l.fonte = "Junte mais dinheiro antes"
                 l.dica = "Dá lucro, mas custa " .. moedas(e.custo) .. " cada, muito para o que você tem agora."
@@ -1338,6 +1374,7 @@ local function pintar()
             if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
             b.fonte:SetText(l.fonte or "")
             b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
+            b.loja:SetText(l.revenda and l.loja or "")
             b.lucro:SetText(l.revenda and l.lucro and (l.lucro .. "%") or "")
             local claro = l.apagado and 0.6 or 1
             b.saida:SetTextColor(claro, claro, claro)
@@ -1365,13 +1402,13 @@ local function pintar()
         local b = jpLinhas[k]
         b.nome:SetWidth(revenda and 170 or 250)
         b.fonte:ClearAllPoints()
-        b.fonte:SetPoint("LEFT", revenda and 202 or 282, 0)
+        b.fonte:SetPoint("LEFT", revenda and 322 or 282, 0)
         b:SetWidth(larg - 24)
-        b.fonte:SetWidth(larg - 24 - (revenda and (202 + 168) or (282 + 96)))
+        b.fonte:SetWidth(larg - 24 - (revenda and (322 + 168) or (282 + 96)))
         b.preco:ClearAllPoints()
         b.preco:SetPoint("RIGHT", revenda and -106 or -2, 0)
         b.preco:SetWidth(revenda and 60 or 90)
-        b.saida:SetShown(revenda); b.lucro:SetShown(revenda)
+        b.saida:SetShown(revenda); b.lucro:SetShown(revenda); b.loja:SetShown(revenda)
         local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
         if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
     end
@@ -1408,6 +1445,22 @@ R.PintarPrecos = pintar
 function R.CompraNoClique(l)
     local L = ns.Leilao
     return l and l.id and l.nome and L and L.PesquisarNoLeilao and L.LeilaoAberto and L.LeilaoAberto() or false
+end
+
+-- Clique num item da Revenda: a linha do Guia leva ate o vendedor mais perto.
+function R.IrALoja(l)
+    local C = ns.Caminho
+    local o, metros, apagou
+    if C and C.IrALoja then o, metros, apagou = C.IrALoja(l.id) end
+    if not ns.Dizer then return o end
+    if apagou then ns.Dizer("Caminho apagado.")
+    elseif not o then ns.Dizer("Não achei quem venda " .. (l.nome or "isso") .. " aqui por perto. Procure: " .. (l.loja or "Comerciante") .. ".")
+    else
+        local quem = C.NomeDe and C.NomeDe(o.npc)
+        ns.Dizer((l.nome or "Item") .. ": " .. (quem and (quem .. " vende") or "o vendedor fica") .. ", a " .. metros .. " metros. "
+            .. (ns.Ligado("estrada") and "Siga a linha." or "Para ver a linha, ligue o caminho nas opções."))
+    end
+    return o
 end
 
 local function criarJanelaPrecos()
@@ -1450,8 +1503,8 @@ local function criarJanelaPrecos()
 
     f.frase = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.frase:SetPoint("TOPLEFT", 12, -34)
-    f.frase:SetWidth(JP_LARG - 24); f.frase:SetJustifyH("LEFT")
-    f.frase:SetText("Compre no comerciante e venda no Leilão. |cff59e666Verde|r: pode comprar. |cffffd140Amarelo|r: venda o que já tem.\nSobra e lucro já sem as taxas. Clique no topo da coluna para ordenar.")
+    f.frase:SetWidth(JP_LARG + R.REV_LARGO - 24); f.frase:SetJustifyH("LEFT")
+    f.frase:SetText("Compre no comerciante e venda no Leilão. |cff59e666Verde|r: pode comprar. |cffffd140Amarelo|r: venda o que já tem.\nClique no item: eu mostro o caminho até o vendedor. Clique no topo da coluna para ordenar.")
     f.frase:Hide()
 
     jpBusca = CreateFrame("EditBox", "GuiaForeverPrecosBusca", f, "InputBoxTemplate")
@@ -1489,14 +1542,14 @@ local function criarJanelaPrecos()
 
     -- Topo das colunas da Revenda (ideia do Davi).
     R.revCab = {}
-    for _, c in ipairs({ { "sobra", "Sobra", -118, 60, "Quanto sobra em cada um, já sem as taxas." },
+    for _, c in ipairs({ { "loja", "Loja", 214, 114, "Em que tipo de loja você compra. Clique para juntar o que é do mesmo lugar." }, { "sobra", "Sobra", -118, 60, "Quanto sobra em cada um, já sem as taxas." },
         { "saida", "Saem/dia", -62, 54, "Quantos vendem por dia no Leilão. Anúncio que pode ter expirado não conta." },
         { "lucro", "Lucro", -14, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." } }) do
         local h = CreateFrame("Button", nil, f)
         h:SetSize(c[4], 18)
-        h:SetPoint("TOPRIGHT", c[3], -88)
+        h:SetPoint(c[1] == "loja" and "TOPLEFT" or "TOPRIGHT", c[3], -88)
         h.txt = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        h.txt:SetAllPoints(h); h.txt:SetJustifyH("RIGHT")
+        h.txt:SetAllPoints(h); h.txt:SetJustifyH(c[1] == "loja" and "LEFT" or "RIGHT")
         h.rotulo = c[2]
         local hl = h:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(h); hl:SetColorTexture(1, 0.82, 0.3, 0.1)
@@ -1532,12 +1585,17 @@ local function criarJanelaPrecos()
         b.lucro = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.lucro:SetPoint("RIGHT", -2, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
         b.lucro:SetTextColor(0.35, 0.9, 0.4)
+        b.loja = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        b.loja:SetPoint("LEFT", 202, 0); b.loja:SetWidth(114); b.loja:SetJustifyH("LEFT")
+        if b.loja.SetWordWrap then b.loja:SetWordWrap(false) end
         b.fonte = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         b.fonte:SetPoint("LEFT", 282, 0); b.fonte:SetWidth(JP_LARG - 24 - 282 - 96); b.fonte:SetJustifyH("LEFT")
         if b.fonte.SetWordWrap then b.fonte:SetWordWrap(false) end
-        b:SetScript("OnClick", function(self)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b:SetScript("OnClick", function(self, botao)
             local l = self.dado
             if not l then return end
+            if l.revenda and botao ~= "RightButton" then return R.IrALoja(l) end      -- caminho ate quem vende (Davi e Pablo)
             if l.abrir then jpCategoria, jpSub, jpRolagem = l.abrir, nil, 0; pintar()
             elseif l.abrirSub then jpSub, jpRolagem = l.abrirSub, 0; pintar()
             elseif l.voltar then
@@ -1557,7 +1615,8 @@ local function criarJanelaPrecos()
                 else
                     GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
                 end
-                if R.CompraNoClique(l) then GameTooltip:AddLine("Clique para abrir a compra no Leilão.", 0.3, 1, 0.3, true) end
+                if l.revenda then GameTooltip:AddLine("Clique para ver o caminho até o vendedor mais perto.", 0.3, 1, 0.3, true) end
+                if R.CompraNoClique(l) then GameTooltip:AddLine((l.revenda and "Botão direito" or "Clique") .. " para abrir a compra no Leilão.", 0.3, 1, 0.3, true) end
                 GameTooltip:Show()
             end
         end)

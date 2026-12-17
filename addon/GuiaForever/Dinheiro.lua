@@ -137,9 +137,11 @@ function Din.Giro(id)
                 if med then
                     e.diasMedidos = tonumber(med)
                     if e.diasMedidos < DIAS_MEDIDOS_MINIMOS then e.giro = nil else e.giroCerto = tonumber(gc) end
-                    -- Mercado de Acoes: menor e maior dia, preco de agora e unidades a venda ate esse preco.
+                    -- Mercado de Acoes: menor e maior dia, preco de agora e unidades a venda ate esse preco. O ultimo (pode faltar):
+                    -- unidades mais baratas que o preco de anunciar (Din.ACAO_CAMINHO); elas vendem antes.
                     local me, ma, ag, un = string.match(rest, "^:%d+:%d+:(%d+):(%d+):(%d+):(%d+)")
                     if me then e.menorDia, e.maiorDia, e.agora, e.baratas = tonumber(me), tonumber(ma), tonumber(ag), tonumber(un) end
+                    e.frente = tonumber((string.match(rest, "^:%d+:%d+:%d+:%d+:%d+:%d+:(%d+)")))
                 end
                 giroTab[tonumber(i)] = e
             end
@@ -788,11 +790,32 @@ local VENDE_NPC = {
     [18256] = 6000,
 }
 
+-- A lista inteira das lojas vem pronta no Dados.lua, igual para todo mundo (o Pablo e o Davi viam listas diferentes,
+-- porque cada um so via as lojas que ja tinha aberto). Preco 0 = coisa de festa: so vale se a pessoa viu na loja.
+local TIPO_LOJA = { "Comida e bebida", "Bar", "Venenos", "Reagentes", "Alfaiataria", "Alquimia", "Culinária", "Ferraria", "Engenharia",
+    "Encantamento", "Pesca", "Flechas e balas", "Mercadorias gerais", "Couraria", "Festa de Inverno", "Fogos de artifício" }
+local tipoLoja
+local function lojas()
+    if tipoLoja then return VENDE_NPC, tipoLoja end
+    tipoLoja = {}
+    for id, preco, tipo in ((ns.CAMINHOS and ns.CAMINHOS.lojaItens) or ""):gmatch("(%d+):([%d%.]+):(%d+)") do
+        id, preco = tonumber(id), tonumber(preco)
+        if preco and preco > 0 then VENDE_NPC[id] = preco end
+        tipoLoja[id] = tonumber(tipo)
+    end
+    return VENDE_NPC, tipoLoja
+end
+-- Em que tipo de loja se compra. Item que so a pessoa viu: o nome de quem vendia.
+function Din.TipoLoja(id)
+    local _, t = lojas()
+    return TIPO_LOJA[t[id] or 0] or (MagoGuiaDB and type(MagoGuiaDB.lojaQuem) == "table" and MagoGuiaDB.lojaQuem[id]) or nil
+end
+
 -- Preco no comerciante: o que o Guia viu num comerciante de verdade vale mais que a tabela.
 function Din.LojaVende(id)
     local visto = MagoGuiaDB and MagoGuiaDB.lojaVende and MagoGuiaDB.lojaVende[id]
     if type(visto) == "number" and visto > 0 then return visto end
-    return VENDE_NPC[id]
+    return (lojas())[id]
 end
 
 -- Ao abrir um comerciante: guarda o preco por unidade do que ele vende sem limite e so por dinheiro.
@@ -824,6 +847,12 @@ function Din.AprenderLoja()
         end
         if id and type(preco) == "number" and preco > 0 and disponivel == -1 and not custoExtra then
             MagoGuiaDB.lojaVende[id] = preco / math.max(1, qtd or 1)
+            local _, tipos = lojas()
+            local okQ, nome = pcall(UnitName or function() end, "npc")
+            if not tipos[id] and okQ and type(nome) == "string" and not (issecretvalue and issecretvalue(nome)) then
+                if type(MagoGuiaDB.lojaQuem) ~= "table" then MagoGuiaDB.lojaQuem = {} end
+                MagoGuiaDB.lojaQuem[id] = nome
+            end
         end
     end
 end
@@ -848,7 +877,7 @@ Din.REVENDA_MAX = 200       -- no maximo 200 por vez
 Din.REVENDA_OURO = 0.25     -- e nunca mais que 1/4 do seu dinheiro
 function Din.Revendas(por, menor)
     local ids, lista = {}, {}
-    for id in pairs(VENDE_NPC) do ids[id] = true end
+    for id in pairs((lojas())) do ids[id] = true end
     for id in pairs(MagoGuiaDB and MagoGuiaDB.lojaVende or {}) do ids[id] = true end
     local okO, ouro = chamar(GetMoney)
     ouro = okO and type(ouro) == "number" and ouro or 0
@@ -881,7 +910,7 @@ function Din.Revendas(por, menor)
                     end
                 end
             end
-            if e.estado then lista[#lista + 1] = e end
+            if e.estado then e.loja = Din.TipoLoja(id); lista[#lista + 1] = e end
         end
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
@@ -890,8 +919,12 @@ function Din.Revendas(por, menor)
     local outra = col == "saida" and "lucro" or "saida"
     table.sort(lista, function(a, b)
         if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
+        if por == "loja" and (a.loja or "~") ~= (b.loja or "~") then      -- junta o que se compra no mesmo lugar
+            if menor then return (a.loja or "~") > (b.loja or "~") end
+            return (a.loja or "~") < (b.loja or "~")
+        end
         local va, vb = a[col] or -1, b[col] or -1
-        if va ~= vb then if menor then return va < vb end return va > vb end
+        if va ~= vb then if menor and por ~= "loja" then return va < vb end return va > vb end
         va, vb = a[outra] or -1, b[outra] or -1
         if va ~= vb then return va > vb end
         return a.id < b.id
@@ -918,11 +951,13 @@ function Din.Acao(id, ouro)
     local sobra = math.floor(Din.Liquido(venda) - Din.Deposito(id, Din.PrecoNPC(id) or 0) - g.agora)
     if sobra < math.max(1, g.agora * Din.ACAO_SOBRA) then return nil end
     -- Metade das vendas certas de um dia (as outras pessoas tambem anunciam), o que existe a esse preco e o bolso.
-    local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
+    local saida = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100)
+    local porDia = math.floor(saida / 2)
     local qtd = math.min(porDia, g.baratas or 0, Din.REVENDA_MAX, math.floor((ouro or 0) * Din.ACAO_OURO / g.agora))
     if qtd < 1 or sobra * qtd < Din.ACAO_TOTAL then return nil end
     return { id = id, qtd = qtd, pague = g.agora, venda = venda, gasta = qtd * g.agora, sobra = sobra * qtd,
-        lucro = math.floor(sobra / g.agora * 100 + 0.5) }
+        lucro = math.floor(sobra / g.agora * 100 + 0.5), saida = saida,
+        frente = g.frente and math.max(0, g.frente - qtd) or nil }      -- os que a pessoa compra saem da frente dela
 end
 
 -- As melhores primeiro (a que mais sobra no total).
