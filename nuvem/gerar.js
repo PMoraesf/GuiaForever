@@ -494,6 +494,53 @@ function textoHoras(H) {
   return dias + ":" + curva + ";" + itens.join(",");
 }
 
+// Altas e iscas (pedidos do Davi, 17/12/2026). A cada foto nova, contra o preco normal dos dias ja fechados:
+//  alta = o preco de verdade (3% mais baratos) 25% acima do normal (e 10 cobres), sem ser preco absurdo (10x);
+//  seco = acabaram os baratos: o menor anuncio pede 50% acima do normal, ou o item sumiu do Leilao.
+//  No seco, se alguem comprou (venda certa), uma isca cara teria vendido.
+// giro.altas[casa] = { desde: s, i: { item: { a: 0|1, s: 0|1, A: [inicio de cada alta], S: [[inicio, vendeu], ...] } } }
+const ALTA_VEZES = 1.25, SECO_VEZES = 1.5, ABSURDO_VEZES = 10, DIAS_ALTA = 7;
+function normalAntes(e, agora) {
+  const hoje = Math.floor(agora / 86400);
+  const d = (e.d || []).filter((b) => b[2] > 0 && b[0] < hoje).slice(-DIAS_CONTA);
+  return d.length >= 2 ? mediana(d.map(precoDoDia)) : null;
+}
+function atualizarAltas(A, g, precos, vend, agora) {
+  if (!A.desde) A.desde = agora;
+  const corte = agora - 2 * DIAS_ALTA * 86400;
+  for (const [k, e] of Object.entries(g)) {
+    if (!e || !e.d) continue;
+    const normal = normalAntes(e, agora);
+    const x = precos[k];
+    const z = A.i[k];
+    if (!normal || (x && !x.merc)) { if (z) delete A.i[k]; continue; }
+    const p = x ? x.p || x.min : null;
+    const alta = !!(x && p >= normal * ALTA_VEZES && p - normal >= 10 && p < normal * ABSURDO_VEZES);
+    const seco = !x || x.min >= normal * SECO_VEZES;
+    if (!z && !alta && !seco) continue;
+    const y = z || (A.i[k] = { a: 0, s: 0, A: [], S: [] });
+    // Venda so conta com o seco ja de antes: na foto em que ele comeca, quem vendeu foram os ultimos baratos.
+    if (seco && y.s && vend && vend[k] && vend[k].c > 0 && y.S.length) y.S[y.S.length - 1][1] = 1;
+    if (alta && !y.a) y.A.push(agora);
+    if (seco && !y.s) y.S.push([agora, 0]);
+    y.a = alta ? 1 : 0; y.s = seco ? 1 : 0;
+    y.A = y.A.filter((t) => t >= corte); y.S = y.S.filter((t) => t[0] >= corte);
+    if (!y.a && !y.s && !y.A.length && !y.S.length) delete A.i[k];
+  }
+}
+// Resumo: "dias;item:altas:secos:secosComVenda,..." (so a ultima semana; dias = quantos dias o robo ja olha).
+function textoAltas(A, agora) {
+  if (!A || !A.desde) return "";
+  const dias = Math.min(DIAS_ALTA, Math.floor((agora - A.desde) / 86400));
+  const corte = agora - DIAS_ALTA * 86400, itens = [];
+  for (const k of Object.keys(A.i).map(Number).sort((a, b) => a - b)) {
+    const y = A.i[k];
+    const na = y.A.filter((t) => t >= corte).length, ss = y.S.filter((t) => t[0] >= corte);
+    if (na || ss.length) itens.push(k + ":" + na + ":" + ss.length + ":" + ss.filter((t) => t[1]).length);
+  }
+  return dias + ";" + itens.join(",");
+}
+
 const textoPrecos = (p) => Object.keys(p).map(Number).sort((a, b) => a - b).map((k) => k + ":" + p[k].min + ":" + p[k].n).join(",");
 const textoBase = (h) => Object.keys(h).map(Number).sort((a, b) => a - b).map((k) => k + ":" + h[k][0] + ":" + h[k][1]).join(",");
 
@@ -583,6 +630,11 @@ async function principal() {
       }
       marcarDesde(precos, antesLista, hora, ant && ant.t ? Math.floor(ant.t / 3600e3) : hora, tM ? tM / 1000 : null);
       atualizarGiro(giro[id] || (giro[id] = {}), precos, agora, vend, horas);
+      // Altas e iscas: se falhar, o resto segue normal.
+      try {
+        const ga = giro.altas || (giro.altas = {});
+        atualizarAltas(ga[id] || (ga[id] = { desde: 0, i: {} }), giro[id], precos, vend, agora);
+      } catch (e) { console.log("Casa " + id + ": sem medida de altas (" + e.message + ")."); }
       anuncios[id] = { t: tM, v: REGRA, i: empacotar(precos) };
     }
 
@@ -631,6 +683,9 @@ async function principal() {
     // Hora em que vende, com 6 espacos (o atualizador antigo ignora).
     lua += "  },\n  horas = {\n";
     for (const id of todasIds) lua += "      [" + id + "] = \"" + textoHoras((giro.horas || {})[id]) + "\",\n";
+    // Altas e iscas, com 6 espacos (o atualizador antigo ignora).
+    lua += "  },\n  altas = {\n";
+    for (const id of todasIds) lua += "      [" + id + "] = \"" + textoAltas((giro.altas || {})[id], agora) + "\",\n";
     lua += "  },\n  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
     fs.writeFileSync(path.join(SAIDA, "precos-" + faccao + ".lua"), lua);
     total += itens.size;
@@ -647,4 +702,4 @@ async function principal() {
 
 // Rodado direto: faz a conta. Carregado pelos testes: so entrega as funcoes da hora em que vende.
 if (require.main === module) principal().catch((e) => { console.error("ERRO: " + e.message); process.exit(1); });
-else module.exports = { pedacos, atualizarHoras, textoHoras, melhorJanela };
+else module.exports = { pedacos, atualizarHoras, textoHoras, melhorJanela, atualizarAltas, textoAltas, normalAntes };
