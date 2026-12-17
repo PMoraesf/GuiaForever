@@ -998,7 +998,8 @@ local function haQuantoTexto(seg)
     seg = math.max(0, seg or 0)
     if seg < 90 then return "agora" end
     if seg < 3600 then return "há " .. math.floor(seg / 60) .. " min" end
-    return "há " .. math.floor(seg / 3600 + 0.5) .. " h"
+    local h, m = math.floor(seg / 3600), math.floor(seg % 3600 / 60)      -- 1 h 35 min nao vira "2 h"
+    return "há " .. h .. " h" .. (h < 6 and m > 0 and (" " .. m .. " min") or "")
 end
 
 -- Preco (bruto, por unidade) e de onde veio: (preco, texto da fonte).
@@ -1007,7 +1008,12 @@ function R.PrecoComFonte(id)
     local agoraS = GetServerTime and GetServerTime() or 0
     local agora = L and L.Agora and L.Agora(id)
     if agora and L.AmigoMaisNovo and L.AmigoMaisNovo(id) then agora = nil end   -- o mais novo ganha
-    if agora then return agora, "você, agora" end
+    if agora then
+        local _, t, de = nil, nil, nil
+        if L.DoGrupo then _, t, de = L.DoGrupo(id) end
+        local idade = t and de == "você" and agoraS - t or 0
+        return agora, idade < 90 and "você, agora" or (haQuantoTexto(idade) .. " (você)"), "voce"
+    end
     local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
     local x = tab and tab[id]
     local P = _G.MagoGuiaPrecos
@@ -1026,7 +1032,7 @@ local VERDE_BOLA = "|TInterface\\COMMON\\Indicator-Green:12:12|t"   -- bolinha v
 function R.LinhaPreco(id)
     local preco, fonte, tipo, anuncios = R.PrecoComFonte(id)
     if not preco then return nil, "" end
-    if fonte == "você, agora" then return preco, VERDE_BOLA .. " agora" end
+    if tipo == "voce" then return preco, VERDE_BOLA .. " " .. (fonte == "você, agora" and "agora" or fonte:gsub(" %(você%)$", "")) end
     if tipo ~= "robo" then return preco, fonte or "" end
     if anuncios and anuncios < 3 then
         local npc = ns.Dinheiro and ns.Dinheiro.PrecoNPC and ns.Dinheiro.PrecoNPC(id)
@@ -1035,6 +1041,20 @@ function R.LinhaPreco(id)
         end
     end
     return preco, ""
+end
+
+-- Rodape da janela de precos: "atualizado ha X min" conta do ultimo de nos que viu o Leilao, nao do robo (pedido do Davi).
+function R.IdadePrecos()
+    local L, P = ns.Leilao, _G.MagoGuiaPrecos
+    local agoraS = GetServerTime and GetServerTime() or 0
+    local tRobo = type(P) == "table" and tonumber(P.tempo) or nil
+    local t, de
+    if L and L.GrupoMaisNovo then t, de = L.GrupoMaisNovo() end
+    if t and (not tRobo or t > tRobo) then
+        return "Atualizado " .. haQuantoTexto(agoraS - t) .. ", " .. (de == "você" and "por você" or "por " .. (de or "um amigo")) .. "."
+            .. (tRobo and (" O que ninguém viu vem do robô, " .. haQuantoTexto(agoraS - tRobo) .. ".") or "")
+    end
+    return tRobo and ("Preços do robô, " .. haQuantoTexto(agoraS - tRobo) .. ".") or "Sem preços do robô ainda."
 end
 
 -- Todos os itens com preco (do robo e dos amigos), com tipo e subtipo do jogo.
@@ -1190,6 +1210,10 @@ function R.ListaRevenda()
             l.fonte = "Ainda medindo as vendas"
             l.dica = "O Guia precisa de 3 dias de vendas medidas para dizer se vale comprar."
         end
+        -- De quando e o preco: bolinha verde = visto por voce; na dica, quem viu e ha quanto tempo.
+        local _, deQuando, tipo = R.PrecoComFonte(e.id)
+        if tipo == "voce" then l.fonte = VERDE_BOLA .. " " .. l.fonte end
+        if deQuando then l.dica = l.dica .. " Preço do Leilão: " .. deQuando .. "." end
         lista[#lista + 1] = l
     end
     if #lista == 0 then lista[1] = { titulo = "Nada do comerciante dá lucro agora.", fonte = "" } end
@@ -1390,8 +1414,7 @@ local function pintar()
     local P = _G.MagoGuiaPrecos
     local tRobo = type(P) == "table" and P.tempo
     jpInfo:SetText((carregando and "Carregando nomes...  " or "")
-        .. (tRobo and ("Preços do robô " .. haQuantoTexto((GetServerTime and GetServerTime() or 0) - tRobo) .. ".  ") or "Sem preços do robô ainda.  ")
-        .. (aberto and (VERDE_BOLA .. " = visto agora por você no Leilão.") or "Abra o Leilão para ver o de agora."))
+        .. R.IdadePrecos() .. "  " .. (aberto and (VERDE_BOLA .. " = visto por você.") or "Abra o Leilão para ver o de agora."))
     -- Revenda: sem as abas; no lugar delas, uma frase. O texto do meio ganha espaco.
     local revenda = jpAba == "revenda"
     jpTitulo:SetText(revenda and "REVENDA" or "PREÇOS DO LEILÃO")
