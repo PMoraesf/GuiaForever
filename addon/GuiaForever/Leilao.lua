@@ -1292,6 +1292,8 @@ function L.LerMeusAnuncios()
                     end
                 end
                 if chega and (not m.chega or chega > m.chega) then m.chega = chega end
+                m.aCair = m.aCair or {}
+                m.aCair[#m.aCair + 1] = { v = cada or 0, t = chega or 0 }      -- uma a uma: cada venda cai numa hora
             else
                 m.qtd = m.qtd + qtd
                 m.leiloes[#m.leiloes + 1] = info.auctionID
@@ -1307,7 +1309,7 @@ function L.LerMeusAnuncios()
         for id in pairs(c) do c[id] = nil end
         for id, m in pairs(novos) do
             local velho = vivo[id]
-            c[id] = { nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos, valorVendido = m.valorVendido, chega = m.chega,
+            c[id] = { nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos, valorVendido = m.valorVendido, chega = m.chega, aCair = m.aCair,
                 outros = velho and velho.outros, quando = GetServerTime and GetServerTime() or 0 }
         end
     end
@@ -1316,6 +1318,7 @@ function L.LerMeusAnuncios()
     for _, m in pairs(novos) do
         if m.qtd > 0 then busca[#busca + 1] = { id = m.id, nome = m.nome, chave = m.chave, mercadoria = m.mercadoria } end
     end
+    pcall(L.MostrarACair)
     if #busca > 0 then L.Pesquisar(busca) end
     for id in pairs(novos) do L.ConferirAnuncio(id) end   -- os que ja tinham preco de agora
     atualizarDepois()
@@ -2666,12 +2669,12 @@ local function itensDoCaderno()
         for id, m in pairs(meus) do
             local v = vivo[id]
             lista[#lista + 1] = { id = id, nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos,
-                valorVendido = m.valorVendido, chega = m.chega, outros = v and v.outros, agora = true, viu = v and v.respondeu }
+                valorVendido = m.valorVendido, chega = m.chega, aCair = m.aCair, outros = v and v.outros, agora = true, viu = v and v.respondeu }
         end
     else
         for id, c in pairs(caderno() or {}) do
             lista[#lista + 1] = { id = id, nome = c.nome, cada = c.cada, qtd = c.qtd or 0, vendidos = c.vendidos or 0,
-                valorVendido = c.valorVendido or 0, chega = c.chega, outros = c.outros, quando = c.quando }
+                valorVendido = c.valorVendido or 0, chega = c.chega, aCair = c.aCair, outros = c.outros, quando = c.quando }
         end
     end
     table.sort(lista, function(a, b) return (a.nome or "") < (b.nome or "") end)
@@ -2686,10 +2689,169 @@ function L.ContarBaratos()
     return n
 end
 
+-- Vendido e ainda a caminho do correio (pedido do Pablo): total ja sem a taxa de 5%, quantas vendas, quando cai a
+-- primeira e a ultima, e a lista por item. O que ja caiu no correio sai da conta.
+function L.ACair()
+    local agoraS = GetServerTime and GetServerTime() or 0
+    local r = { total = 0, n = 0, itens = {} }
+    for _, x in ipairs((itensDoCaderno())) do
+        local do_item, cai = 0, nil
+        for _, v in ipairs(type(x.aCair) == "table" and x.aCair or {}) do
+            if (v.t or 0) > agoraS then
+                do_item, r.n = do_item + math.floor((v.v or 0) * 0.95), r.n + 1
+                if not cai or v.t < cai then cai = v.t end
+                if not r.primeira or v.t < r.primeira then r.primeira = v.t end
+                if not r.ultima or v.t > r.ultima then r.ultima = v.t end
+            end
+        end
+        if do_item > 0 then
+            r.total = r.total + do_item
+            r.itens[#r.itens + 1] = { nome = x.nome, valor = do_item, cai = cai }
+        end
+    end
+    table.sort(r.itens, function(a, b) return a.cai < b.cai end)
+    r.daqui = function(t) return math.max(1, math.ceil((t - agoraS) / 60)) .. " min" end
+    return r
+end
+
+-- A mesma soma na tela Leiloes do proprio jogo, ao lado de Cancelar leilao (some sozinha na aba de lances, junto com o botao).
+function L.MostrarACair()
+    local ah = _G.AuctionHouseFrame
+    local pai = ah and ah.AuctionsFrame and ah.AuctionsFrame.CancelAuctionButton
+    if not (pai and CreateFrame) then return end
+    local f = L.quadroACair
+    if not f then
+        f = CreateFrame("Frame", nil, pai)
+        L.quadroACair = f
+        f:SetSize(260, 22)
+        f:SetPoint("RIGHT", pai, "LEFT", -12, 0)
+        f.texto = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f.texto:SetPoint("RIGHT")
+        f.texto:SetJustifyH("RIGHT")
+        f:EnableMouse(true)
+        f:SetScript("OnEnter", function(self)
+            local r = L.ACair()
+            if r.n == 0 or not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Vendido, a caminho do correio", 1, 0.82, 0.35)
+            for k = 1, math.min(#r.itens, 12) do
+                local x = r.itens[k]
+                GameTooltip:AddDoubleLine(x.nome .. "  |cff9d9d9dem " .. r.daqui(x.cai) .. "|r", moedas(x.valor), 1, 1, 1, 1, 1, 1)
+            end
+            if #r.itens > 12 then GameTooltip:AddLine("e mais " .. (#r.itens - 12), 0.7, 0.7, 0.7) end
+            GameTooltip:AddLine("Já sem a taxa de 5%. O que já caiu no correio não entra.", 0.7, 0.7, 0.7, true)
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        -- O tempo passa com a tela aberta: refaz a conta de 10 em 10 segundos (so roda com a tela visivel).
+        local passou = 0
+        f:SetScript("OnUpdate", function(_, dt)
+            passou = passou + (dt or 0)
+            if passou >= 10 then passou = 0 pcall(L.MostrarACair) end
+        end)
+    end
+    local r = L.ACair()
+    f.texto:SetText(r.n > 0 and ("Vai cair: " .. moedas(r.total)) or "")
+end
+
+-- Salario do dia (ideia do Davi): o dinheiro das vendas do Leilao, contado quando entra na bolsa vindo do correio.
+-- Pegou a carta: anota o que espera. So conta quando o dinheiro da pessoa sobe de verdade, entao clicar duas vezes,
+-- carta que falha ou carta de amigo nao entram. O deposito devolvido nao e ganho: fica de fora. Vale para todos os personagens.
+L.Salario = {}
+do
+    local S = L.Salario
+    S.GUARDA, S.ESPERA = 30, 15
+    local fila, base = {}, nil
+    local function dia(t) return date("%Y%m%d", t) end
+    local function hoje() return GetServerTime and GetServerTime() or time() end
+    local function bolso() local ok, m = pcall(GetMoney) return ok and type(m) == "number" and m or nil end
+    function S.Pegou(c)
+        if type(GetInboxInvoiceInfo) ~= "function" or type(GetInboxHeaderInfo) ~= "function" then return end
+        local tipo, nome, _, _, _, deposito = GetInboxInvoiceInfo(c)
+        local _, _, _, _, dinheiro = GetInboxHeaderInfo(c)
+        if tipo ~= "seller" or type(dinheiro) ~= "number" or dinheiro <= 0 then return end
+        if #fila == 0 then base = bolso() end
+        fila[#fila + 1] = { t = GetTime(), m = dinheiro, v = math.max(0, dinheiro - (tonumber(deposito) or 0)), nome = nome or "?" }
+    end
+    local function guardar(x)
+        if type(MagoGuiaDB) ~= "table" then return end
+        if type(MagoGuiaDB.salario) ~= "table" then MagoGuiaDB.salario = {} end
+        local db, k = MagoGuiaDB.salario, dia(hoje())
+        if not db[k] then
+            db[k] = { total = 0, itens = {} }
+            local velho = dia(hoje() - S.GUARDA * 86400)
+            for d in pairs(db) do if d < velho then db[d] = nil end end
+        end
+        local d = db[k]
+        d.total = d.total + x.v
+        d.itens[x.nome] = (d.itens[x.nome] or 0) + x.v
+    end
+    -- O dinheiro mudou: o que subiu e de quais cartas? Primeiro a de valor igual; senao, varias que chegaram juntas.
+    function S.Mudou()
+        if #fila == 0 then return end
+        local agora = bolso()
+        local subiu = agora and base and agora - base or 0
+        base = agora
+        for k = #fila, 1, -1 do if GetTime() - fila[k].t > S.ESPERA then table.remove(fila, k) end end
+        if subiu <= 0 then return end
+        for k, x in ipairs(fila) do
+            if x.m == subiu then table.remove(fila, k) guardar(x) if L.Atualizar then L.Atualizar() end return end
+        end
+        local k = 1
+        while fila[k] do
+            if fila[k].m <= subiu then
+                subiu = subiu - fila[k].m
+                guardar(table.remove(fila, k))
+            else k = k + 1 end
+        end
+        if L.Atualizar then L.Atualizar() end
+    end
+    -- Total de hoje, os itens que mais renderam e os ultimos 7 dias com venda.
+    function S.Resumo()
+        local db = type(MagoGuiaDB) == "table" and type(MagoGuiaDB.salario) == "table" and MagoGuiaDB.salario or {}
+        local r = { hoje = 0, itens = {}, dias = {}, semana = 0 }
+        for k = 0, 6 do
+            local t = hoje() - k * 86400
+            local d = db[dia(t)]
+            if d then
+                r.semana = r.semana + d.total
+                r.dias[#r.dias + 1] = { nome = k == 0 and "Hoje" or k == 1 and "Ontem" or date("%d/%m", t), total = d.total }
+                if k == 0 then
+                    r.hoje = d.total
+                    for nome, v in pairs(d.itens) do r.itens[#r.itens + 1] = { nome = nome, v = v } end
+                end
+            end
+        end
+        table.sort(r.itens, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.nome < b.nome end)
+        return r
+    end
+    function S.Linha()
+        local r = S.Resumo()
+        if r.semana <= 0 then return nil end
+        local dica = {}
+        for k = 1, math.min(5, #r.itens) do dica[#dica + 1] = (k == 1 and "Hoje rendeu mais: " or "") .. r.itens[k].nome .. ", " .. moedas(r.itens[k].v) end
+        if #r.dias > 1 or r.hoje == 0 then
+            for _, d in ipairs(r.dias) do dica[#dica + 1] = "|cffd4aa55" .. d.nome .. ":|r " .. moedas(d.total) end
+            dica[#dica + 1] = "|cffd4aa55Em 7 dias:|r " .. moedas(r.semana)
+        end
+        dica[#dica + 1] = "|cff9d9d9dÉ o que entrou das vendas do Leilão, contado quando você pega no correio. O que você gastou comprando não é descontado.|r"
+        return { icone = "Interface\\Icons\\INV_Misc_Coin_02", nome = "Hoje você ganhou", sub = "7 dias: " .. moedas(r.semana),
+            valor = "|cff73d973" .. moedas(r.hoje) .. "|r", valor2 = "em vendas", dica = dica }
+    end
+    function S.Engatar()
+        if S.engatado or type(hooksecurefunc) ~= "function" then return end
+        S.engatado = true
+        for _, nome in ipairs({ "TakeInboxMoney", "AutoLootMailItem" }) do
+            if type(_G[nome]) == "function" then pcall(hooksecurefunc, nome, function(c) pcall(S.Pegou, c) end) end
+        end
+    end
+end
+
 local function abaAnuncios()
     local lista, aberto = itensDoCaderno()
+    local salario = L.Salario.Linha()
     local voltaram = ns.Ligado("anuncios") and L.Voltou.Lista() or {}
-    if #lista == 0 and #voltaram == 0 then
+    if #lista == 0 and #voltaram == 0 and not salario then
         vazio("Interface\\Icons\\INV_Letter_15", aberto and "Nada anunciado agora" or "Nenhum anúncio guardado",
             "Quando você anunciar, eu fico de olho e aviso se alguém vender mais barato.")
         return
@@ -2738,17 +2900,22 @@ local function abaAnuncios()
     elseif #vendidos > 0 then
         local chegaMax
         for _, x in ipairs(lista) do if x.vendidos > 0 and x.chega and (not chegaMax or x.chega > chegaMax) then chegaMax = x.chega end end
-        destaque("Boa notícia", #vendidos .. (#vendidos == 1 and " item vendido" or " itens vendidos"),
-            (textoChega(chegaMax):gsub("^o dinheiro ", ""):gsub(" em ", "\nem ", 1)), 0.4, 1, 0.45)
+        local r = L.ACair()
+        if r.n > 0 then
+            destaque("Vai cair na sua conta", moedas(r.total), r.n .. (r.n == 1 and " venda" or " vendas") .. ", a última\nem " .. r.daqui(r.ultima), 0.4, 1, 0.45)
+        else destaque("Boa notícia", #vendidos .. (#vendidos == 1 and " item vendido" or " itens vendidos"),
+            (textoChega(chegaMax):gsub("^o dinheiro ", ""):gsub(" em ", "\nem ", 1)), 0.4, 1, 0.45) end
     elseif nAnunciados > 0 then
         destaque("Você tem no Leilão", nAnunciados .. (nAnunciados == 1 and " anúncio" or " anúncios"), aberto and "o seu preço é\no menor em todos" or "", 1, 0.82, 0.35)
     end
+    if salario then montagem.y = montagem.y - ((#baratos > 0 or #vendidos > 0 or nAnunciados > 0) and 8 or 0) linha(salario) end
     if #baratos > 0 then
         secao("Passaram na sua frente", (not aberto) and "na sua última visita" or nil)
         for _, d in ipairs(baratos) do linha(d) end
     end
     if #vendidos > 0 then
-        secao("Vendidos", "o dinheiro chega 1 hora depois")
+        local r = L.ACair()
+        secao("Vendidos", r.n > 0 and ("vai cair " .. moedas(r.total)) or "o dinheiro já está no correio")
         for _, d in ipairs(vendidos) do linha(d) end
     end
     if #certos > 0 then
@@ -3029,7 +3196,7 @@ for _, nome in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDAT
     "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED", "ITEM_SEARCH_RESULTS_ADDED",
     "AUCTION_HOUSE_AUCTION_CREATED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
     "AUCTION_HOUSE_POST_ERROR", "AUCTION_HOUSE_SHOW_ERROR", "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED",
-    "MAIL_INBOX_UPDATE", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+    "MAIL_INBOX_UPDATE", "PLAYER_MONEY", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_LOGIN", "REPLICATE_ITEM_LIST_UPDATE", "PLAYER_ENTERING_WORLD" }) do
     pcall(ev.RegisterEvent, ev, nome)
 end
 ev:SetScript("OnEvent", function(_, evento, a1, ...)
@@ -3046,6 +3213,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if not ok then ns.ultimoErro = tostring(erro) end
         return
     end
+    if evento == "PLAYER_MONEY" then pcall(L.Salario.Mudou) return end
     if evento == "CHAT_MSG_ADDON" then
         pcall(L.ReceberPrecos, a1, ...)
         return
@@ -3055,6 +3223,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         return
     end
     if evento == "PLAYER_ENTERING_WORLD" then
+        pcall(L.Salario.Engatar)
         local recarga = ...
         if a1 or recarga then
             if C_Timer then C_Timer.After(15, function() pcall(L.ConferirPrecosParados, a1, recarga) end) end
