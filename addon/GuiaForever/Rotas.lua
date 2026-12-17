@@ -658,6 +658,29 @@ do
         return nil
     end
 
+    -- Quente e frio (Pablo e Davi): quantas jardas ate o objetivo da missao seguida, enquanto ela nao esta pronta.
+    -- O lugar vem do proprio jogo (o ponto da missao no mapa); sem ele, da base de missoes.
+    function C.Calor()
+        local x, y, _, cont = chama(UnitPosition, "player")
+        if not (x and y and cont) then return nil end
+        local id = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+        if not id or id == 0 then return nil end
+        if chama(C_QuestLog.ReadyForTurnIn, id) == true or chama(C_QuestLog.IsComplete, id) == true then return nil end
+        local o
+        local aqui = chama(C_Map and C_Map.GetBestMapForUnit, "player")
+        local l = aqui and chama(C_QuestLog.GetQuestsOnMap, aqui)
+        for _, p in ipairs(type(l) == "table" and l or {}) do
+            if limpo(p.questID) == id then o = noMundo(aqui, limpo(p.x), limpo(p.y)) if o then break end end
+        end
+        if not o then
+            local mapa, px, py = chama(C_QuestLog.GetNextWaypoint, id)
+            o = noMundo(mapa, px, py)
+        end
+        if not o then local m = C.Missao(id) o = m and m.alvo end
+        if not (o and o.cont == cont) then return nil end
+        return dist(x, y, o.x, o.y)
+    end
+
     -- A rota de agora: refeita quando o alvo muda ou a pessoa sai do caminho; andando nela, so encurta.
     local rota, versao, proxima = nil, 0, 0
     function C.Refazer() rota, proxima, versao = nil, 0, versao + 1 end
@@ -1138,7 +1161,7 @@ do
         GameTooltip:AddLine("Clique e escolha a profissão ou a classe.", 1, 1, 1)
         if noMini then
             GameTooltip:AddLine("As marcas aparecem no mapa (M). No minimapa aparece o que você escolher no mapa, com o caminho.", 0.8, 0.8, 0.8, true)
-            GameTooltip:AddLine("Arraste para mudar de lugar.", 0.6, 0.6, 0.6)
+            GameTooltip:AddLine("Arraste para correr pela borda do minimapa.", 0.6, 0.6, 0.6)
         else
             local algum = false
             for k in pairs(escolhas()) do if type(k) == "number" then algum = true end end
@@ -1146,8 +1169,34 @@ do
         end
         GameTooltip:Show()
     end
-    -- O mesmo livrinho, quadradinho, junto do minimapa (Davi, 17/12): embaixo, a esquerda, fora do circulo.
-    -- Filho do minimapa: some junto com ele. Arrastavel; o lugar fica guardado.
+    -- O mesmo livrinho, quadradinho, na borda da rodinha do minimapa, como os botoes de minimapa dos addons
+    -- (Davi, 17/12: "na parte de baixo da rodinha"). Comeca em 245 graus: embaixo, a esquerda, ao lado do botao do
+    -- NaowhForever (220 graus). Antes ficava no canto do quadrado, fora da rodinha e embaixo desse botao.
+    -- Arrastar faz ele correr pela borda; o angulo fica guardado. Minimapa quadrado (outros addons): segue a borda dele.
+    C.LIVRO_ANGULO = 245
+    function C.LugarLivro(angulo, meio, quadrado)
+        local a = math.rad(angulo)
+        local co, se = math.cos(a), math.sin(a)
+        local r = meio + 8
+        if quadrado then
+            local d = r * 1.41421
+            return math.max(-r, math.min(co * d, r)), math.max(-r, math.min(se * d, r))
+        end
+        return co * r, se * r
+    end
+    function C.AnguloDe(dx, dy)
+        local a = math.deg(math.atan2 and math.atan2(dy, dx) or math.atan(dy, dx))
+        return a % 360
+    end
+    function C.PorLivro(b)
+        b = b or C.livroMini
+        if not (b and Minimap) then return end
+        local ang = type(MagoGuiaDB) == "table" and tonumber(MagoGuiaDB.livroAngulo) or C.LIVRO_ANGULO
+        local quadrado = type(GetMinimapShape) == "function" and GetMinimapShape() == "SQUARE"
+        local x, y = C.LugarLivro(ang, (Minimap:GetWidth() or 140) / 2, quadrado)
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", Minimap, "CENTER", x, y)
+    end
     function C.LivroMini()
         if C.livroMini or not Minimap then return C.livroMini end
         local b = CreateFrame("Button", "GuiaForeverLivroMini", Minimap)
@@ -1155,8 +1204,6 @@ do
         b:SetSize(24, 24)
         b:SetFrameStrata("MEDIUM")
         b:SetFrameLevel((Minimap:GetFrameLevel() or 0) + 8)
-        b:SetMovable(true)
-        b:SetClampedToScreen(true)
         b:RegisterForDrag("LeftButton")
         local aro = b:CreateTexture(nil, "BACKGROUND")
         aro:SetAllPoints()
@@ -1173,25 +1220,25 @@ do
         local luz = b:CreateTexture(nil, "HIGHLIGHT")
         luz:SetAllPoints(img)
         luz:SetColorTexture(1, 0.85, 0.5, 0.25)
-        local lugar = type(MagoGuiaDB) == "table" and MagoGuiaDB.livroMini
-        b:ClearAllPoints()
-        if type(lugar) == "table" and type(lugar[1]) == "number" and type(lugar[2]) == "number" then
-            b:SetPoint("CENTER", Minimap, "CENTER", lugar[1], lugar[2])
-        else
-            b:SetPoint("TOPRIGHT", Minimap, "BOTTOMLEFT", 6, 6)
-        end
-        b:SetScript("OnDragStart", function(self) if GameTooltip then GameTooltip:Hide() end self:StartMoving() end)
-        b:SetScript("OnDragStop", function(self)
-            self:StopMovingOrSizing()
-            self.arrastou = GetTime and GetTime() or 0
-            local cx, cy = self:GetCenter()
+        if type(MagoGuiaDB) == "table" then MagoGuiaDB.livroMini = nil end     -- lugar do jeito antigo (canto do quadrado)
+        C.PorLivro(b)
+        -- Arrastando: segue o mouse pela borda da rodinha.
+        local function seguir(self)
+            local okC, cx, cy = pcall(GetCursorPosition)
             local mx, my = Minimap:GetCenter()
-            if cx and mx then
-                local x, y = cx - mx, cy - my
-                if type(MagoGuiaDB) == "table" then MagoGuiaDB.livroMini = { x, y } end
-                self:ClearAllPoints()
-                self:SetPoint("CENTER", Minimap, "CENTER", x, y)
-            end
+            local esc = Minimap:GetEffectiveScale() or 1
+            if not (okC and cx and mx) then return end
+            if type(MagoGuiaDB) == "table" then MagoGuiaDB.livroAngulo = C.AnguloDe(cx / esc - mx, cy / esc - my) end
+            C.PorLivro(self)
+        end
+        b:SetScript("OnDragStart", function(self)
+            if GameTooltip then GameTooltip:Hide() end
+            self:SetScript("OnUpdate", seguir)
+        end)
+        b:SetScript("OnDragStop", function(self)
+            self:SetScript("OnUpdate", nil)
+            self.arrastou = GetTime and GetTime() or 0
+            C.PorLivro(self)
         end)
         b:SetScript("OnClick", function(self)
             if self.arrastou and GetTime and GetTime() - self.arrastou < 0.3 then return end
@@ -1312,6 +1359,10 @@ do
             espera = rota and 0.04 or 0.5          -- sem caminho, quase parado
             C.DesenharMini(q, r, x, y)
             pcall(C.PinoMini, q, pino)
+            if ns.Janela and ns.Janela.PintarCalor then
+                local okC, d = pcall(C.Calor)
+                pcall(ns.Janela.PintarCalor, okC and d or nil)
+            end
             if C.livroMini then C.livroMini:SetShown(ns.Ligado("npcs_mapa") and true or false) end
         end)
     end

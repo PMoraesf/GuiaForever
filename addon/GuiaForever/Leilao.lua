@@ -58,6 +58,15 @@ local function duracao()
     return 1
 end
 
+-- Horas de cada duracao, como o proprio jogo escreve (no Forever: 2, 8 e 24 horas; sem o texto, as do jogo novo).
+local function horasDe(d)
+    local nomes = { "ONE", "TWO", "THREE" }
+    local s = nomes[d] and _G["AUCTION_DURATION_" .. nomes[d]]
+    local n = type(s) == "string" and tonumber(s:match("(%d+)")) or nil
+    return n or ({ 12, 24, 48 })[d] or 12
+end
+L.HorasDe = horasDe
+
 -- Preco de agora no Leilao. O jogo so deixa anunciar dentro do clique da pessoa, entao a
 -- pesquisa acontece ANTES (assim que o Leilao abre) e o clique anuncia na hora.
 local VALIDADE = 120          -- segundos que um preco de agora continua valendo
@@ -156,8 +165,29 @@ local function pisoDe(id)
 end
 L.Piso = pisoDe
 
+-- Preco pelo tempo do anuncio (Davi, 17/12): so em item com saida medida. Ate o anuncio acabar saem umas
+-- "vendas" unidades (metade das vendas certas do dia: os outros tambem anunciam). As mais baratas vao antes;
+-- o seu fica logo abaixo da primeira faixa que ainda nao sai nesse tempo, e nunca acima do preco normal.
+function L.PrecoPorTempo(item, v, horas)
+    local Din = ns.Dinheiro
+    local g = Din and Din.Giro and item and item.id and Din.Giro(item.id)
+    if not (g and g.giro and g.giroCerto and g.giroCerto > 0 and g.emMinimo and g.normal and g.normal > 0) then return nil end
+    if not (v and type(v.faixas) == "table" and #v.faixas > 0 and horas) then return nil end
+    local vendas = g.emMinimo * g.giroCerto / 100 / 2 * horas / 24
+    local nossa, antes, alvo = math.max(1, item.qtd or 1), 0, nil
+    for _, f in ipairs(v.faixas) do
+        if antes + nossa <= vendas then alvo = f[1] else break end
+        antes = antes + f[2]
+    end
+    if not alvo then return nil end
+    local passo = 1
+    local okC, cobre = pcall(C_AuctionHouse.SupportsCopperValues)
+    if not (okC and cobre) then passo = 100 end
+    return arredondar(math.min(alvo - passo, g.normal)), vendas
+end
+
 -- Preco de anuncio a partir do que o Leilao mostrou: (preco por unidade, explicacao).
-local function precoPara(item, v)
+local function precoPara(item, v, dur)
     if v and v.preco then
         if v.meu then return arredondar(v.preco), "igual ao seu anúncio mais barato" end
         local passo = 1
@@ -169,6 +199,13 @@ local function precoPara(item, v)
         local como = pulou
             and ("logo abaixo de " .. moedas(ref) .. " (ignorei quem vende pouquinho a " .. moedas(v.preco) .. ")")
             or ("logo abaixo do menor preço de agora (" .. moedas(ref) .. ")")
+        local horas = horasDe(dur or duracao())
+        local porTempo, vendas = L.PrecoPorTempo(item, v, horas)
+        if porTempo and porTempo > preco then
+            preco = porTempo
+            como = "pensando no anúncio de " .. horas .. "h: até lá devem sair umas " .. math.floor(vendas)
+                .. ", e os mais baratos vão antes do seu"
+        end
         local piso, normal = pisoDe(item.id)
         if piso and preco < piso then
             preco = arredondar(piso)
@@ -185,9 +222,18 @@ local function precoPara(item, v)
     if v and v.respondeu then return ref, "ninguém está vendendo agora; usei o preço de mercado" end
     return nil
 end
-L.PrecoPara = function(item)
+L.PrecoPara = function(item, dur)
     local v = L.PrecoAgora(item)
-    if v then return precoPara(item, v) end
+    if v then return precoPara(item, v, dur) end
+end
+-- Dica do Vender: o preco muda com o tempo do anuncio? Diz os dois mais longos (no Forever, 8h e 24h).
+function L.FrasePorTempo(item)
+    local v = L.PrecoAgora(item)
+    if not (v and v.preco and not v.meu) then return nil end
+    local p2, p3 = precoPara(item, v, 2), precoPara(item, v, 3)
+    if not (p2 and p3) or p2 == p3 then return nil end
+    return "Anúncio de " .. horasDe(2) .. "h: " .. moedas(p2) .. ". De " .. horasDe(3) .. "h: " .. moedas(p3)
+        .. " (dá tempo de os mais baratos saírem)."
 end
 
 -- Menor preco que esta no Leilao agora: (preco por unidade, se o menor anuncio e seu).
@@ -2061,6 +2107,10 @@ local function abaBolsa()
                     d.dica = { aberto and "Clique para anunciar um pouquinho abaixo do mais barato de agora." or "Guarde até passar no Leilão." }
                     local okH, hora = pcall(function() return ns.Horas and ns.Horas.FraseItem(x.id) end)
                     if okH and hora then d.dica[#d.dica + 1] = hora end
+                    local okT, tempo = pcall(L.FrasePorTempo, x)
+                    if okT and tempo then d.dica[#d.dica + 1] = tempo end
+                    local okA, frases = pcall(ns.Dinheiro.FrasesAltas, x.id)
+                    if okA and frases then for _, f in ipairs(frases) do d.dica[#d.dica + 1] = f end end
                     if aberto then d.clique = function() L.Anunciar(x) end end
                 end
                 if not linha(d) then break end
@@ -2617,8 +2667,8 @@ local function abaProf()
                 sub = (CORES_RECEITA[x.cor] or "") .. (CHANCE_PONTO[x.cor] or "") .. "|r"
                     .. (((x.pode or 0) > 0) and (CINZA .. ", |r" .. VERDE .. "e você já pode fazer " .. x.pode .. "|r") or ""),
                 -- De graca: vender o que fez paga o material (explicado na dica).
-                valor = gratis and (VERDE .. "se paga|r") or x.seVender and (AMARELO .. "se paga,|r") or moedas(math.ceil(x.porPonto)),
-                valor2 = gratis and "quando vender" or x.seVender and (AMARELO .. "se vender|r") or "por ponto",
+                valor = gratis and (VERDE .. "se paga|r") or x.seVender and (AMARELO .. "se vender,|r") or moedas(math.ceil(x.porPonto)),
+                valor2 = gratis and "quando vender" or x.seVender and (AMARELO .. "se paga|r") or "por ponto",
                 dica = dicaReceita(x),
             })
         end
@@ -2702,8 +2752,9 @@ local function abaProf()
                     or (not x.sabe and (AMARELO .. "Aprenda antes no instrutor|r"))
                     or (((x.pode or 0) > 0) and (VERDE .. "Você já pode fazer " .. x.pode .. "|r"))
                     or (CINZA .. matsCurto(x) .. "|r"),
-                valor = (certo and VERDE or AMARELO) .. (sobra >= 1 and ("+" .. moedas(sobra)) or "se paga") .. "|r",
-                valor2 = not certo and (AMARELO .. (pct or "") .. "se vender|r") or x.daPonto and ((pct or "") .. "e dá ponto") or ((pct or "") .. "de lucro"),
+                -- Sem venda medida: "se vender, se paga" (Davi, 17/12), nessa ordem.
+                valor = (certo and VERDE or AMARELO) .. (sobra >= 1 and ("+" .. moedas(sobra)) or certo and "se paga" or "se vender,") .. "|r",
+                valor2 = not certo and (AMARELO .. (pct or "") .. (sobra >= 1 and "se vender" or "se paga") .. "|r") or x.daPonto and ((pct or "") .. "e dá ponto") or ((pct or "") .. "de lucro"),
                 dica = dica,
             })
         end
@@ -2979,7 +3030,9 @@ local function abaAnuncios()
     local lista, aberto = itensDoCaderno()
     local salario = L.Salario.Linha()
     local voltaram = ns.Ligado("anuncios") and L.Voltou.Lista() or {}
-    if #lista == 0 and #voltaram == 0 and not salario then
+    local okD, desejos = pcall(function() return ns.Ligado("anuncios") and ns.Dinheiro.ComoEstaoDesejos() or {} end)
+    if not okD then desejos = {} end
+    if #lista == 0 and #voltaram == 0 and not salario and #desejos == 0 then
         vazio("Interface\\Icons\\INV_Letter_15", aberto and "Nada anunciado agora" or "Nenhum anúncio guardado",
             "Quando você anunciar, eu fico de olho e aviso se alguém vender mais barato.")
         return
@@ -2988,9 +3041,12 @@ local function abaAnuncios()
     for _, x in ipairs(lista) do
         local icone = iconeItem(x.id)
         if x.vendidos > 0 then
-            vendidos[#vendidos + 1] = { icone = icone, itemID = x.id, nome = x.nome .. (x.vendidos > 1 and (CINZA .. "  (" .. x.vendidos .. ")|r") or ""),
+            local dv = { icone = icone, itemID = x.id, nome = x.nome .. (x.vendidos > 1 and (CINZA .. "  (" .. x.vendidos .. ")|r") or ""),
                 sub = (textoChega(x.chega):gsub("^o dinheiro", "O dinheiro")),
-                valor = VERDE .. moedas(math.floor(x.valorVendido * 0.95)) .. "|r", valor2 = "você recebe" }
+                valor = VERDE .. moedas(math.floor(x.valorVendido * 0.95)) .. "|r", valor2 = "você recebe", dica = {} }
+            dv.clique = L.CliqueNoLeilao(x.nome, x.id, nil, dv.dica)      -- clicar abre o Leilao no item (Davi, 17/12)
+            if not dv.clique then dv.dica = nil end
+            vendidos[#vendidos + 1] = dv
         end
         if x.qtd > 0 and x.cada then
             local d = { icone = icone, itemID = x.id, nome = x.nome .. (x.qtd > 1 and (CINZA .. "  (" .. x.qtd .. ")|r") or "") }
@@ -3062,11 +3118,25 @@ local function abaAnuncios()
         secao("Voltaram sem vender", "vezes seguidas, nos últimos 30 dias")
         for k = 1, math.min(#voltaram, 8) do
             local v = voltaram[k]
-            linha({ icone = iconeItem(v.id), itemID = v.id, nome = v.nome,
+            local dicaV = { "O anúncio acabou e ninguém comprou" .. (v.pedia and (". Você pedia " .. moedas(v.pedia) .. " a unidade.") or "."),
+                "Cada volta perde a taxa de anunciar. Quando vender, a conta recomeça." }
+            linha({ icone = iconeItem(v.id), itemID = v.id, nome = v.nome, clique = L.CliqueNoLeilao(v.nome, v.id, nil, dicaV),
                 sub = v.vezes .. (v.vezes == 1 and " vez" or " vezes") .. (v.conselho and (". " .. v.conselho) or (v.pedia and (", você pedia " .. moedas(v.pedia)) or "")),
                 valor = (v.loja or 0) > 0 and moedas(v.loja) or "", valor2 = (v.loja or 0) > 0 and "no comerciante" or "",
-                dica = { "O anúncio acabou e ninguém comprou" .. (v.pedia and (". Você pedia " .. moedas(v.pedia) .. " a unidade.") or "."),
-                    "Cada volta perde a taxa de anunciar. Quando vender, a conta recomeça." } })
+                dica = dicaV })
+        end
+    end
+    if #desejos > 0 then
+        secao("Lista de desejos", "eu aviso quando ficar barato")
+        for k = 1, math.min(#desejos, 8) do
+            local w = desejos[k]
+            local nomeW = ns.Dinheiro.NomeItem(w.id) or ("item " .. w.id)
+            local dicaW = { w.texto or "Ainda não sei o preço normal deste item: o robô precisa de uns dias de Leilão.",
+                "Ctrl + Alt + clique no item tira da lista." }
+            linha({ icone = iconeItem(w.id), itemID = w.id, nome = nomeW, clique = L.CliqueNoLeilao(nomeW, w.id, nil, dicaW),
+                sub = w.estado == "barato" and (VERDE .. "Barato agora|r") or w.estado == "caro" and (VERMELHO .. "Caro agora|r")
+                    or w.estado == "normal" and "No preço normal" or (CINZA .. "Ainda medindo o preço normal|r"),
+                valor = w.agora and moedas(w.agora) or "", valor2 = w.agora and "agora" or "", dica = dicaW })
         end
     end
     if not aberto and #lista > 0 then textoFinal(CINZA .. "Abra o Leilão para ver os preços de agora.|r") end
@@ -3382,6 +3452,11 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         local nova = MagoGuiaDB and MagoGuiaDB.versaoNova
         if nova and ns.D and ns.D.versao and not L.VersaoMaisNova(nova.v, ns.D.versao) then MagoGuiaDB.versaoNova = nil end
         if C_Timer then C_Timer.After(40, function() pcall(L.AvisarVersaoChegou) end) end
+        -- Lista de desejos: confere logo depois de entrar e a cada 2 minutos (o preco muda com o robo e com o Leilao aberto).
+        if C_Timer then
+            C_Timer.After(30, function() if ns.Ligado("anuncios") then pcall(ns.Dinheiro.ConferirDesejos) end end)
+            if C_Timer.NewTicker then C_Timer.NewTicker(120, function() if ns.Ligado("anuncios") then pcall(ns.Dinheiro.ConferirDesejos) end end) end
+        end
         -- Diz a versao (canal, grupo e guilda) depois que os canais ficam prontos.
         if C_Timer then C_Timer.After(25, function() pcall(L.DizerVersao) end) end
         -- Os canais do jogo so ficam prontos uns segundos depois do login.

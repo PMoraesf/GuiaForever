@@ -1464,6 +1464,22 @@ local function naDica(tooltip, data)
         local okV, frase = pcall(ns.Leilao.Voltou.Frase, i.id)
         if okV and frase then tooltip:AddLine("|cff9a958c" .. frase .. "|r", 1, 1, 1, true) end
     end
+    -- Com o Leilao aberto: barato ou caro comparado aos ultimos dias (Davi, 17/12).
+    if not vinculado and i and i.id and ns.Dinheiro and ns.Dinheiro.BaratoOuCaro and ns.Leilao and ns.Leilao.LeilaoAberto and ns.Leilao.LeilaoAberto() then
+        local okB, estado, texto, cor = pcall(function()
+            local _, _, _, bruto = ns.Dinheiro.Leilao(i.id)
+            return ns.Dinheiro.BaratoOuCaro(i.id, bruto)
+        end)
+        if okB and estado then tooltip:AddLine(hex(cor) .. texto .. "|r", 1, 1, 1, true) end
+    end
+    if not vinculado and i and i.id and ns.Dinheiro and ns.Dinheiro.Desejos and ns.Dinheiro.Desejos()[i.id] then
+        tooltip:AddLine("|cff9a958cNa sua lista de desejos (Ctrl + Alt + clique tira).|r", 1, 1, 1, true)
+    end
+    -- Altas e isca (robo), so para quem anuncia.
+    if not vinculado and i and i.id and ns.Dinheiro and ns.Dinheiro.FrasesAltas and ns.Ligado("anuncios") then
+        local okA, frases = pcall(ns.Dinheiro.FrasesAltas, i.id)
+        if okA and frases then for _, f in ipairs(frases) do tooltip:AddLine("|cff9a958c" .. f .. "|r", 1, 1, 1, true) end end
+    end
     -- Hora em que mais vende no Leilao (robo), so para quem anuncia.
     if not vinculado and i and i.id and ns.Horas and ns.Ligado("anuncios") then
         local okH, hora = pcall(ns.Horas.FraseItem, i.id)
@@ -1951,6 +1967,22 @@ local function idDoLink(link)
 end
 
 function It.CliqueModificado(link, itemLocation)
+    -- Ctrl + Alt + clique: lista de desejos (Davi, 17/12). Vale para qualquer item: bolsa, Leilao, link no chat.
+    if IsAltKeyDown and IsAltKeyDown() and IsControlKeyDown and IsControlKeyDown() and not (IsShiftKeyDown and IsShiftKeyDown())
+        and ns.Dinheiro and ns.Dinheiro.AlternarDesejo and ns.Ligado and ns.Ligado("anuncios") then
+        local id = idDoLink(link)
+        if not id then return end
+        local quer = ns.Dinheiro.AlternarDesejo(id)
+        local nome = (type(link) == "string" and link:find("|H")) and link or ("item " .. id)
+        if quer then
+            local g = ns.Dinheiro.Giro(id)
+            dizer(nome .. " entrou na sua lista de desejos. Eu aviso quando ficar barato"
+                .. ((g and g.normal) and (" (o normal é " .. ns.Dinheiro.Moedas(g.normal) .. ")") or ", assim que eu souber o preço normal") .. ". Ctrl + Alt + clique de novo tira.")
+        else
+            dizer(nome .. " saiu da sua lista de desejos.")
+        end
+        return
+    end
     if not (ns.Ligado and ns.Ligado("lixo_alt")) then return end
     if not (IsAltKeyDown and IsAltKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then return end
     local idClique = idDoLink(link)

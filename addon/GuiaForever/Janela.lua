@@ -288,6 +288,39 @@ local function posicionarMini()
     end
 end
 
+-- Quente e frio (ideia do Pablo e do Davi): o quadradinho da caixinha acende conforme chega perto do objetivo
+-- da missao seguida. Longe nao acende; azul, amarelo, laranja e vermelho quando esta em cima.
+J.CALOR = { { 15, 1, 0.15, 0.1 }, { 40, 1, 0.5, 0.1 }, { 100, 1, 0.85, 0.2 }, { 250, 0.35, 0.65, 1 } }
+function J.CorDoCalor(d)
+    if not d then return nil end
+    for _, c in ipairs(J.CALOR) do if d <= c[1] then return c[2], c[3], c[4] end end
+    return nil
+end
+local calores = {}
+local function brilhoDe(f)
+    if not f then return nil end
+    if not calores[f] then
+        local t = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        t:SetPoint("TOPLEFT", f, "TOPLEFT", -4, 4)
+        t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 4, -4)
+        t:Hide()
+        calores[f] = t
+    end
+    return calores[f]
+end
+function J.PintarCalor(d)
+    local r, g, b
+    if ns.Ligado and ns.Ligado("quente_frio") then r, g, b = J.CorDoCalor(d) end
+    for _, f in ipairs({ mini, iconeBox }) do
+        local t = brilhoDe(f)
+        if t then
+            if r then cor(t, r, g, b, 0.9) t:Show() else t:Hide() end
+        end
+    end
+    J.calor = r and d or nil
+    return r ~= nil
+end
+
 local function criarMini()
     if mini then return mini end
     local b = CreateFrame("Button", "GuiaForeverMini", UIParent)

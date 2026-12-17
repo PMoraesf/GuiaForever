@@ -221,6 +221,122 @@ end
 
 function Din.Liquido(bruto) return math.floor((bruto or 0) * CORTE) end
 
+-- Barato ou caro na hora de comprar (Davi, 17/12): o preco de agora contra o normal dos ultimos dias do robo.
+-- Devolve "barato" | "normal" | "caro", o texto e a cor; nil sem dias medidos.
+function Din.BaratoOuCaro(id, agora)
+    local g = Din.Giro(id)
+    if not (g and g.normal and g.normal > 0 and (g.dias or 0) >= 3 and agora and agora > 0) then return nil end
+    if Din.PrecoAbsurdo(agora, g.normal) then return nil end
+    local desc = Din.DescontoExigido(g.normal)
+    local dias = math.min(g.dias, 7)
+    local faixa = (g.menorDia and g.maiorDia and g.maiorDia > g.menorDia)
+        and (" Nos últimos dias ficou entre " .. Din.Moedas(g.menorDia) .. " e " .. Din.Moedas(g.maiorDia) .. ".") or ""
+    local pct = math.floor(math.abs(agora / g.normal - 1) * 100 + 0.5)
+    if agora <= g.normal * (1 - desc) then
+        return "barato", "Barato agora: " .. pct .. "% abaixo do normal dos últimos " .. dias .. " dias (" .. Din.Moedas(g.normal) .. ")." .. faixa, { 0.4, 1, 0.45 }
+    elseif agora >= g.normal * (1 + desc) then
+        return "caro", "Caro agora: " .. pct .. "% acima do normal dos últimos " .. dias .. " dias (" .. Din.Moedas(g.normal) .. ")." .. faixa, { 1, 0.45, 0.4 }
+    end
+    return "normal", "Preço normal dos últimos " .. dias .. " dias (" .. Din.Moedas(g.normal) .. ")." .. faixa, { 0.8, 0.8, 0.8 }
+end
+
+-- Altas e iscas (Davi, 17/12), medidas pelo robo na ultima semana: "dias;item:altas:secos:secosComVenda".
+-- seco = acabaram os baratos (o menor pede 50% acima do normal, ou o item sumiu); comVenda = alguem comprou assim mesmo.
+do
+    local tab, texto, dias
+    function Din.Altas(id)
+        local P = _G.MagoGuiaPrecos
+        local c = casaEscolhida()
+        local t = type(P) == "table" and type(P.altas) == "table" and c and P.altas[c]
+        if type(t) ~= "string" or not id then return nil end
+        if t ~= texto then
+            tab, texto = {}, t
+            dias = tonumber(t:match("^(%d+);")) or 0
+            for i, a, s, v in t:gmatch("(%d+):(%d+):(%d+):(%d+)") do
+                tab[tonumber(i)] = { altas = tonumber(a), secos = tonumber(s), vendeu = tonumber(v) }
+            end
+        end
+        if dias < 3 then return nil end
+        return tab[id] or { altas = 0, secos = 0, vendeu = 0 }, dias
+    end
+end
+Din.ISCA_VEZES = 1.5
+-- Frases para a dica: de quanto em quanto tempo fica em alta, e se vale deixar um anuncio caro de isca.
+function Din.FrasesAltas(id)
+    local a, dias = Din.Altas(id)
+    local g = Din.Giro(id)
+    if not (a and g and g.normal and g.normal > 0) then return nil end
+    local t = {}
+    if a.altas > 0 then
+        local cada = dias / a.altas
+        t[#t + 1] = "Fica em alta " .. (a.altas == 1 and "1 vez" or (a.altas .. " vezes")) .. " em " .. dias .. " dias"
+            .. (cada >= 1.5 and (", mais ou menos a cada " .. math.floor(cada + 0.5) .. " dias.") or (cada >= 0.75 and ", quase todo dia." or ", mais de uma vez por dia."))
+    end
+    if a.secos > 0 then
+        local isca = math.floor(g.normal * Din.ISCA_VEZES)
+        local deposito = Din.Deposito(id, Din.PrecoNPC(id) or 0)
+        local chance = math.min(1, a.vendeu / dias)          -- uma isca de 24 horas vende em quantos dias
+        local ganho = Din.Liquido(isca) - Din.Liquido(g.normal)
+        local vale = chance * ganho > (1 - chance) * deposito
+        t[#t + 1] = "Ficou só com anúncio caro " .. (a.secos == 1 and "1 vez" or (a.secos .. " vezes")) .. " em " .. dias .. " dias"
+            .. (a.vendeu > 0 and (", e em " .. a.vendeu .. " delas alguém comprou caro.") or ", e ninguém comprou.")
+        if a.vendeu > 0 then
+            t[#t + 1] = (vale and "|cff66ff66Vale|r" or "Não compensa") .. " deixar 1 de isca a " .. Din.Moedas(isca)
+                .. " por 24h: rende " .. Din.Moedas(ganho) .. " a mais quando vende, e perde " .. Din.Moedas(deposito) .. " de depósito quando volta."
+        end
+    end
+    return #t > 0 and t or nil
+end
+
+-- Lista de desejos (Davi, 17/12): Ctrl + Alt + clique num item marca; o Guia avisa quando ele fica barato.
+function Din.Desejos()
+    if type(MagoGuiaDB) ~= "table" then return {} end
+    if type(MagoGuiaDB.desejos) ~= "table" then MagoGuiaDB.desejos = {} end
+    return MagoGuiaDB.desejos
+end
+function Din.AlternarDesejo(id)
+    if not id then return nil end
+    local d = Din.Desejos()
+    if d[id] then d[id] = nil return false end
+    d[id] = { t = (GetServerTime and GetServerTime()) or 0 }
+    return true
+end
+-- Como esta cada desejo agora: { id, agora, estado ("barato"/"normal"/"caro"/nil = ainda sem dias medidos), texto }.
+function Din.ComoEstaoDesejos()
+    local r = {}
+    for id in pairs(Din.Desejos()) do
+        local _, _, _, bruto = Din.Leilao(id)
+        local estado, texto = Din.BaratoOuCaro(id, bruto)
+        r[#r + 1] = { id = id, agora = bruto, estado = estado, texto = texto }
+    end
+    table.sort(r, function(a, b)
+        if (a.estado == "barato") ~= (b.estado == "barato") then return a.estado == "barato" end
+        return a.id < b.id
+    end)
+    return r
+end
+-- Avisa uma vez quando um desejo fica barato; volta a avisar se ele subir e cair de novo.
+function Din.ConferirDesejos()
+    local d = Din.Desejos()
+    local avisados = 0
+    for _, x in ipairs(Din.ComoEstaoDesejos()) do
+        local e = d[x.id]
+        if x.estado == "barato" and not e.avisado then
+            e.avisado = x.agora
+            avisados = avisados + 1
+            local nome = Din.NomeItem and Din.NomeItem(x.id) or ("item " .. x.id)
+            if ns.Janela and ns.Janela.Aviso then
+                local okI, icone = pcall(C_Item.GetItemIconByID, x.id)
+                pcall(ns.Janela.Aviso, { id = "desejo:" .. x.id, icone = okI and icone or nil, titulo = nome .. " ficou barato",
+                    texto = x.texto .. " Está na sua lista de desejos.", alta = true })
+            end
+        elseif x.estado and x.estado ~= "barato" and e.avisado then
+            e.avisado = nil
+        end
+    end
+    return avisados
+end
+
 -- Leilao inteiro lido pelo Guia (Leilao.lua, L.LerTudo): { [id] = { min, anuncios, preco de verdade } }.
 local varredura, varreduraTempo
 function Din.EsquecerVarredura() varredura, varreduraTempo = nil, nil end
@@ -890,6 +1006,28 @@ Din.CustoCompra = custoCompra
 Din.REVENDA_SOBRA = 0.15    -- a sobra precisa ser 15% do que voce pagou
 Din.REVENDA_MAX = 200       -- no maximo 200 por vez
 Din.REVENDA_OURO = 0.25     -- e nunca mais que 1/4 do seu dinheiro
+-- Item que alguma profissao fabrica (Pargo-da-lama e Cavala, do Davi, 17/12): a tabela antiga diz que um vendedor
+-- vende, mas no jogo quem faz e o cozinheiro. So entra na Revenda se a pessoa viu a venda sem limite num vendedor.
+local fabricados
+function Din.Fabricado(id)
+    if not fabricados then
+        fabricados = {}
+        for _, txt in pairs(ns.D and ns.D.receitas or {}) do
+            if type(txt) == "string" then
+                for parte in txt:gmatch("[^;]+") do
+                    local item = parte:match("^%s*%d+,(%d+)")
+                    if item then fabricados[tonumber(item)] = true end
+                end
+            end
+        end
+    end
+    return fabricados[id] == true
+end
+function Din.RevendaConfiavel(id)
+    if not Din.Fabricado(id) then return true end
+    local visto = MagoGuiaDB and type(MagoGuiaDB.lojaVende) == "table" and MagoGuiaDB.lojaVende[id]
+    return type(visto) == "number" and visto > 0
+end
 function Din.Revendas(por, menor)
     local ids, lista = {}, {}
     for id in pairs((lojas())) do ids[id] = true end
@@ -899,7 +1037,7 @@ function Din.Revendas(por, menor)
     for id in pairs(ids) do
         local custo, g = Din.LojaVende(id), Din.Giro(id)
         local liq, _, confiavel, bruto = Din.Leilao(id)
-        if custo and g and liq and confiavel and bruto then
+        if custo and g and liq and confiavel and bruto and Din.RevendaConfiavel(id) then
             local taxa = Din.Deposito(id, Din.PrecoNPC(id) or 0)
             -- Um preco so para a conta e para a tela: o menor entre o do seu anuncio e o de mercado
             -- (o Davi viu "compre por 10, venda a 15, sobra 6": a sobra usava um preco e a linha mostrava outro).
@@ -1258,10 +1396,11 @@ function Din.CalcularPlano(linha, nivel, max)
                 x.certo = garantido - custo >= 0
                 local chance, cor = chanceECor(r, nivel)
                 x.cor = cor
-                if chance >= 0.4 then
+                -- Ate que nivel compensa: enquanto estiver laranja ou amarela.
+                x.ate = math.floor(((r.yellow or nivel) + (r.grey or nivel)) / 2)
+                -- Ja passou desse nivel: nao sobe mais (Davi, 17/12: "Sobe Ferraria de 74 ate 70").
+                if chance >= 0.4 and nivel < x.ate then
                     x.porPonto = math.max(0, custo - garantido) / chance
-                    -- Ate que nivel compensa: enquanto estiver laranja ou amarela.
-                    x.ate = math.floor(((r.yellow or nivel) + (r.grey or nivel)) / 2)
                     plano.subir[#plano.subir + 1] = x
                 end
                 if leilaoBom then
