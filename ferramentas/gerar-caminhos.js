@@ -79,10 +79,11 @@ const ini = junta('quest_start'), fim = junta('quest_end'), pre = junta('quest_p
 const fonte = new Map(); for (const s of j('item_source')) (fonte.get(s.item) || fonte.set(s.item, []).get(s.item)).push(s.kind[0] + s.id);
 const denso = ps => { const g = {}; for (const p of ps) { const k = p.map + ',' + Math.round(p.x / 120) + ',' + Math.round(p.y / 120); (g[k] = g[k] || []).push(p); } const m = Object.values(g).sort((a, b) => b.length - a.length)[0]; const x = m.reduce((s, p) => s + p.x, 0) / m.length, y = m.reduce((s, p) => s + p.y, 0) / m.length; return m.reduce((a, p) => Math.hypot(p.x - x, p.y - y) < Math.hypot(a.x - x, a.y - y) ? p : a); };
 const quem = new Map(), refs = l => (l || []).filter(s => s.kind !== 'item' && pos.has(s.kind[0] + s.id)).map(s => { const k = s.kind[0] + s.id; if (!quem.has(k)) quem.set(k, quem.size + 1); return quem.get(k); });
+const escondidas = new Set(ler('escondidas.txt').split(/\r?\n/).filter(l => /^\d+$/.test(l)).map(Number));   // nao da para pegar no jogo
 const linhasM = []; let nIni = 0, nObj = 0;
 for (const q of j('quest')) {
   // Festas do ano, devolucao de livros, campos de batalha: existem, mas nao sao missao de subir de nivel. Ficam sem exclamacao (o caminho para entregar continua).
-  const extra = (!q.zone_area && (!q.level || q.level - (q.min_level || 0) > 12)) || [2597, 3277, 3358].includes(q.zone_area) || (q.id >= 9259 && q.id <= 9265);
+  const extra = (!q.zone_area && (!q.level || q.level - (q.min_level || 0) > 12)) || [2597, 3277, 3358].includes(q.zone_area) || (q.id >= 9259 && q.id <= 9265) || escondidas.has(q.id);
   const a = extra ? [] : refs(ini.get(q.id)), b = refs(fim.get(q.id)); if (!a.length && !b.length) continue;
   const p = (pre.get(q.id) || []).filter(x => !x.breadcrumb && x.pre > 0), qualquer = p.some(x => x.mode === 'any');
   let o = ''; for (const t of obj.get(q.id) || []) { const ks = t.kind === 'item' ? fonte.get(t.target) || [] : [(t.kind === 'object' ? 'o' : 'n') + t.target]; const ps = ks.flatMap(k => pos.get(k) || []); if (ps.length) { const d = denso(ps); o = [d.map, Math.round(d.x), Math.round(d.y)].join('.'); nObj++; break; } }

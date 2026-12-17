@@ -1045,3 +1045,177 @@ do
     pcall(ev.RegisterEvent, ev, "ADDON_LOADED")
     ev:SetScript("OnEvent", function() pcall(W.Ligar); if W.ligada then ev:UnregisterAllEvents() end end)
 end
+
+------------------------------------------------------------------------
+-- A que distancia esta cada amigo do grupo, ao passar o mouse na bolinha dele no mapa e no minimapa (ideia do Davi).
+-- So acrescenta os metros ao lado do nome que o jogo ja escreve. Em masmorra o jogo nao diz a posicao: fica so o nome.
+------------------------------------------------------------------------
+do
+    local G = {}
+    ns.Grupo = G
+    local function valor(v) return not (issecretvalue and issecretvalue(v)) and v or nil end
+    local function posicao(u)
+        local ok, x, y, _, cont = pcall(UnitPosition, u)
+        x, y, cont = ok and valor(x), ok and valor(y), ok and valor(cont)
+        if type(x) == "number" and type(y) == "number" then return x, y, cont end
+    end
+    function G.Metros(u)
+        local x, y, c = posicao("player")
+        local a, b, d = posicao(u)
+        if not x or not a or c ~= d then return nil end
+        return math.floor(math.sqrt((a - x) ^ 2 + (b - y) ^ 2) + 0.5)
+    end
+    -- { { nome, metros } } de quem esta no grupo ou na raide.
+    function G.Todos()
+        local t = {}
+        local function junta(prefixo, n)
+            for k = 1, n do
+                local u = prefixo .. k
+                local ok, existe = pcall(UnitExists, u)
+                local okN, nome = pcall(UnitName, u)
+                nome = okN and valor(nome)
+                if ok and valor(existe) and type(nome) == "string" and nome ~= "" then
+                    local okE, eu = pcall(UnitIsUnit, u, "player")
+                    local m = not (okE and valor(eu)) and G.Metros(u)
+                    if m then t[#t + 1] = { nome, m } end
+                end
+            end
+        end
+        local okR, raide = pcall(IsInRaid)
+        if okR and valor(raide) then junta("raid", 40) else junta("party", 4) end
+        return t
+    end
+    local LETRA = "[%w\128-\255]"
+    -- Cada linha do texto que tem o nome inteiro de alguem ganha os metros no fim ("Ana" nao casa com "Anabela").
+    function G.Texto(texto, todos)
+        texto = texto:gsub("  |cffffd100%d+ m|r", "")
+        return (texto:gsub("[^\n]+", function(linha)
+            for _, g in ipairs(todos) do
+                local i, f = linha:find(g[1], 1, true)
+                if i and not linha:sub(f + 1, f + 1):find(LETRA) and not (i > 1 and linha:sub(i - 1, i - 1):find(LETRA) and not linha:sub(1, i - 1):find("|c%x%x%x%x%x%x%x%x$")) then
+                    return linha .. "  |cffffd100" .. g[2] .. " m|r"
+                end
+            end
+        end))
+    end
+    local motor, dono, falta
+    function G.Pintar(dica)
+        local todos = G.Todos()
+        if #todos == 0 then return false end
+        local mudou = false
+        for k = 1, dica:NumLines() do
+            local linha = _G[(dica:GetName() or "") .. "TextLeft" .. k]
+            local texto = linha and valor(linha:GetText())
+            if type(texto) == "string" then
+                local novo = G.Texto(texto, todos)
+                if novo ~= texto then linha:SetText(novo); mudou = true end
+            end
+        end
+        if mudou then dica:Show() end
+        return mudou
+    end
+    -- Pinta agora e mantem os metros em dia enquanto o mouse estiver em cima.
+    function G.Seguir(dica)
+        if dica ~= GameTooltip then return end
+        pcall(G.Pintar, dica)
+        dono, falta = dica:GetOwner(), 0.5
+        motor = motor or CreateFrame("Frame")
+        motor:SetScript("OnUpdate", function(self, dt)
+            if not dica:IsShown() or dica:GetOwner() ~= dono then self:Hide() return end
+            falta = falta - dt
+            if falta <= 0 then falta = 0.5; pcall(G.Pintar, dica) end
+        end)
+        motor:Show()
+    end
+    function G.Ligar()
+        if not G.minimapa and TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.MinimapMouseover then
+            G.minimapa = pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.MinimapMouseover, function(dica) pcall(G.Seguir, dica) end)
+        end
+        local mapa = _G.WorldMapFrame
+        if not G.mapa and mapa and mapa.EnumeratePinsByTemplate and hooksecurefunc then
+            for pino in mapa:EnumeratePinsByTemplate("GroupMembersPinTemplate") do
+                if pino.UpdateUnitTooltips then
+                    hooksecurefunc(pino, "UpdateUnitTooltips", function(self, dica)
+                        if dica and dica:GetOwner() == self then pcall(G.Seguir, dica) end
+                    end)
+                    G.mapa = true
+                end
+            end
+        end
+    end
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "GROUP_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function() pcall(G.Ligar); if G.mapa and G.minimapa then ev:UnregisterAllEvents() end end)
+end
+
+------------------------------------------------------------------------
+-- De alminha: os metros ate o corpo, em cima da setinha do corpo no minimapa (ideia do Davi).
+-- Fica verde quando o proprio jogo avisa que ja da para reviver. Em masmorra, ou com o corpo em outro mapa, nao mostra.
+------------------------------------------------------------------------
+do
+    local K = { perto = false }
+    ns.Corpo = K
+    local function le(f, ...)
+        if type(f) ~= "function" then return nil end
+        local ok, a, b, c, d = pcall(f, ...)
+        if not ok or (issecretvalue and (issecretvalue(a) or issecretvalue(b) or issecretvalue(d))) then return nil end
+        return a, b, c, d
+    end
+    -- Metros ate o corpo e o quanto ele esta para o norte e para o oeste.
+    function K.Onde()
+        if le(UnitIsGhost, "player") ~= true then return nil end
+        local x, y, _, cont = le(UnitPosition, "player")
+        local mapa = le(C_Map and C_Map.GetBestMapForUnit, "player")
+        local p = mapa and le(C_DeathInfo and C_DeathInfo.GetCorpseMapPosition, mapa)
+        if not (x and y and p) then return nil end
+        local c2, w = le(C_Map.GetWorldPosFromMapPos, mapa, p)
+        if not w or c2 ~= cont then return nil end
+        local wx, wy = w.x, w.y
+        if type(wx) ~= "number" or type(wy) ~= "number" or (issecretvalue and (issecretvalue(wx) or issecretvalue(wy))) then return nil end
+        return math.floor(math.sqrt((wx - x) ^ 2 + (wy - y) ^ 2) + 0.5), wx - x, wy - y
+    end
+    -- Onde escrever, a partir do meio do minimapa: em cima da setinha (na borda, se o corpo esta longe).
+    function K.Lugar(norte, oeste, meio, raio, giro)
+        local dir, cima = -oeste * meio / raio, norte * meio / raio
+        if giro then dir, cima = dir * math.cos(giro) + cima * math.sin(giro), cima * math.cos(giro) - dir * math.sin(giro) end
+        local l = math.sqrt(dir * dir + cima * cima)
+        if l > meio then dir, cima = dir * meio / l, cima * meio / l end
+        return dir, cima + 14
+    end
+    function K.Pintar(q)
+        local m, norte, oeste = K.Onde()
+        local raio = le(C_Minimap and C_Minimap.GetViewRadius)
+        if not m or not raio or raio <= 0 then q.texto:Hide() return end
+        local giro = le(C_CVar and C_CVar.GetCVar or GetCVar, "rotateMinimap") == "1" and le(GetPlayerFacing) or nil
+        q.texto:ClearAllPoints()
+        q.texto:SetPoint("CENTER", q, "CENTER", K.Lugar(norte, oeste, Minimap:GetWidth() / 2, raio, giro))
+        q.texto:SetText(K.perto and (m .. " m, já pode reviver") or (m .. " m"))
+        if K.perto then q.texto:SetTextColor(0.35, 1, 0.45) else q.texto:SetTextColor(1, 0.82, 0) end
+        q.texto:Show()
+    end
+    function K.Ver()
+        local alma = le(UnitIsGhost, "player") == true
+        if not alma then K.perto = false end
+        if alma and not K.quadro and Minimap then
+            local q = CreateFrame("Frame", nil, Minimap)
+            q:SetAllPoints(Minimap)
+            q:SetFrameLevel((Minimap:GetFrameLevel() or 0) + 6)
+            q.texto = q:CreateFontString(nil, "OVERLAY")
+            q.texto:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+            local falta = 0
+            q:SetScript("OnUpdate", function(_, dt)
+                falta = falta - dt
+                if falta <= 0 then falta = 0.2; if not pcall(K.Pintar, q) then q.texto:Hide() end end
+            end)
+            K.quadro = q
+        end
+        if K.quadro then K.quadro:SetShown(alma) end
+    end
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "CORPSE_IN_RANGE", "CORPSE_OUT_OF_RANGE" }) do pcall(ev.RegisterEvent, ev, e) end
+    function K.Evento(e)
+        if e == "CORPSE_IN_RANGE" then K.perto = true elseif e == "CORPSE_OUT_OF_RANGE" or e == "PLAYER_DEAD" or e == "PLAYER_UNGHOST" then K.perto = false end
+        pcall(K.Ver)
+    end
+    ev:SetScript("OnEvent", function(_, e) K.Evento(e) end)
+end

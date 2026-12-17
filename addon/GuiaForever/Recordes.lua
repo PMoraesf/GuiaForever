@@ -637,7 +637,7 @@ end
 ------------------------------------------------------------------------
 local ACAO_VALE = 3 * 86400       -- depois de 3 dias sem vender, larga o combinado: vende pelo preco do dia
 local ACAO_REPETE = 12 * 3600     -- o mesmo item nao avisa de novo antes disso
-local ACAO_LINHAS = 4
+local ACAO_COMPRAS, ACAO_LINHAS = 10, 12      -- as dez melhores, em ordem (pedido do Davi)
 local janelaAcao
 
 local function acoesDB()
@@ -671,7 +671,7 @@ function R.ListaAcoes()
     if Din and Din.Acoes then compras, ouro = Din.Acoes() end
     local n = 0
     for _, e in ipairs(compras) do
-        if n >= 3 or #lista >= ACAO_LINHAS then break end
+        if n >= ACAO_COMPRAS or #lista >= ACAO_LINHAS then break end
         -- Ja subiu (visto agora no Leilao ou por um amigo): passou a hora. E quem ja comprou nao compra mais.
         local atual = R.PrecoNovo(e.id, e.pague)
         if atual and atual <= e.pague and not R.AlvoAcao(e.id) then n = n + 1; lista[#lista + 1] = e end
@@ -827,7 +827,7 @@ function R.MostrarAcao(forcar)
     f.titulo:SetText("Mercado de Ações")
     if not forcar and not (f:IsShown() and f.pedido) then lista = { novo } end
     if #lista > 0 then
-        f.texto:SetText("Você tem " .. moedas(ouro or 0) .. ". Eu uso no máximo um quarto disso em cada item.")
+        f.texto:SetText("Você tem " .. moedas(ouro or 0) .. ". A melhor vem primeiro, e cada uma usa no máximo um quarto disso.")
         f.conselho:SetText("Se no Leilão estiver mais caro do que eu digo, não compre. Às vezes o preço não volta.")
     else
         local dias, pronto = 0, false

@@ -677,6 +677,26 @@ function It.LimparMarcas()
     for _, id in ipairs(sairam) do db[id] = nil end
 end
 
+-- A bolsa mudou: o que saiu dela por qualquer caminho (vendido, guardado, jogado fora, entregue) perde a marca na hora.
+-- Antes so limpava no comerciante, e o lupulo de uma missao do Davi voltou com o X de uma marca antiga (16/12/2026).
+-- Logo depois de entrar no mundo a bolsa ainda esta carregando e tudo parece zero: espera 10 segundos.
+local entrou
+function It.BolsaMudou(evento)
+    local hora = GetTime and GetTime() or 0
+    if evento == "PLAYER_ENTERING_WORLD" then
+        entrou = hora
+        if C_Timer then C_Timer.After(12, function() It.BolsaMudou() end) end
+    elseif entrou and hora - entrou >= 10 and next(lixoDB()) then It.LimparMarcas() end
+end
+
+-- Item que uma missao do diario ainda pede (a marca de lixo nao vale para ele).
+function It.PedidoPorMissao(id)
+    local okN, nome = pcall(C_Item.GetItemNameByID, id)
+    if not okN or type(nome) ~= "string" or secreto(nome) then return false end
+    local okM, m = pcall(It.ItensDeMissao)
+    return okM and m and m[nome] ~= nil or false
+end
+
 function It.EhLixo(id)
     return id ~= nil and lixoDB()[id] == true
 end
@@ -1830,7 +1850,7 @@ function It.PintarMarcas()
             local ok, d = pcall(C_Container.GetContainerItemInfo, bolsa, espaco)
             id = ok and type(d) == "table" and d.itemID or nil
         end
-        local marcado = id and It.EhLixo(id)
+        local marcado = id and It.EhLixo(id) and not It.PedidoPorMissao(id)
         if marcado and not b.guiaLixo then
             b.guiaLixo = b:CreateTexture(nil, "OVERLAY", nil, 7)
             b.guiaLixo:SetSize(14, 14)
@@ -2057,7 +2077,7 @@ function It.InstalarLixo()
     end
     local ev = CreateFrame("Frame")
     for _, nome in ipairs({ "BAG_UPDATE_DELAYED", "BAG_OPEN", "PLAYER_ENTERING_WORLD" }) do pcall(ev.RegisterEvent, ev, nome) end
-    ev:SetScript("OnEvent", pedirPintura)
+    ev:SetScript("OnEvent", function(_, evento) pcall(It.BolsaMudou, evento); pedirPintura() end)
     local function aoMostrar(q) if q and q.HookScript then pcall(q.HookScript, q, "OnShow", pedirPintura) end end
     aoMostrar(_G.ContainerFrameCombinedBags)
     for k = 1, (NUM_CONTAINER_FRAMES or 13) do aoMostrar(_G["ContainerFrame" .. k]) end
