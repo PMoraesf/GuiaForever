@@ -857,6 +857,164 @@ do
 
     local sujo = true
     function C.MarcarSujo() sujo = true end
+
+    -- Treinadores e vendedores de material no mapa: um botao, e a pessoa escolhe quem quer ver (ideia do Davi).
+    -- A bandeirinha e a mesma que o guarda da cidade poe no mapa, e o clique da o caminho (ideia da Lara).
+    C.COLETA = { { 1, "Herborismo" }, { 2, "Mineração" }, { 3, "Esfolamento" }, { 4, "Pesca" } }
+    C.OFICIO = { { 10, "Alfaiataria" }, { 5, "Alquimia" }, { 9, "Couraria" }, { 11, "Culinária" }, { 7, "Encantamento" }, { 8, "Engenharia" }, { 6, "Ferraria" }, { 12, "Primeiros Socorros" } }
+    C.CLASSES = { { 28, "Bruxo" }, { 23, "Caçador" }, { 29, "Druida" }, { 21, "Guerreiro" }, { 24, "Ladino" }, { 27, "Mago" }, { 22, "Paladino" }, { 25, "Sacerdote" }, { 26, "Xamã" }, { 30, "Mestre de armas" } }
+    local LOJA = 50                              -- codigo da profissao + 50 = vende o material dela
+    local nomeCod = {}
+    for _, l in ipairs({ C.COLETA, C.OFICIO, C.CLASSES }) do for _, x in ipairs(l) do nomeCod[x[1]] = x[2] end end
+    local function escolhas()
+        MagoGuiaCharDB = MagoGuiaCharDB or {}
+        local e = MagoGuiaCharDB.npcsMapa
+        if type(e) ~= "table" then e = {} MagoGuiaCharDB.npcsMapa = e end
+        return e
+    end
+    function C.VendoNPC(cod) return escolhas()[cod] == true end
+    function C.VerNPC(cod) local e = escolhas() e[cod] = not e[cod] or nil sujo = true end
+    function C.LimparNPCs() local e = escolhas() for k in pairs(e) do if k ~= "semLoja" then e[k] = nil end end sujo = true end
+    local npcs
+    local function lerNPCs()
+        if npcs then return npcs end
+        lerMissoes()
+        npcs = {}
+        for n, lado, faz in ((ns.CAMINHOS and ns.CAMINHOS.npcs) or ""):gmatch("(%d+),(%d),([%d:%.]+)") do
+            local o = { n = tonumber(n), lado = tonumber(lado), faz = {} }
+            for cod, ate in faz:gmatch("(%d+):?(%d*)") do o.faz[tonumber(cod)] = tonumber(ate) or 0 end
+            if quem[o.n] then npcs[#npcs + 1] = o end
+        end
+        return npcs
+    end
+    -- Quem a pessoa pediu para ver dentro deste quadro.
+    function C.NPCs(q)
+        local e, r = escolhas(), {}
+        local quer = {}
+        for k in pairs(e) do if type(k) == "number" then quer[#quer + 1] = k end end
+        if #quer == 0 then return r end
+        table.sort(quer)
+        local lado = UnitFactionGroup("player") == "Horde" and 2 or 1
+        for _, c in ipairs(lerNPCs()) do
+            local o = quem[c.n]
+            if o.cont == q.cont and (c.lado == 0 or c.lado == lado) then
+                local ensina, vende
+                for _, cod in ipairs(quer) do
+                    if c.faz[cod] then ensina = ensina or {} ensina[#ensina + 1] = { cod, c.faz[cod] } end
+                    if c.faz[cod + LOJA] and not e.semLoja then vende = vende or {} vende[#vende + 1] = cod end
+                end
+                if ensina or vende then
+                    local mx, my = C.NoMapa(q, o.x, o.y)
+                    if mx > 0.01 and mx < 0.99 and my > 0.01 and my < 0.99 then
+                        r[#r + 1] = { n = c.n, cont = o.cont, x = o.x, y = o.y, mx = mx, my = my, npc = o.npc, rua = o.rua, andar = o.andar, ensina = ensina, vende = vende }
+                    end
+                end
+            end
+        end
+        return r
+    end
+    -- As linhas da dica: quem e, o que ensina e ate onde, o que vende.
+    function C.TextoNPC(o)
+        local t = { nomeDe(o.npc) or (o.ensina and "Treinador" or "Vendedor") }
+        for _, x in ipairs(o.ensina or {}) do
+            local cod, ate = x[1], x[2]
+            if cod == 30 then t[#t + 1] = "Ensina a usar outras armas."
+            elseif cod > 20 then t[#t + 1] = "Treinador de " .. nomeCod[cod] .. (ate > 0 and ", só até o nível " .. ate or "") .. "."
+            else t[#t + 1] = "Ensina " .. nomeCod[cod] .. (ate > 0 and ", até " .. ate or "") .. "." end
+        end
+        if o.vende then
+            local l = {}
+            for _, cod in ipairs(o.vende) do l[#l + 1] = nomeCod[cod] end
+            t[#t + 1] = "Vende material de " .. table.concat(l, ", ") .. "."
+        end
+        if o.andar then t[#t + 1] = o.andar > 0 and "Fica mais alto que a rua." or "Fica mais baixo que a rua." end
+        return t
+    end
+    local function dicaNPC(b)
+        local o = b.o
+        if not (GameTooltip and o) then return end
+        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        for i, s in ipairs(C.TextoNPC(o)) do
+            if i == 1 then GameTooltip:AddLine(s, 1, 0.82, 0.35) else GameTooltip:AddLine(s, 1, 1, 1) end
+        end
+        if ns.Ligado("estrada") then
+            GameTooltip:AddLine(escolhido and escolhido.n == o.n and "Clique para apagar o caminho." or "Clique para ver o caminho até lá.", 1, 0.82, 0.35)
+        end
+        GameTooltip:Show()
+    end
+    local function marcaNPC(pai)
+        local b = CreateFrame("Button", nil, pai)
+        b:SetSize(20, 20)
+        b.img = b:CreateTexture(nil, "ARTWORK")
+        b.img:SetAllPoints()
+        b:SetScript("OnClick", function(self)
+            if not self.o or not ns.Ligado("estrada") then return end
+            C.Escolher(self.o)
+            dicaNPC(self)
+        end)
+        b:SetScript("OnEnter", dicaNPC)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        return b
+    end
+    local function figura(b, ensina)
+        local e, d, c, f = chama(C_Minimap and C_Minimap.GetPOITextureCoords, 7)      -- 7 = a bandeirinha do guarda
+        if ensina and e and d and c and f then
+            b.img:SetTexture("Interface\\Minimap\\POIIcons")
+            b.img:SetTexCoord(e, d, c, f)
+        else
+            b.img:SetTexture(ensina and "Interface\\Icons\\INV_Misc_Book_09" or "Interface\\Icons\\INV_Misc_Bag_10")
+            b.img:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        end
+    end
+    -- O menu e o do proprio jogo: clicar numa caixinha nao fecha, da para marcar varias.
+    function C.MenuNPC(_, raiz)
+        local function caixas(pai, lista)
+            for _, x in ipairs(lista) do pai:CreateCheckbox(x[2], C.VendoNPC, C.VerNPC, x[1]) end
+        end
+        raiz:CreateTitle("Quem você quer ver no mapa?")
+        local p = raiz:CreateButton("Profissões")
+        p:CreateTitle("Coleta")
+        caixas(p, C.COLETA)
+        p:CreateTitle("Ofício")
+        caixas(p, C.OFICIO)
+        caixas(raiz:CreateButton("Classes"), C.CLASSES)
+        raiz:CreateCheckbox("Mostrar também quem vende o material", function() return not escolhas().semLoja end,
+            function() local e = escolhas() e.semLoja = not e.semLoja or nil sujo = true end)
+        raiz:CreateButton("Limpar o mapa", C.LimparNPCs)
+    end
+    local function botaoNPC(rolo)
+        local b = CreateFrame("Button", nil, rolo)
+        C.botaoNPC = b
+        b:SetSize(32, 32)
+        b:SetPoint("TOPRIGHT", rolo, "TOPRIGHT", -6, -6)
+        b:SetFrameStrata("HIGH")
+        local aro = b:CreateTexture(nil, "BACKGROUND")
+        aro:SetAllPoints()
+        aro:SetColorTexture(0.05, 0.04, 0.03, 0.9)
+        local img = b:CreateTexture(nil, "ARTWORK")
+        img:SetPoint("TOPLEFT", 2, -2)
+        img:SetPoint("BOTTOMRIGHT", -2, 2)
+        img:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+        img:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local luz = b:CreateTexture(nil, "HIGHLIGHT")
+        luz:SetAllPoints(img)
+        luz:SetColorTexture(1, 0.85, 0.5, 0.25)
+        b:SetScript("OnClick", function(self)
+            if GameTooltip then GameTooltip:Hide() end
+            if MenuUtil and MenuUtil.CreateContextMenu then MenuUtil.CreateContextMenu(self, C.MenuNPC) end
+        end)
+        b:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:AddLine("Achar treinador ou vendedor", 1, 0.82, 0.35)
+            GameTooltip:AddLine("Clique e escolha a profissão ou a classe.", 1, 1, 1)
+            local algum = false
+            for k in pairs(escolhas()) do if type(k) == "number" then algum = true end end
+            if algum and C.npcsNaTela and #C.npcsNaTela == 0 then GameTooltip:AddLine("Dos que você escolheu, nenhum fica neste mapa. Abra o mapa de uma cidade ou de outra zona.", 0.8, 0.8, 0.8, true) end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    end
     local function ligarMapa()
         if C.mapa or not (WorldMapFrame and WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child) then return end
         local tela = WorldMapFrame.ScrollContainer.Child
@@ -864,6 +1022,8 @@ do
         C.mapa = q
         q:SetAllPoints(tela)
         q:SetFrameLevel((tela:GetFrameLevel() or 0) + 2100)
+        pcall(botaoNPC, WorldMapFrame.ScrollContainer)
+        local pessoas = {}
         local r, marcas, espera = riscos(q), {}, 0
         local mapa, quadro, escala, vi
         q:SetScript("OnShow", function() sujo = true end)
@@ -893,6 +1053,21 @@ do
                     b:Show()
                 end
                 for i = #C.naTela + 1, #marcas do marcas[i]:Hide() end
+                local ligado = ns.Ligado("npcs_mapa")
+                if C.botaoNPC then C.botaoNPC:SetShown(ligado and true or false) end
+                C.npcsNaTela = zona and quadro and ligado and C.NPCs(quadro) or {}
+                local roxa = {}
+                for _, o in ipairs(C.naTela) do roxa[o.n] = true end
+                for i, o in ipairs(C.npcsNaTela) do
+                    local b = pessoas[i] or marcaNPC(q)
+                    pessoas[i], b.o = b, o
+                    figura(b, o.ensina)
+                    b:SetScale(1 / e)
+                    b:ClearAllPoints()
+                    b:SetPoint("CENTER", q, "TOPLEFT", o.mx * w * e + (roxa[o.n] and 14 or 0), -o.my * h * e)   -- ao lado da exclamacao, se a mesma pessoa tem missao
+                    b:Show()
+                end
+                for i = #C.npcsNaTela + 1, #pessoas do pessoas[i]:Hide() end
             end
         end)
     end

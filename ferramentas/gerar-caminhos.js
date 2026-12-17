@@ -91,6 +91,10 @@ for (const q of j('quest')) {
   // id, nivel, nivel minimo, lado, classes, racas, repete, quem da, quem recebe, precisa antes (! = basta uma), lugar do objetivo
   linhasM.push([q.id, q.level || 0, q.min_level || 0, q.side || 0, q.classes || 0, q.races || 0, q.repeatable ? 1 : 0, [...new Set(a)].join('.'), [...new Set(b)].join('.'), (qualquer ? '!' : '') + [...new Set(p.map(x => x.pre))].join('.'), o].join(',').replace(/,+$/, ''));
 }
+// Treinadores e vendedores de material (npcs.txt, feito pelo gerar-npcs.py): entram na mesma lista de personagens.
+// numero do personagem, lado (0 os dois, 1 Alianca, 2 Horda), o que faz (codigo, e ":ate onde ensina")
+const npcsTxt = []; for (const l of ler('npcs.txt').split(/\r?\n/)) { const v = l.split(' '); if (v.length < 3 || !pos.has('n' + v[0])) continue; const k = 'n' + v[0]; if (!quem.has(k)) quem.set(k, quem.size + 1); npcsTxt.push([quem.get(k), v[1], v.slice(2).join('.')].join(',')); }
+console.log('treinadores e vendedores', npcsTxt.length);
 // Por qual rua se chega a cada personagem: a mais perto NA ALTURA dele. Sem isso o caminho acaba do outro lado da muralha ou no pe do barranco.
 // A altura da rua vem de quem esta parado em cima dela (ate 12 jardas) e corre pela propria rua ate 300 jardas: moveis e gente dentro de casa enganam menos.
 const DEN = {}; for (const c in saida.estradas) {
@@ -123,10 +127,11 @@ console.log('missoes', linhasM.length, 'com quem da', nIni, 'com lugar do objeti
 const L = ['', '-- CAMINHOS (gerado por ferramentas/gerar-caminhos.js)',
   '-- Estradas: Mapzeroth, (c) 2026 tr0tsky, licenca MIT, https://github.com/tr0tsky0/Mapzeroth',
   '-- Missoes: base aberta do Polestar (GPL-3.0), https://github.com/Polestar-Guides/polestar, com pfQuest (MIT), CMaNGOS, VMaNGOS, ForeverTDB, EG Link (CC BY 4.0) e QuestieDB',
+  '-- Treinadores e vendedores: Polestar (GPL-3.0) e CMaNGOS classic-db (GPL-2.0)',
   'ns.CAMINHOS = { estradas = {}, emendas = {} }'];
 for (const c in saida.estradas) { L.push(`ns.CAMINHOS.estradas[${c}] = "${saida.estradas[c]}"`, `ns.CAMINHOS.emendas[${c}] = "${saida.emendas[c]}"`); }
 // Metro entre Ventobravo e Altaforja: da porta de um lado a porta do outro, no ponto de rua mais perto.
 { const v = DEN[0].N.filter(q => Number.isInteger(q[0]) && Number.isInteger(q[1]) && novosPontos.has(q + '')), p = (x, y) => v.reduce((m, q) => Math.hypot(q[0] - x, q[1] - y) < Math.hypot(m[0] - x, m[1] - y) ? q : m); L.push(`ns.CAMINHOS.metro = { [0] = "${zz([p(-8361, 529), p(-4838, -1318)])}" }`); }
-L.push(`ns.CAMINHOS.quem = "${quemTxt}"`, `ns.CAMINHOS.missoes = "${linhasM.join(';')}"`, '-- FIM CAMINHOS', '');
+L.push(`ns.CAMINHOS.quem = "${quemTxt}"`, `ns.CAMINHOS.missoes = "${linhasM.join(';')}"`, `ns.CAMINHOS.npcs = "${npcsTxt.join(';')}"`, '-- FIM CAMINHOS', '');
 const arq = path.join(B, 'addon/GuiaForever/Dados.lua'); let t = fs.readFileSync(arq, 'utf8').replace(/\r?\n-- CAMINHOS \(gerado[\s\S]*?-- FIM CAMINHOS\r?\n/, '');
 const nl = t.includes('\r\n') ? '\r\n' : '\n'; fs.writeFileSync(arq, t.replace(/\s*$/, nl) + L.join(nl)); console.log('bloco', Math.round(L.join('\n').length / 1024), 'KB');

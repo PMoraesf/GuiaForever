@@ -679,11 +679,25 @@ function R.ListaAcoes()
     return lista, ouro
 end
 
+-- As melhores da Revenda que da para comprar agora (verdes e que cabem no bolso), no formato das linhas desta janela.
+function R.MelhoresRevendas(n)
+    local Din = ns.Dinheiro
+    local ok, todas = pcall(function() return Din.Revendas() end)
+    local lista = {}
+    for _, e in ipairs(ok and type(todas) == "table" and todas or {}) do
+        if #lista >= n then break end
+        if e.estado == "compre" and (e.ate or 0) >= 1 and e.sobra and e.lucro then
+            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate, pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate, lucro = e.lucro }
+        end
+    end
+    return lista
+end
+
 -- A pessoa viu a sugestao: vale o combinado.
 local function combinar(lista)
     local a = acoesDB()
     for _, e in ipairs(lista) do
-        if not e.vender then a.alvo[e.id] = { pague = e.pague, venda = e.venda, t = horaS(), tinha = R.Tenho(e.id) } end
+        if not e.vender and not e.revenda then a.alvo[e.id] = { pague = e.pague, venda = e.venda, t = horaS(), tinha = R.Tenho(e.id) } end
     end
 end
 
@@ -694,6 +708,10 @@ function R.FraseAcao(e)
     if e.vender then
         return "Anuncie " .. e.qtd .. "x " .. nome,
             "Por " .. moedas(e.venda) .. (e.qtd > 1 and " cada" or "") .. ". Você recebe |cff9fd67f" .. moedas(e.recebe) .. "|r, já sem a taxa."
+    end
+    if e.revenda then
+        return "Compre " .. e.qtd .. "x " .. nome .. " no comerciante",
+            "Custa " .. moedas(e.pague) .. (e.qtd > 1 and " cada" or "") .. ". Anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobra) .. "|r."
     end
     return "Compre " .. e.qtd .. "x " .. nome .. "  |cff9a9aa2(gasta " .. moedas(e.gasta) .. ")|r",
         "Pague até " .. moedas(e.pague) .. (e.qtd > 1 and " cada" or "") .. " e anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobra) .. "|r."
@@ -739,12 +757,15 @@ local function criarJanelaAcao()
         b.icone:SetSize(28, 28)
         b.icone:SetPoint("LEFT", 3, 0)
         b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        b.oque = E.texto(b, "GameFontHighlight", 340)
+        b.oque = E.texto(b, "GameFontHighlight", 285)
         b.oque:SetPoint("TOPLEFT", 38, -3)
         b.oque:SetWordWrap(false)
         b.conta = E.texto(b, "GameFontHighlightSmall", 340)
         b.conta:SetPoint("TOPLEFT", b.oque, "BOTTOMLEFT", 0, -2)
         b.conta:SetWordWrap(false)
+        b.lucro = E.texto(b, "GameFontNormal", 56, 0.62, 0.84, 0.5)      -- lucro em %, para comparar com a Revenda (pedido do Davi)
+        b.lucro:SetPoint("TOPRIGHT", -2, -3)
+        b.lucro:SetJustifyH("RIGHT")
         b:SetScript("OnClick", function(self)
             local L, Din = ns.Leilao, ns.Dinheiro
             local e = self.acao
@@ -768,7 +789,7 @@ local function criarJanelaAcao()
                 local okI, icone = pcall(C_Item.GetItemIconByID, e.id)
                 b.icone:SetTexture(okI and icone or 134400)
                 local oque, conta = R.FraseAcao(e)
-                b.oque:SetText(oque); b.conta:SetText(conta)
+                b.oque:SetText(oque); b.conta:SetText(conta); b.lucro:SetText(e.lucro and ("+" .. e.lucro .. "%") or "")
             end
         end
     end
@@ -825,10 +846,16 @@ function R.MostrarAcao(forcar)
     local f = janelaAcao
     f.icone:SetTexture("Interface\\Icons\\INV_Ingot_03")
     f.titulo:SetText("Mercado de Ações")
-    if not forcar and not (f:IsShown() and f.pedido) then lista = { novo } end
+    local pedida = forcar or (f:IsShown() and f.pedido)
+    if not pedida then lista = { novo } end
+    -- Se a Revenda rende mais, ela entra na conversa; sem compra boa, as tres melhores dela viram as linhas (ideia do Davi).
+    local revendas, melhor = pedida and R.MelhoresRevendas(3) or {}, nil
+    for _, e in ipairs(lista) do if not e.vender and (not melhor or e.lucro > melhor) then melhor = e.lucro end end
     if #lista > 0 then
+        local rev = revendas[1]
         f.texto:SetText("Você tem " .. moedas(ouro or 0) .. ". A melhor vem primeiro, e cada uma usa no máximo um quarto disso.")
-        f.conselho:SetText("Se no Leilão estiver mais caro do que eu digo, não compre. Às vezes o preço não volta.")
+        f.conselho:SetText("O preço costuma voltar no mesmo dia, mas nem sempre. Se no Leilão estiver mais caro do que eu digo, não compre."
+            .. ((rev and (not melhor or rev.lucro > melhor)) and ("\n|cffffd870A Revenda rende mais agora: " .. (Din.NomeItem(rev.id) or "um item") .. ", +" .. rev.lucro .. "%.|r") or ""))
     else
         local dias, pronto = 0, false
         for _, g in pairs((Din and Din.Giros and Din.Giros()) or {}) do
@@ -841,6 +868,10 @@ function R.MostrarAcao(forcar)
         elseif not pronto then
             f.texto:SetText("Faltam os preços novos.")
             f.conselho:SetText("Eles chegam de hora em hora. Dê /reload daqui a pouco.")
+        elseif #revendas > 0 then
+            f.texto:SetText("Nenhuma compra boa no Leilão agora: eu só mostro lucro de 30% ou mais.")
+            f.conselho:SetText("Enquanto isso, a Revenda rende. As melhores dela:")
+            lista = revendas
         else
             f.texto:SetText("Nada vale a pena comprar agora com o dinheiro que você tem.")
             f.conselho:SetText("Os preços mudam de hora em hora. Eu aviso quando aparecer algo bom.")
@@ -850,7 +881,7 @@ function R.MostrarAcao(forcar)
     for _, e in ipairs(lista) do
         local k = (e.vender and "v" or "c") .. e.id
         if not forcar and e == novo then R.AnotarAviso((R.FraseAcao(e)), e.vender) end
-        a.avisado[k] = agora
+        if not e.revenda then a.avisado[k] = agora end
     end
     for k, q in pairs(a.avisado) do if agora - q > 2 * 86400 then a.avisado[k] = nil end end
     f.Abrir(forcar, lista)
