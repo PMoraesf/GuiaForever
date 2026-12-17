@@ -42,10 +42,22 @@ jobs:
           else
             echo "Primeira vez: sem historico."
           fi
+          # Arquivo principal sumido (o GitHub falhou no meio do envio, 17/12/2026): volta pela copia em vez de recomecar do zero.
+          for f in historico.json giro.json; do
+            if ! grep -qx "$f" assets.txt && grep -qx "copia-$f" assets.txt; then
+              echo "Sem $f: usando a copia."
+              for t in 1 2 3; do gh release download dados -p "copia-$f" -D saida --clobber && break; sleep 10; done
+              mv "saida/copia-$f" "saida/$f"
+              test -s "saida/$f"
+            fi
+          done
           if grep -qx giro.json assets.txt; then
             # Mesmo cuidado do historico: sem o giro anterior, a conta da semana recomecaria do zero.
             for t in 1 2 3; do gh release download dados -p giro.json -D saida --clobber && break; sleep 10; done
             test -s saida/giro.json
+          elif [ -s saida/historico.json ] && [ ! -s saida/giro.json ]; then
+            echo "Tem historico mas nao tem giro nem copia: nao recomeca do zero sozinho."
+            exit 1
           fi
           if grep -qx anuncios.json.gz assets.txt; then
             # Anuncios da foto anterior: sem eles, so perde a conta de vendas desta hora (nao para tudo).
@@ -66,6 +78,10 @@ jobs:
             # tempo.txt por ultimo: os PCs dos amigos so baixam depois que o resto ja esta no ar.
             gh release upload dados saida/*.lua saida/historico.json saida/giro.json saida/anuncios.json.gz --clobber
             gh release upload dados saida/tempo.txt --clobber
+            # Copia de seguranca, enviada so depois que o principal chegou: se um envio falhar, o outro continua inteiro.
+            cp saida/historico.json saida/copia-historico.json
+            cp saida/giro.json saida/copia-giro.json
+            gh release upload dados saida/copia-historico.json saida/copia-giro.json --clobber
           else
             echo "Nada novo para publicar."
           fi
