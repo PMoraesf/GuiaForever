@@ -92,6 +92,8 @@ function resumir(lista, saida, mercadoria) {
     let soma = 0;
     x.p = l[l.length - 1][0];
     for (const [cada, qtd] of l) { soma += qtd; if (soma >= alvo) { x.p = cada; break; } }
+    x.qp = 0;                                   // unidades que da para comprar ate esse preco
+    for (const [cada, qtd] of l) if (cada <= x.p) x.qp += qtd;
     // Todos os anuncios entram: [id, qtd, preco, desde, faixa de tempo, expira-nao-antes-de (minutos)].
     if (mercadoria) x.lista = l.map(([cada, qtd, id, tl]) => [id, qtd, cada, null, TEMPO[tl] || null, null]);
   }
@@ -329,6 +331,7 @@ function atualizarGiro(g, precos, agora, vend, horas) {
     if (!x.merc) continue;
     const e = g[k] || (g[k] = { d: [] });
     delete e.u;
+    e.a = [x.p || x.min, x.qp || x.qm || 0];
     const b = balde(e);
     b[1] += x.min; b[2] += 1; b[3] += x.q; b[5] += x.qm || 0;
     if (Array.isArray(b[7])) b[7].push(x.p || x.min);
@@ -339,6 +342,7 @@ function atualizarGiro(g, precos, agora, vend, horas) {
     if (precos[k] && precos[k].merc) continue;
     const e = g[k];
     if (!e) continue;
+    delete e.a;
     const b = balde(e);
     b[4] += v.e; b[8] += v.c; b[6] += horas;
   }
@@ -356,6 +360,14 @@ function atualizarGiro(g, precos, agora, vend, horas) {
 //  emMinimo = unidades no preco minimo (media da semana).
 const precoDoDia = (b) => (Array.isArray(b[7]) ? (b[7].length ? mediana(b[7]) : null) : (typeof b[7] === "number" ? b[7] : null)) ?? b[1] / b[2];
 const diaMedido = (b) => b[9] === REGRA && b[6] >= HORAS_DIA_MEDIDO;
+// Mercado de Acoes: ":menorDia:maiorDia:agora:unidadesAteEssePreco". Menor e maior = entre os dias ja fechados
+// (o preco do meio de cada um). Vazio se faltam 2 dias fechados ou se o item nao esta no Leilao agora.
+const FOTOS_DIA_FECHADO = Number(process.env.FOTOS_DIA_FECHADO || 15);
+function faixaDosDias(d, a) {
+  const p = d.slice(0, -1).filter((b) => b[2] >= FOTOS_DIA_FECHADO).map(precoDoDia);
+  if (p.length < 2 || !a) return "";
+  return ":" + Math.round(Math.min(...p)) + ":" + Math.round(Math.max(...p)) + ":" + a[0] + ":" + a[1];
+}
 function textoGiro(g) {
   const partes = [];
   for (const k of Object.keys(g).map(Number).sort((a, b) => a - b)) {
@@ -369,7 +381,7 @@ function textoGiro(g) {
     const qmMedia = d.reduce((s, b) => s + b[5] / b[2], 0) / d.length;
     const pct = (v) => (qMedia > 0 ? Math.min(999, Math.round((v / qMedia) * 100)) : 0);
     partes.push(k + ":" + Math.round(normal) + ":" + pct(saidaDia) + ":" + d.length + ":" + Math.round(qmMedia)
-      + ":" + pct(saidaCerta) + ":" + medidos.length);
+      + ":" + pct(saidaCerta) + ":" + medidos.length + faixaDosDias(d, g[k].a));
   }
   return partes.join(",");
 }
