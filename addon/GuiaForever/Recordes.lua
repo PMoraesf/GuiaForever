@@ -631,76 +631,79 @@ function R.AvisarAltas(lista)
 end
 
 ------------------------------------------------------------------------
--- Mercado de Acoes: um item so, o que mais movimenta dinheiro no Leilao da sua casa.
--- Caiu 10% do preco normal: compre (revendendo no normal, ainda sobra lucro depois dos 5% do Leilao).
--- Subiu 10%: venda o que voce tem. Uma vez por dia o Guia confere se outro item passou a vender mais.
+-- Mercado de Acoes: o que comprar barato agora, quanto, e por quanto anunciar depois (a conta e de Din.Acao).
+-- Mostrou a sugestao, guarda o combinado: comprou, o Guia passa a dizer "anuncie por X" e a aba Vender usa esse preco.
+-- MagoGuiaDB.acoes = { alvo = { [id] = { pague, venda, t, tinha } }, avisado = { [id] = hora } }
 ------------------------------------------------------------------------
-R.ACAO_PASSO = 0.10       -- 10% abaixo ou acima do normal
-local ACAO_PRECO_MIN = 20  -- item muito barato: 10% nao vale o trabalho
-local ACAO_TROCA = 1.25    -- so troca de item se o novo movimentar 25% mais
+local ACAO_VALE = 3 * 86400       -- depois de 3 dias sem vender, larga o combinado: vende pelo preco do dia
+local ACAO_REPETE = 12 * 3600     -- o mesmo item nao avisa de novo antes disso
+local ACAO_LINHAS = 4
 local janelaAcao
 
--- Quanto o item movimenta: % do estoque que sai por dia x unidades no menor preco x preco normal.
-function R.NotaAcao(id, g)
-    if not g or not g.giro or g.dias < 5 or g.giro < 20 or g.normal < ACAO_PRECO_MIN or (g.emMinimo or 0) < 20 then return nil end
-    local Din = ns.Dinheiro
-    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
-    if not tab or not tab[id] or tab[id][2] < 3 then return nil end
-    return math.min(g.giro, 200) * g.emMinimo * g.normal
-end
-
--- Escolhe (ou confirma) o item. Devolve o item, e o anterior quando trocou.
-function R.EscolherAcao()
-    local Din = ns.Dinheiro
-    if not Din or not Din.Giros then return nil end
+local function acoesDB()
     MagoGuiaDB = MagoGuiaDB or {}
     local a = MagoGuiaDB.acoes
-    local hoje = math.floor(((GetServerTime and GetServerTime()) or 0) / 86400)
-    if a and a.dia == hoje and Din.Giro(a.id) then return a.id end
-    local melhor, nota = nil, 0
-    for id, g in pairs(Din.Giros()) do
-        local n = R.NotaAcao(id, g)
-        if n and (n > nota or (n == nota and melhor and id < melhor)) then melhor, nota = id, n end
-    end
-    if not melhor then return a and a.id or nil end
-    local atual = a and R.NotaAcao(a.id, Din.Giro(a.id))
-    local antes, primeira
-    if not a then
-        a = { id = melhor }
-        primeira = true
-    elseif a.id ~= melhor and (not atual or nota > atual * ACAO_TROCA) then
-        antes = a.id
-        a = { id = melhor }
-    end
-    a.dia = hoje
-    MagoGuiaDB.acoes = a
-    return a.id, antes, primeira
+    if type(a) ~= "table" or type(a.alvo) ~= "table" then a = { alvo = {}, avisado = {} }; MagoGuiaDB.acoes = a end
+    return a
+end
+local function horaS() return (GetServerTime and GetServerTime()) or 0 end
+
+-- Preco de venda combinado de um item que a pessoa comprou (nil se nao comprou).
+function R.AlvoAcao(id)
+    if ns.Ligado and not ns.Ligado("acoes") then return nil end
+    local x = id and acoesDB().alvo[id]
+    if x and horaS() - x.t < ACAO_VALE and R.Tenho(id) > x.tinha then return x.venda end
 end
 
--- Situacao do item agora: "compre", "venda", "espere" (ou nil sem dados).
-function R.SituacaoAcao(id)
+-- O que fazer agora: primeiro anunciar o que ja comprou, depois as compras que cabem no bolso.
+function R.ListaAcoes()
     local Din = ns.Dinheiro
-    local g = Din and Din.Giro and Din.Giro(id)
-    local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
-    if not g or not tab or not tab[id] then return nil end
-    local preco, deQuem = R.PrecoNovo(id, tab[id][1])
-    if not preco or preco <= 0 then return nil end
-    local s = { id = id, preco = preco, normal = g.normal, de = deQuem, tem = R.Tenho(id) }
-    s.var = preco / g.normal - 1
-    s.lucro = math.floor(g.normal * 0.95) - preco
-    -- Desconto por faixa: item barato precisa de diferenca maior (nunca menos que 10%).
-    s.passo = math.max(R.ACAO_PASSO, Din.DescontoExigido and Din.DescontoExigido(g.normal) or 0)
-    if s.var <= -s.passo and s.lucro > 0 then s.sinal = "compre"
-    elseif s.var >= s.passo then s.sinal = "venda"
-    else s.sinal = "espere" end
-    return s
+    local a, lista, agora = acoesDB(), {}, horaS()
+    for id, x in pairs(a.alvo) do
+        local tem = R.Tenho(id) - x.tinha
+        if agora - x.t >= ACAO_VALE then a.alvo[id] = nil
+        elseif tem > 0 then
+            lista[#lista + 1] = { id = id, vender = true, qtd = tem, venda = x.venda, recebe = math.floor(x.venda * tem * 0.95) }
+        end
+    end
+    table.sort(lista, function(x, y) if x.recebe ~= y.recebe then return x.recebe > y.recebe end return x.id < y.id end)
+    local compras, ouro = {}, 0
+    if Din and Din.Acoes then compras, ouro = Din.Acoes() end
+    local n = 0
+    for _, e in ipairs(compras) do
+        if n >= 3 or #lista >= ACAO_LINHAS then break end
+        -- Ja subiu (visto agora no Leilao ou por um amigo): passou a hora. E quem ja comprou nao compra mais.
+        local atual = R.PrecoNovo(e.id, e.pague)
+        if atual and atual <= e.pague and not R.AlvoAcao(e.id) then n = n + 1; lista[#lista + 1] = e end
+    end
+    return lista, ouro
+end
+
+-- A pessoa viu a sugestao: vale o combinado.
+local function combinar(lista)
+    local a = acoesDB()
+    for _, e in ipairs(lista) do
+        if not e.vender then a.alvo[e.id] = { pague = e.pague, venda = e.venda, t = horaS(), tinha = R.Tenho(e.id) } end
+    end
+end
+
+-- As duas frases da linha.
+function R.FraseAcao(e)
+    local Din = ns.Dinheiro
+    local nome = (Din and Din.NomeItem and Din.NomeItem(e.id)) or ("item " .. tostring(e.id))
+    if e.vender then
+        return "Anuncie " .. e.qtd .. "x " .. nome,
+            "Por " .. moedas(e.venda) .. (e.qtd > 1 and " cada" or "") .. ". Você recebe |cff9fd67f" .. moedas(e.recebe) .. "|r, já sem a taxa."
+    end
+    return "Compre " .. e.qtd .. "x " .. nome .. "  |cff9a9aa2(gasta " .. moedas(e.gasta) .. ")|r",
+        "Pague até " .. moedas(e.pague) .. (e.qtd > 1 and " cada" or "") .. " e anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobra) .. "|r."
 end
 
 local function criarJanelaAcao()
     local E = ns.Janela and ns.Janela.estilo
     if not E then return nil end
     local f = CreateFrame("Button", "GuiaForeverAcoes", UIParent)
-    f:SetSize(380, 66)
+    f:SetSize(400, 66)
     f:SetPoint("TOP", UIParent, "TOP", 0, -212)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
@@ -727,30 +730,66 @@ local function criarJanelaAcao()
     f.texto:SetPoint("TOPLEFT", f.titulo, "BOTTOMLEFT", 0, -3)
     f.conselho = E.texto(f, "GameFontHighlightSmall", 310)
     f.conselho:SetPoint("TOPLEFT", f.texto, "BOTTOMLEFT", 0, -3)
-    f.hist = E.texto(f, "GameFontHighlightSmall", 310)
-    f.hist:SetPoint("TOPLEFT", f.conselho, "BOTTOMLEFT", 0, -10)
+    -- Uma linha por item: icone, o que fazer e quanto sobra. Com o Leilao aberto, clicar abre o item la.
+    f.linhas = {}
+    for k = 1, ACAO_LINHAS do
+        local b = CreateFrame("Button", nil, f)
+        b:SetSize(380, 34)
+        b.icone = b:CreateTexture(nil, "ARTWORK")
+        b.icone:SetSize(28, 28)
+        b.icone:SetPoint("LEFT", 3, 0)
+        b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        b.oque = E.texto(b, "GameFontHighlight", 340)
+        b.oque:SetPoint("TOPLEFT", 38, -3)
+        b.oque:SetWordWrap(false)
+        b.conta = E.texto(b, "GameFontHighlightSmall", 340)
+        b.conta:SetPoint("TOPLEFT", b.oque, "BOTTOMLEFT", 0, -2)
+        b.conta:SetWordWrap(false)
+        b:SetScript("OnClick", function(self)
+            local L, Din = ns.Leilao, ns.Dinheiro
+            local e = self.acao
+            local abrir = e and L and L.CliqueNoLeilao and L.CliqueNoLeilao(Din and Din.NomeItem(e.id), e.id, e.pague or e.venda)
+            if abrir then abrir() elseif ns.Dizer then ns.Dizer("Abra o Leilão e clique de novo: eu mostro o item lá.") end
+        end)
+        b:Hide()
+        f.linhas[k] = b
+    end
+    f.hist = E.texto(f, "GameFontHighlightSmall", 370)
     f.hist:SetSpacing(3)
-    f.fechar = E.texto(f, "GameFontDisableSmall", 310)
+    f.fechar = E.texto(f, "GameFontDisableSmall", 370)
     f.fechar:SetText("Clique aqui para fechar.")
-    -- Altura conforme o texto.
-    f.Ajustar = function()
-        local h = 0
-        for _, fs in ipairs({ f.titulo, f.texto, f.conselho, f.hist, f.fechar }) do
-            if fs ~= f.hist or f.pedido then
-                local a = fs:GetStringHeight()
-                h = h + 3 + (type(a) == "number" and a or 12)
+    -- lista: as linhas de agora. Depois posiciona tudo de cima para baixo, pela altura de cada texto.
+    f.Linhas = function(lista)
+        for k, b in ipairs(f.linhas) do
+            local e = lista and lista[k]
+            b.acao = e
+            b:SetShown(e and true or false)
+            if e then
+                local okI, icone = pcall(C_Item.GetItemIconByID, e.id)
+                b.icone:SetTexture(okI and icone or 134400)
+                local oque, conta = R.FraseAcao(e)
+                b.oque:SetText(oque); b.conta:SetText(conta)
             end
         end
-        f:SetHeight(math.max(54, h + 17 + (f.pedido and 14 or 0)))
     end
-    -- pedido = a pessoa abriu: mostra tambem os ultimos avisos e fica ate clicar. Sozinha: so o conselho, por 15 s.
+    f.Ajustar = function()
+        local function alt(fs) local a = fs:GetStringHeight(); return type(a) == "number" and a or 12 end
+        local y = math.max(50, 8 + alt(f.titulo) + 3 + alt(f.texto) + 3 + alt(f.conselho) + 6)
+        for _, b in ipairs(f.linhas) do
+            if b.acao then b:ClearAllPoints(); b:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y); y = y + 36 end
+        end
+        if f.pedido then f.hist:ClearAllPoints(); f.hist:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(y + 8)); y = y + 8 + alt(f.hist) end
+        f.fechar:ClearAllPoints()
+        f.fechar:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -(y + 6))
+        f:SetHeight(y + 6 + alt(f.fechar) + 9)
+    end
+    -- pedido = a pessoa abriu: mostra tambem os ultimos avisos e fica ate clicar. Sozinha: so a sugestao, por 15 s.
     f.pedido, f.vez, f.arrastou = false, 0, false
-    f.Abrir = function(pedido)
+    f.Abrir = function(pedido, lista)
         f.pedido = pedido or (f:IsShown() and f.pedido) or false
         f.vez = f.vez + 1
+        f.Linhas(lista)
         if f.pedido then f.hist:SetText(R.TextoAvisos()); f.hist:Show() else f.hist:Hide() end
-        f.fechar:ClearAllPoints()
-        f.fechar:SetPoint("TOPLEFT", f.pedido and f.hist or f.conselho, "BOTTOMLEFT", 0, f.pedido and -10 or -3)
         pcall(f.Ajustar)
         f:Show()
         if not f.pedido and C_Timer then
@@ -766,84 +805,56 @@ local function criarJanelaAcao()
     return f
 end
 
--- Mostra a janela do Mercado de Acoes. forcar = pedido da pessoa (/guia acoes): mostra sempre e fica ate clicar.
--- Sozinho: so quando o sinal muda (ou anda mais 10% na mesma direcao) e na troca de item.
+-- Mostra a janela do Mercado de Acoes. forcar = pedido da pessoa: mostra sempre e fica ate clicar.
+-- Sozinha: so quando aparece algo novo para comprar ou para anunciar (cada item, uma vez a cada 12 horas).
 function R.MostrarAcao(forcar)
-    local id, antes, primeira = R.EscolherAcao()
     local Din = ns.Dinheiro
-    local function nomeDe(i) return (Din and Din.NomeItem and Din.NomeItem(i)) or ("item " .. tostring(i)) end
-    if not id then
-        if forcar then
-            local dias = 0
-            for _, g in pairs((Din and Din.Giros and Din.Giros()) or {}) do if (g.dias or 0) > dias then dias = g.dias end end
-            -- Pedido pela pessoa: abre a janela de sempre (antes so escrevia no chat e parecia que nao funcionou).
-            janelaAcao = janelaAcao or criarJanelaAcao()
-            if janelaAcao then
-                janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
-                janelaAcao.titulo:SetText("Ainda estou juntando preços")
-                janelaAcao.texto:SetText("Já tenho " .. dias .. " de 5 dias de Leilão.")
-                janelaAcao.conselho:SetText("Com 5 dias, escolho o melhor item e aviso quando comprar e vender.")
-                janelaAcao.Abrir(true)
-            elseif ns.Dizer then
-                ns.Dizer("Mercado de Ações: " .. dias .. " de 5 dias de Leilão guardados. Com 5 dias o Guia escolhe o item e começa a avisar.")
-            end
-        end
+    local lista, ouro = R.ListaAcoes()
+    local a, agora, novo = acoesDB(), horaS(), nil
+    for _, e in ipairs(lista) do
+        local k = (e.vender and "v" or "c") .. e.id
+        if not novo and agora - (a.avisado[k] or -ACAO_REPETE) >= ACAO_REPETE then novo = e end
+    end
+    if not forcar and not novo then
+        -- Janela aberta pela pessoa: acompanha os precos novos.
+        if janelaAcao and janelaAcao:IsShown() and janelaAcao.pedido then combinar(lista); janelaAcao.Abrir(true, lista) end
         return false
     end
-    local s = R.SituacaoAcao(id)
-    if not s then
-        if not forcar then return false end
-        janelaAcao = janelaAcao or criarJanelaAcao()
-        if not janelaAcao then return false end
-        janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Ingot_03")
-        janelaAcao.titulo:SetText("Estou de olho em " .. nomeDe(id))
-        janelaAcao.texto:SetText("Não há nenhum à venda no Leilão agora.")
-        janelaAcao.conselho:SetText("Eu aviso quando valer a pena comprar ou vender.")
-        janelaAcao.Abrir(true)
-        return true
-    end
-    local a = MagoGuiaDB.acoes
-    local avisar = forcar or antes ~= nil or primeira
-    if s.sinal == "espere" then
-        a.sinal, a.preco = nil, nil
-    elseif a.sinal ~= s.sinal then
-        a.sinal, a.preco = s.sinal, s.preco
-        if s.sinal == "compre" or s.tem > 0 then avisar = true end
-    elseif (s.sinal == "compre" and s.preco <= a.preco * (1 - s.passo))
-        or (s.sinal == "venda" and s.preco >= a.preco * (1 + s.passo)) then
-        a.preco = s.preco
-        if s.sinal == "compre" or s.tem > 0 then avisar = true end
-    end
-    if not avisar then return false end
     janelaAcao = janelaAcao or criarJanelaAcao()
     if not janelaAcao then return false end
-    local okI, icone = pcall(C_Item.GetItemIconByID, id)
-    janelaAcao.icone:SetTexture(okI and icone or 134400)
-    local nomeA = nomeDe(id)
-    local plural = R.NoPlural(nomeA)
-    local t, c
-    if s.sinal == "compre" then
-        t = "Compre " .. nomeA
-        c = "Revendendo no preço normal, você lucra |cff9fd67f" .. moedas(s.lucro) .. "|r em cada um, já sem a taxa do Leilão."
-    elseif s.sinal == "venda" and s.tem > 0 then
-        t = "Venda " .. nomeA
-        c = "Vendendo " .. (s.tem == 1 and "a unidade que você tem" or ("as " .. s.tem .. " unidades que você tem")) .. ", você recebe |cff9fd67f" .. moedas(math.floor(s.preco * s.tem * 0.95)) .. "|r."
-    elseif s.sinal == "venda" then
-        t = nomeA .. (plural and " estão caros agora" or " está caro agora")
-        c = "Espere o preço voltar ao normal para comprar."
+    local f = janelaAcao
+    f.icone:SetTexture("Interface\\Icons\\INV_Ingot_03")
+    f.titulo:SetText("Mercado de Ações")
+    if not forcar and not (f:IsShown() and f.pedido) then lista = { novo } end
+    if #lista > 0 then
+        f.texto:SetText("Você tem " .. moedas(ouro or 0) .. ". Eu uso no máximo um quarto disso em cada item.")
+        f.conselho:SetText("Se no Leilão estiver mais caro do que eu digo, não compre. Às vezes o preço não volta.")
     else
-        t = "Estou de olho em " .. nomeA
-        c = "O preço está perto do normal. Eu aviso quando valer a pena comprar ou vender."
+        local dias, pronto = 0, false
+        for _, g in pairs((Din and Din.Giros and Din.Giros()) or {}) do
+            if (g.dias or 0) > dias then dias = g.dias end
+            if g.menorDia then pronto = true end
+        end
+        if dias < 5 then
+            f.texto:SetText("Ainda estou juntando preços: já tenho " .. dias .. " de 5 dias de Leilão.")
+            f.conselho:SetText("Depois eu digo o que comprar, quanto e por quanto vender.")
+        elseif not pronto then
+            f.texto:SetText("Faltam os preços novos.")
+            f.conselho:SetText("Eles chegam de hora em hora. Dê /reload daqui a pouco.")
+        else
+            f.texto:SetText("Nada vale a pena comprar agora com o dinheiro que você tem.")
+            f.conselho:SetText("Os preços mudam de hora em hora. Eu aviso quando aparecer algo bom.")
+        end
     end
-    if antes then c = "Antes eu acompanhava " .. nomeDe(antes) .. ". " .. c end
-    janelaAcao.titulo:SetText(t)
-    janelaAcao.texto:SetText("Agora custa " .. moedas(s.preco) .. ", e o normal é " .. moedas(s.normal) .. ".")
-    janelaAcao.conselho:SetText(c)
-    if not forcar and s.sinal ~= "espere" then R.AnotarAviso(t .. ", a " .. moedas(s.preco) .. " (normal " .. moedas(s.normal) .. ")", s.sinal == "venda") end
-    janelaAcao.Abrir(forcar)
-    if not forcar then
-        if PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
+    combinar(lista)
+    for _, e in ipairs(lista) do
+        local k = (e.vender and "v" or "c") .. e.id
+        if not forcar and e == novo then R.AnotarAviso((R.FraseAcao(e)), e.vender) end
+        a.avisado[k] = agora
     end
+    for k, q in pairs(a.avisado) do if agora - q > 2 * 86400 then a.avisado[k] = nil end end
+    f.Abrir(forcar, lista)
+    if not forcar and PlaySound and (not ns.Ligado or ns.Ligado("alta_som")) then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 12867) end
     return true
 end
 
@@ -858,7 +869,7 @@ function R.AlternarAcao()
         janelaAcao.icone:SetTexture("Interface\\Icons\\INV_Ingot_03")
         janelaAcao.titulo:SetText("Mercado de Ações desligado")
         janelaAcao.texto:SetText("Clique na engrenagem da caixinha e ligue no grupo Avisos.")
-        janelaAcao.conselho:SetText("Eu escolho o item que mais vende e aviso quando comprar e vender.")
+        janelaAcao.conselho:SetText("Eu digo o que comprar barato, quanto, e por quanto vender.")
         janelaAcao.Abrir(true)
         return true
     end

@@ -449,7 +449,7 @@ function J.Criar()
     -- Cinco botoes, nesta ordem (pedidos do Davi): pergaminho (Revenda), moeda (precos), barra de ouro
     -- (Mercado de Acoes), engrenagem e fechar. A lista vai da direita para a esquerda.
     local BOTOES_PRECO = {
-        { "acoes", "Interface\\Icons\\INV_Ingot_03", "Mercado de Ações", "O item que mais vende no Leilão, quando comprar e vender, e os últimos avisos de preço." },
+        { "acoes", "Interface\\Icons\\INV_Ingot_03", "Mercado de Ações", "O que comprar barato no Leilão, quanto e por quanto vender, e os últimos avisos de preço." },
         { "pesquisa", "Interface\\Icons\\INV_Misc_Coin_01", "Preços do Leilão", "Procure um item, veja preços por tipo e as receitas que faltam." },
         { "revenda", "Interface\\Icons\\INV_Scroll_03", "Revenda", "O que comprar no comerciante para vender com lucro no Leilão." },
     }

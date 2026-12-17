@@ -137,6 +137,9 @@ function Din.Giro(id)
                 if med then
                     e.diasMedidos = tonumber(med)
                     if e.diasMedidos < DIAS_MEDIDOS_MINIMOS then e.giro = nil else e.giroCerto = tonumber(gc) end
+                    -- Mercado de Acoes: menor e maior dia, preco de agora e unidades a venda ate esse preco.
+                    local me, ma, ag, un = string.match(rest, "^:%d+:%d+:(%d+):(%d+):(%d+):(%d+)")
+                    if me then e.menorDia, e.maiorDia, e.agora, e.baratas = tonumber(me), tonumber(ma), tonumber(ag), tonumber(un) end
                 end
                 giroTab[tonumber(i)] = e
             end
@@ -894,6 +897,38 @@ function Din.Revendas(por, menor)
         return a.id < b.id
     end)
     return lista
+end
+
+-- Mercado de Acoes: o que comprar barato agora para vender daqui a pouco. Regra tirada dos precos reais (16/12/2026):
+-- so item que vende o estoque todo mais de uma vez por dia e de preco estavel, abaixo ate do dia mais barato; e a venda
+-- e no MEIO do caminho da volta. Escolhida numa casa e conferida na outra: 8 de 10 chegaram no preco da venda no mesmo dia.
+-- Esperar o preco normal, como era antes, so dava certo em 4 de 10; item de mais de 1 ouro, em 3 de 10: fica de fora.
+Din.ACAO_GIRO, Din.ACAO_FAIXA, Din.ACAO_MIN, Din.ACAO_MAX, Din.ACAO_SOBRA = 150, 1.25, 20, 10000, 0.05
+Din.ACAO_OURO = 0.25       -- no maximo 1/4 do dinheiro em cada item
+function Din.Acao(id, ouro)
+    local g = Din.Giro(id)
+    if not g or not g.menorDia or not g.giro or g.dias < DIAS_MINIMOS or g.giro < Din.ACAO_GIRO then return nil end
+    if Din.LojaVende(id) then return nil end      -- o comerciante vende sempre ao mesmo preco: isso e a Revenda
+    if g.normal < Din.ACAO_MIN or g.normal > Din.ACAO_MAX or g.menorDia <= 0 or g.agora <= 0 then return nil end
+    if g.maiorDia > g.menorDia * Din.ACAO_FAIXA or g.agora > g.menorDia * (1 - Din.DescontoExigido(g.normal)) then return nil end
+    local venda = math.floor(g.agora + (g.menorDia - g.agora) / 2)
+    local sobra = math.floor(Din.Liquido(venda) - Din.Deposito(id, Din.PrecoNPC(id) or 0) - g.agora)
+    if sobra < math.max(1, g.agora * Din.ACAO_SOBRA) then return nil end
+    -- Metade das vendas certas de um dia (as outras pessoas tambem anunciam), o que existe a esse preco e o bolso.
+    local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
+    local qtd = math.min(porDia, g.baratas or 0, Din.REVENDA_MAX, math.floor((ouro or 0) * Din.ACAO_OURO / g.agora))
+    if qtd < 1 or sobra * qtd < LUCRO_MINIMO then return nil end
+    return { id = id, qtd = qtd, pague = g.agora, venda = venda, gasta = qtd * g.agora, sobra = sobra * qtd }
+end
+
+-- As melhores primeiro (a que mais sobra no total).
+function Din.Acoes()
+    local okO, ouro = chamar(GetMoney)
+    ouro = okO and type(ouro) == "number" and ouro or 0
+    local lista = {}
+    for id in pairs(Din.Giros()) do lista[#lista + 1] = Din.Acao(id, ouro) end
+    table.sort(lista, function(a, b) if a.sobra ~= b.sobra then return a.sobra > b.sobra end return a.id < b.id end)
+    return lista, ouro
 end
 
 -- Lucro de fabricar uma vez, com o preco de agora: venda no Leilao (ja sem os 5%) menos o custo de comprar

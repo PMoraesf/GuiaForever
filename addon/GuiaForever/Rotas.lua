@@ -602,6 +602,19 @@ do
         if not (cont and pos and limpo(pos.x) and limpo(pos.y)) then return nil end
         return { cont = cont, x = pos.x, y = pos.y }
     end
+    -- Dentro da area da missao o risco some (ideia do Davi). Quem sabe o tamanho da area e o proprio jogo.
+    -- Na beirada ele nao pisca: so volta a uns passos do ultimo ponto em que a pessoa esteve dentro.
+    C.FOLGA = 25
+    local area
+    function C.DentroDaArea(id, cont, x, y)
+        if chama(C_Minimap and C_Minimap.IsInsideQuestBlob, id) == true then
+            area = { id = id, cont = cont, x = x, y = y }
+            return true
+        end
+        if area and area.id == id and area.cont == cont and dist(x, y, area.x, area.y) < C.FOLGA then return true end
+        area = nil
+        return false
+    end
     function C.Alvo(cont, x, y)
         local id = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
         if id == 0 then id = nil end
@@ -622,7 +635,7 @@ do
                     end
                 end
                 if perto then return perto end
-            end
+            elseif C.DentroDaArea(id, cont, x, y) then return nil end
             local mapa, px, py = chama(C_QuestLog.GetNextWaypoint, id)
             local o = noMundo(mapa, px, py)
             if o then return o end

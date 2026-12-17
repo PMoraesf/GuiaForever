@@ -175,6 +175,9 @@ local function precoPara(item, v)
             como = "perto do preço normal (" .. moedas(normal) .. "): o mais barato de agora (" .. moedas(ref)
                 .. ") está bem abaixo e quebraria o mercado"
         end
+        -- Comprado pelo Mercado de Acoes: nao anuncia abaixo do preco de venda combinado (senao vendia no prejuizo).
+        local alvo = ns.Recordes and ns.Recordes.AlvoAcao and ns.Recordes.AlvoAcao(item.id)
+        if alvo and preco < alvo then preco, como = arredondar(alvo), "o preço de venda do Mercado de Ações" end
         return preco, como
     end
     local ref = precoDoArquivo(item)
@@ -2075,7 +2078,7 @@ end
 local function listaInteresses()
     local ids, ja = {}, {}
     local function por(id) if id and not ja[id] and #ids < MAX_INTERESSE then ja[id] = true; ids[#ids + 1] = id end end
-    if ns.Ligado and ns.Ligado("acoes") and MagoGuiaDB and MagoGuiaDB.acoes then por(MagoGuiaDB.acoes.id) end
+    if ns.Ligado and ns.Ligado("acoes") then for id in pairs(MagoGuiaDB and MagoGuiaDB.acoes and MagoGuiaDB.acoes.alvo or {}) do por(id) end end
     if not ns.Ligado or ns.Ligado("alta_aviso") then for _, id in ipairs(L.MeusMateriais()) do por(id) end end
     if ns.Ligado("precos_todos") or ns.Ligado("precos_grupo") then
         local agora = GetTime()
@@ -2556,16 +2559,21 @@ local function abaProf()
             local certo = x.vendaCerta or (x.daPonto and x.certo)
             local sobra = x.daPonto and x.ganho or x.lucro
             local parado = x.parados and #x.parados > 0
+            -- A porcentagem aparece sempre (ideia do Davi); sem venda medida ela vem amarela, com "se vender".
+            local pct = sobra >= 1 and (x.custo or 0) > 0 and ("+" .. math.floor(sobra / x.custo * 100 + 0.5) .. "% ") or nil
+            local dica = dicaReceita(x)
+            if pct and not certo then dica[#dica + 1] = AMARELO .. "O lucro ainda é estimativa, pelo preço dos anúncios.|r" end
             linha({
                 icone = iconeItem(x.r.item), itemID = x.r.item,
+                clique = L.CliqueNoLeilao(ns.Dinheiro.NomeItem(x.r.item) or x.nome, x.r.item, nil, dica),
                 nome = x.nome,
                 sub = (parado and (VERDE .. "Aproveita: " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material seu") .. "|r"))
                     or (not x.sabe and (AMARELO .. "Aprenda antes no instrutor|r"))
                     or (((x.pode or 0) > 0) and (VERDE .. "Você já pode fazer " .. x.pode .. "|r"))
                     or (CINZA .. matsCurto(x) .. "|r"),
                 valor = (certo and VERDE or AMARELO) .. (sobra >= 1 and ("+" .. moedas(sobra)) or "se paga") .. "|r",
-                valor2 = not certo and (AMARELO .. "se vender|r") or x.daPonto and "e dá ponto" or x.margem and ("+" .. x.margem .. "% de lucro") or "de lucro",
-                dica = dicaReceita(x),
+                valor2 = not certo and (AMARELO .. (pct or "") .. "se vender|r") or x.daPonto and ((pct or "") .. "e dá ponto") or ((pct or "") .. "de lucro"),
+                dica = dica,
             })
         end
     end
@@ -2708,12 +2716,16 @@ local function abaAnuncios()
                     .. moedas(x.cada) .. ". Quem compra leva o mais barato primeiro.",
                     "Baixar preço cancela o seu anúncio (o Leilão cobra a taxa de cancelar) e o item volta pelo correio. "
                     .. "Anuncie de novo pela aba Vender: sai logo abaixo do mais barato." }
+                d.clique = L.CliqueNoLeilao(x.nome, x.id, x.outros, d.dica)
                 baratos[#baratos + 1] = d
             else
                 d.sub = aberto and (x.viu and (VERDE .. "O seu é o mais barato|r") or "Vendo o preço de agora...")
                     or (x.outros and ("Era o mais barato") or "Abra o Leilão para conferir")
                 d.valor = moedas(x.cada)
                 d.valor2 = x.qtd > 1 and "cada um" or ""
+                d.dica = {}
+                d.clique = L.CliqueNoLeilao(x.nome, x.id, x.cada, d.dica)
+                if not d.clique then d.dica = nil end
                 certos[#certos + 1] = d
             end
         end
@@ -2785,10 +2797,20 @@ function L.Atualizar()
 end
 
 -- Escreve o nome na busca do Leilao do jogo e pesquisa.
+-- Clicar na linha abre o item no Leilao, para ver os precos (ideia do Davi). Leilao fechado: nao ha clique.
+function L.CliqueNoLeilao(nome, itemID, preco, dica)
+    if not (nome and itemID and L.LeilaoAberto()) then return nil end
+    if dica then dica[#dica + 1] = VERDE .. "Clique para ver este item no Leilão.|r" end
+    return function() L.PesquisarNoLeilao(nome, itemID, preco) end
+end
+
 function L.PesquisarNoLeilao(nome, itemID, preco)
     local ah = _G.AuctionHouseFrame
     local barra = ah and ah.SearchBar
     if not barra then return end
+    -- Arma (2) e armadura (4) tem nivel e bonus na chave do Leilao: pela chave simples a tela abre vazia. Vai pelo nome.
+    local okC, _, _, _, _, _, classe = pcall(C_Item.GetItemInfoInstant, itemID)
+    if okC and (classe == 2 or classe == 4) then itemID = nil end
     -- Melhor caminho: abre direto a tela de compra deste item (como clicar nele na lista do Leilao).
     if itemID and ah.SelectBrowseResult and C_AuctionHouse and C_AuctionHouse.MakeItemKey then
         local okK, chave = pcall(C_AuctionHouse.MakeItemKey, itemID)

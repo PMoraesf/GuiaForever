@@ -62,7 +62,7 @@ O.GRUPOS = {
         { chave = "alta_queda", nome = "Avisar quando cair", tambem = "alta_aviso", dica = "Um material seu que estava em alta caiu 10% ou saiu da alta: o Guia avisa, para você vender antes de cair mais." },
         { chave = "alta_painel", nome = "Painel Em alta na esquerda", dica = "Lista os seus materiais em alta, com quanto rendem." },
         { chave = "acoes", nome = "Mercado de Ações", padrao = false,
-          dica = "O Guia escolhe o item que mais vende no Leilão e acompanha o preço. Caiu 10% do normal: compre. Subiu 10%: venda o que você tem. Se outro item passar a vender mais, ele troca e avisa. Veja na barra de ouro da caixinha." },
+          dica = "Mostra o que está barato agora no Leilão, só entre itens que vendem rápido e cabem no seu dinheiro: quanto comprar, por quanto anunciar e quanto sobra. Comprou, ele lembra você de anunciar pelo preço certo. Veja na barra de ouro da caixinha." },
     } },
     { chave = "caminhos", nome = "Missões", texto = "Para achar o caminho sem se perder.", coluna = 2, itens = {
         { chave = "estrada", nome = "Guia Estrada", dica = "Desenha no minimapa e no mapa um risco, pela estrada, até a missão que você está seguindo. Também leva até a exclamação roxa em que você clicar." },
