@@ -196,6 +196,7 @@ local function criar()
     local E = ns.Janela and ns.Janela.estilo
     if not E then return end
     janela = CreateFrame("Frame", "MagoGuiaRecordes", UIParent)
+    if ns.Janela and ns.Janela.FecharNoEsc then ns.Janela.FecharNoEsc("MagoGuiaRecordes") end
     janela:SetWidth(LARGURA)
     janela:SetPoint("LEFT", UIParent, "LEFT", 24, 60)
     janela:SetFrameStrata("HIGH")
@@ -688,7 +689,7 @@ function R.MelhoresRevendas(n)
     for _, e in ipairs(ok and type(todas) == "table" and todas or {}) do
         if #lista >= n then break end
         if e.estado == "compre" and (e.ate or 0) >= 1 and e.sobra and e.lucro then
-            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate, pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate, lucro = e.lucro, saida = e.saida }
+            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate * (e.pacote or 1), pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate * (e.pacote or 1), lucro = e.lucro, saida = e.saida }
         end
     end
     return lista
@@ -740,6 +741,7 @@ local function criarJanelaAcao()
     local E = ns.Janela and ns.Janela.estilo
     if not E then return nil end
     local f = CreateFrame("Button", "GuiaForeverAcoes", UIParent)
+    if ns.Janela and ns.Janela.FecharNoEsc then ns.Janela.FecharNoEsc("GuiaForeverAcoes") end
     f:SetSize(R.ACAO_LARGO, 66)
     f:SetPoint("TOP", UIParent, "TOP", 0, -212)
     f:SetFrameStrata("HIGH")
@@ -870,8 +872,9 @@ function R.MostrarAcao(forcar)
         if not novo and agora - (a.avisado[k] or -ACAO_REPETE) >= ACAO_REPETE then novo = e end
     end
     if not forcar and not novo then
-        -- Janela aberta pela pessoa: acompanha os precos novos.
-        if janelaAcao and janelaAcao:IsShown() and janelaAcao.pedido then combinar(lista); janelaAcao.Abrir(true, lista) end
+        -- Janela aberta pela pessoa: acompanha os precos novos. Monta tudo de novo, igual ao abrir: so trocar as
+        -- linhas apagava as tres melhores da Revenda quando nao ha compra boa no Leilao (prints do Davi, 17/12).
+        if janelaAcao and janelaAcao:IsShown() and janelaAcao.pedido then R.MostrarAcao(true) end
         return false
     end
     janelaAcao = janelaAcao or criarJanelaAcao()
@@ -1185,10 +1188,21 @@ function R.ListaRevenda()
         if e.estado == "compre" then
             l.cor = { 0.35, 0.9, 0.4 }
             if e.ate >= 1 then
-                l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", vende por " .. moedas(e.venda)
+                if e.pacote then
+                    -- O comerciante mostra o preco do pacote (9c por 5): a linha fala do jeito que a pessoa ve na loja (Pablo, 17/12).
+                    -- Curta para caber na coluna (Pablo, 17/12): o verde ja diz "compre" e a dica diz que a venda e por unidade.
+                    l.fonte = "Até " .. e.ate .. (e.ate == 1 and " pacote" or " pacotes") .. " de " .. e.pacote .. " por " .. moedas(e.precoPacote)
+                        .. ", vende por " .. moedas(e.venda)
+                else
+                    l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", vende por " .. moedas(e.venda)
+                end
                 -- Os dois precos na linha: so com o normal, o Davi achou que o Guia estava atrasado (55 na linha, 99 no Leilao).
                 if e.agora > e.venda then l.fonte = l.fonte .. " a " .. moedas(e.agora) end
                 l.dica = "Compre no comerciante e anuncie no Leilão."
+                if e.pacote then
+                    l.dica = l.dica .. " O comerciante vende " .. e.pacote .. " por " .. moedas(e.precoPacote) .. ", então cada um sai a "
+                        .. (e.precoPacote == e.custo * e.pacote and "" or "quase ") .. moedas(e.custo) .. ". A venda, a sobra e o lucro são por unidade."
+                end
                 if e.agora > e.venda then l.dica = l.dica .. " Agora está a " .. moedas(e.agora) .. ", mas o normal é " .. moedas(e.venda) .. ". A sobra conta com o normal, porque o preço pode cair." end
             else
                 l.fonte = "Junte mais dinheiro antes"
@@ -1381,6 +1395,8 @@ end
 
 local function pintar()
     if not jp then return end
+    local C = ns.Caminho
+    R.marcaPintada = C and C.LojaMarcada and C.LojaMarcada() or false
     jpLista = montarLista()
     local maxRol = math.max(0, #jpLista - JP_LINHAS)
     if jpRolagem > maxRol then jpRolagem = maxRol end
@@ -1398,7 +1414,8 @@ local function pintar()
             if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
             b.fonte:SetText(l.fonte or "")
             b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
-            b.loja:SetText(l.revenda and l.loja or "")
+            b.mapa:SetShown(l.revenda and true or false)
+            if l.revenda then b.mapa:SetChecked(R.Marcado(l.id)) end
             b.lucro:SetText(l.revenda and l.lucro and (l.lucro .. "%") or "")
             local claro = l.apagado and 0.6 or 1
             b.saida:SetTextColor(claro, claro, claro)
@@ -1425,13 +1442,14 @@ local function pintar()
         local b = jpLinhas[k]
         b.nome:SetWidth(revenda and 170 or 250)
         b.fonte:ClearAllPoints()
-        b.fonte:SetPoint("LEFT", revenda and 322 or 282, 0)
+        b.fonte:SetPoint("LEFT", revenda and 202 or 282, 0)
         b:SetWidth(larg - 24)
-        b.fonte:SetWidth(larg - 24 - (revenda and (322 + 168) or (282 + 96)))
+        b.fonte:SetWidth(larg - 24 - (revenda and (202 + 194) or (282 + 96)))
         b.preco:ClearAllPoints()
-        b.preco:SetPoint("RIGHT", revenda and -106 or -2, 0)
+        b.preco:SetPoint("RIGHT", revenda and -128 or -2, 0)
         b.preco:SetWidth(revenda and 60 or 90)
-        b.saida:SetShown(revenda); b.lucro:SetShown(revenda); b.loja:SetShown(revenda)
+        b.saida:SetShown(revenda); b.lucro:SetShown(revenda)
+        if not revenda then b.mapa:Hide() end
         local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
         if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
     end
@@ -1468,6 +1486,17 @@ R.PintarPrecos = pintar
 function R.CompraNoClique(l)
     local L = ns.Leilao
     return l and l.id and l.nome and L and L.PesquisarNoLeilao and L.LeilaoAberto and L.LeilaoAberto() or false
+end
+
+-- Caixinha do mapa na Revenda: marcado = o vendedor deste item e o escolhido agora.
+function R.Marcado(id)
+    local C = ns.Caminho
+    return (id and C and C.LojaMarcada and C.LojaMarcada() == id) and true or false
+end
+-- Marcar: vale como o clique no item (marca o vendedor e tira a marca de outro). Desmarcar: apaga a marca.
+function R.MarcarNoMapa(l, marcar)
+    if marcar == R.Marcado(l.id) then return end
+    return R.IrALoja(l)
 end
 
 -- Clique num item da Revenda: a linha do Guia leva ate o vendedor mais perto.
@@ -1565,24 +1594,26 @@ local function criarJanelaPrecos()
 
     -- Topo das colunas da Revenda (ideia do Davi).
     R.revCab = {}
-    for _, c in ipairs({ { "loja", "Loja", 214, 114, "Em que tipo de loja você compra. Clique para juntar o que é do mesmo lugar." }, { "sobra", "Sobra", -118, 60, "Quanto sobra em cada um, já sem as taxas." },
-        { "saida", "Saem/dia", -62, 54, "Quantos vendem por dia no Leilão. Anúncio que pode ter expirado não conta." },
-        { "lucro", "Lucro", -14, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." } }) do
+    -- A coluna Loja saiu (Davi, 17/12): a linha do Guia ja leva ate o vendedor. No lugar, a caixinha do mapa.
+    for _, c in ipairs({ { "sobra", "Sobra", -140, 60, "Quanto sobra em cada um, já sem as taxas." },
+        { "saida", "Saem/dia", -84, 54, "Quantos vendem por dia no Leilão. Anúncio que pode ter expirado não conta." },
+        { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
+        { "mapa", "Mapa", -6, 32, "O item marcado tem o vendedor marcado no mapa e o caminho até ele. Só um por vez: marque outro e a marca muda; desmarque para apagar." } }) do
         local h = CreateFrame("Button", nil, f)
         h:SetSize(c[4], 18)
-        h:SetPoint(c[1] == "loja" and "TOPLEFT" or "TOPRIGHT", c[3], -88)
+        h:SetPoint("TOPRIGHT", c[3], -88)
         h.txt = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        h.txt:SetAllPoints(h); h.txt:SetJustifyH(c[1] == "loja" and "LEFT" or "RIGHT")
+        h.txt:SetAllPoints(h); h.txt:SetJustifyH(c[1] == "mapa" and "CENTER" or "RIGHT")
         h.rotulo = c[2]
         local hl = h:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(h); hl:SetColorTexture(1, 0.82, 0.3, 0.1)
-        h:SetScript("OnClick", function() R.ClicarRevenda(c[1]) end)
+        if c[1] ~= "mapa" then h:SetScript("OnClick", function() R.ClicarRevenda(c[1]) end) end
         h:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(c[2])
             GameTooltip:AddLine(c[5], 1, 1, 1, true)
-            GameTooltip:AddLine("Clique para ordenar.", 0.3, 1, 0.3)
+            if c[1] ~= "mapa" then GameTooltip:AddLine("Clique para ordenar.", 0.3, 1, 0.3) end
             GameTooltip:Show()
         end)
         h:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1604,13 +1635,26 @@ local function criarJanelaPrecos()
         b.preco = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.preco:SetPoint("RIGHT", -2, 0); b.preco:SetWidth(90); b.preco:SetJustifyH("RIGHT")
         b.saida = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.saida:SetPoint("RIGHT", -50, 0); b.saida:SetWidth(54); b.saida:SetJustifyH("RIGHT")
+        b.saida:SetPoint("RIGHT", -72, 0); b.saida:SetWidth(54); b.saida:SetJustifyH("RIGHT")
         b.lucro = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.lucro:SetPoint("RIGHT", -2, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
+        b.lucro:SetPoint("RIGHT", -24, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
         b.lucro:SetTextColor(0.35, 0.9, 0.4)
-        b.loja = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        b.loja:SetPoint("LEFT", 202, 0); b.loja:SetWidth(114); b.loja:SetJustifyH("LEFT")
-        if b.loja.SetWordWrap then b.loja:SetWordWrap(false) end
+        -- Caixinha do mapa (Davi): marcada = o vendedor deste item esta marcado no mapa. So uma por vez.
+        b.mapa = CreateFrame("CheckButton", nil, b, "UICheckButtonTemplate")
+        b.mapa:SetSize(20, 20); b.mapa:SetPoint("RIGHT", 0, 0)
+        b.mapa:SetScript("OnClick", function(self)
+            local l = b.dado
+            if l and l.revenda then R.MarcarNoMapa(l, self:GetChecked() and true or false) end
+            pintar()
+        end)
+        b.mapa:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(self:GetChecked() and "Marcado no mapa" or "Marcar no mapa", 1, 0.82, 0.35)
+            GameTooltip:AddLine("Marca o vendedor mais perto no mapa e mostra o caminho. Só um item por vez.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b.mapa:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         b.fonte = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         b.fonte:SetPoint("LEFT", 282, 0); b.fonte:SetWidth(JP_LARG - 24 - 282 - 96); b.fonte:SetJustifyH("LEFT")
         if b.fonte.SetWordWrap then b.fonte:SetWordWrap(false) end
@@ -1618,7 +1662,7 @@ local function criarJanelaPrecos()
         b:SetScript("OnClick", function(self, botao)
             local l = self.dado
             if not l then return end
-            if l.revenda and botao ~= "RightButton" then return R.IrALoja(l) end      -- caminho ate quem vende (Davi e Pablo)
+            if l.revenda and botao ~= "RightButton" then R.IrALoja(l) pintar() return end      -- caminho ate quem vende (Davi e Pablo); a caixinha acompanha
             if l.abrir then jpCategoria, jpSub, jpRolagem = l.abrir, nil, 0; pintar()
             elseif l.abrirSub then jpSub, jpRolagem = l.abrirSub, 0; pintar()
             elseif l.voltar then
@@ -1679,7 +1723,13 @@ local function criarJanelaPrecos()
         if passou < 1.5 then return end
         passou = 0
         local L = ns.Leilao
-        if L and L.LeilaoAberto and L.LeilaoAberto() then pintar() end
+        if L and L.LeilaoAberto and L.LeilaoAberto() then pintar()
+        elseif jpAba == "revenda" then
+            -- A marca do mapa mudou por fora (chegou no vendedor, escolheu outra coisa): a caixinha acompanha.
+            local C = ns.Caminho
+            local m = C and C.LojaMarcada and C.LojaMarcada() or false
+            if m ~= R.marcaPintada then pintar() end
+        end
     end)
     f:Hide()
     return f

@@ -968,6 +968,8 @@ do
         sujo = true
         return o, metros
     end
+    -- Item da Revenda cujo vendedor esta marcado agora (a caixinha da Revenda acompanha), ou nil.
+    function C.LojaMarcada() return escolhido and escolhido.loja or nil end
     -- O vendedor escolhido aparece no mapa, mesmo com os outros desligados.
     function C.LojaNoMapa(q)
         local o = escolhido
@@ -1010,11 +1012,35 @@ do
         end
         GameTooltip:Show()
     end
+    -- Pino redondo, com o aro dos botoes do minimapa (Davi, 17/12: os quadrados de item com fundo escuro ficavam "bugados").
+    C.PINO = 22
     local function marcaNPC(pai)
         local b = CreateFrame("Button", nil, pai)
-        b:SetSize(20, 20)
+        local S = C.PINO
+        b:SetSize(S, S)
+        local fundo = b:CreateTexture(nil, "BACKGROUND")
+        fundo:SetSize(S * 0.78, S * 0.78)
+        fundo:SetPoint("CENTER", 0, 0)
+        fundo:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+        fundo:SetVertexColor(0, 0, 0, 0.85)
         b.img = b:CreateTexture(nil, "ARTWORK")
-        b.img:SetAllPoints()
+        b.img:SetSize(S * 0.6, S * 0.6)
+        b.img:SetPoint("CENTER", 0, 0)
+        if b.CreateMaskTexture then      -- figura cortada em circulo (sem o quadrado escuro)
+            local ok, m = pcall(b.CreateMaskTexture, b)
+            if ok and m then
+                m:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                m:SetAllPoints(b.img)
+                pcall(b.img.AddMaskTexture, b.img, m)
+            end
+        end
+        b.aro = b:CreateTexture(nil, "OVERLAY")
+        b.aro:SetSize(S * 53 / 31, S * 53 / 31)
+        b.aro:SetPoint("TOPLEFT", 0, 0)
+        b.aro:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+        local luz = b:CreateTexture(nil, "HIGHLIGHT")
+        luz:SetAllPoints(b.img)
+        luz:SetColorTexture(1, 0.9, 0.6, 0.25)
         b:SetScript("OnClick", function(self)
             if not self.o or not ns.Ligado("estrada") then return end
             C.Escolher(self.o)
@@ -1024,15 +1050,46 @@ do
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         return b
     end
-    local function figura(b, ensina)
-        local e, d, c, f = chama(C_Minimap and C_Minimap.GetPOITextureCoords, 7)      -- 7 = a bandeirinha do guarda
-        if ensina and e and d and c and f then
-            b.img:SetTexture("Interface\\Minimap\\POIIcons")
-            b.img:SetTexCoord(e, d, c, f)
-        else
-            b.img:SetTexture(ensina and "Interface\\Icons\\INV_Misc_Book_09" or "Interface\\Icons\\INV_Misc_Bag_10")
-            b.img:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Treinador: livro; vendedor de material: bolsa; vendedor da Revenda: moeda. O escolhido ganha o aro dourado.
+    -- (A "bandeirinha do guarda" do jogo saia como um estandarte vermelho no Forever: ficou so o livro.)
+    function C.FiguraDe(o)
+        if o.loja then return "Interface\\Icons\\INV_Misc_Coin_02" end
+        return o.ensina and "Interface\\Icons\\INV_Misc_Book_09" or "Interface\\Icons\\INV_Misc_Bag_10"
+    end
+    local function figura(b, o)
+        b.img:SetTexture(C.FiguraDe(o))
+        b.img:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local marcado = escolhido and escolhido.n == o.n
+        if b.aro then
+            if marcado then b.aro:SetVertexColor(1, 0.82, 0.25) else b.aro:SetVertexColor(1, 1, 1) end
         end
+    end
+    -- Marcas que cairiam umas em cima das outras (ou em cima de uma exclamacao) vao para o lado.
+    -- fixos e pontos: { {x, y}, ... } na medida da tela. Devolve { {dx, dy}, ... } para cada ponto.
+    function C.Espalhar(fixos, pontos, raio)
+        local usados, saida = {}, {}
+        for _, f in ipairs(fixos) do usados[#usados + 1] = f end
+        local function livre(x, y)
+            for _, u in ipairs(usados) do if dist(x, y, u[1], u[2]) < raio - 0.01 then return false end end
+            return true
+        end
+        for i, p in ipairs(pontos) do
+            local dx, dy = 0, 0
+            if not livre(p[1], p[2]) then
+                local achou = false
+                for volta = 1, 3 do
+                    for k = 0, 7 do
+                        local a = k * math.pi / 4
+                        local tx, ty = math.cos(a) * raio * volta, math.sin(a) * raio * volta
+                        if livre(p[1] + tx, p[2] + ty) then dx, dy, achou = tx, ty, true break end
+                    end
+                    if achou then break end
+                end
+            end
+            saida[i] = { dx, dy }
+            usados[#usados + 1] = { p[1] + dx, p[2] + dy }
+        end
+        return saida
     end
     -- O menu e o do proprio jogo: clicar numa caixinha nao fecha, da para marcar varias.
     function C.MenuNPC(_, raiz)
@@ -1071,17 +1128,107 @@ do
             if GameTooltip then GameTooltip:Hide() end
             if MenuUtil and MenuUtil.CreateContextMenu then MenuUtil.CreateContextMenu(self, C.MenuNPC) end
         end)
-        b:SetScript("OnEnter", function(self)
-            if not GameTooltip then return end
-            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-            GameTooltip:AddLine("Achar treinador ou vendedor", 1, 0.82, 0.35)
-            GameTooltip:AddLine("Clique e escolha a profissão ou a classe.", 1, 1, 1)
+        b:SetScript("OnEnter", function(self) C.DicaLivro(self, false) end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    end
+    function C.DicaLivro(self, noMini)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Achar treinador ou vendedor", 1, 0.82, 0.35)
+        GameTooltip:AddLine("Clique e escolha a profissão ou a classe.", 1, 1, 1)
+        if noMini then
+            GameTooltip:AddLine("As marcas aparecem no mapa (M). No minimapa aparece o que você escolher no mapa, com o caminho.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("Arraste para mudar de lugar.", 0.6, 0.6, 0.6)
+        else
             local algum = false
             for k in pairs(escolhas()) do if type(k) == "number" then algum = true end end
             if algum and C.npcsNaTela and #C.npcsNaTela == 0 then GameTooltip:AddLine("Dos que você escolheu, nenhum fica neste mapa. Abra o mapa de uma cidade ou de outra zona.", 0.8, 0.8, 0.8, true) end
-            GameTooltip:Show()
+        end
+        GameTooltip:Show()
+    end
+    -- O mesmo livrinho, quadradinho, junto do minimapa (Davi, 17/12): embaixo, a esquerda, fora do circulo.
+    -- Filho do minimapa: some junto com ele. Arrastavel; o lugar fica guardado.
+    function C.LivroMini()
+        if C.livroMini or not Minimap then return C.livroMini end
+        local b = CreateFrame("Button", "GuiaForeverLivroMini", Minimap)
+        C.livroMini = b
+        b:SetSize(24, 24)
+        b:SetFrameStrata("MEDIUM")
+        b:SetFrameLevel((Minimap:GetFrameLevel() or 0) + 8)
+        b:SetMovable(true)
+        b:SetClampedToScreen(true)
+        b:RegisterForDrag("LeftButton")
+        local aro = b:CreateTexture(nil, "BACKGROUND")
+        aro:SetAllPoints()
+        aro:SetColorTexture(0.85, 0.68, 0.3, 0.9)
+        local fundo = b:CreateTexture(nil, "BORDER")
+        fundo:SetPoint("TOPLEFT", 1, -1)
+        fundo:SetPoint("BOTTOMRIGHT", -1, 1)
+        fundo:SetColorTexture(0.05, 0.04, 0.03, 0.95)
+        local img = b:CreateTexture(nil, "ARTWORK")
+        img:SetPoint("TOPLEFT", 2, -2)
+        img:SetPoint("BOTTOMRIGHT", -2, 2)
+        img:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+        img:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local luz = b:CreateTexture(nil, "HIGHLIGHT")
+        luz:SetAllPoints(img)
+        luz:SetColorTexture(1, 0.85, 0.5, 0.25)
+        local lugar = type(MagoGuiaDB) == "table" and MagoGuiaDB.livroMini
+        b:ClearAllPoints()
+        if type(lugar) == "table" and type(lugar[1]) == "number" and type(lugar[2]) == "number" then
+            b:SetPoint("CENTER", Minimap, "CENTER", lugar[1], lugar[2])
+        else
+            b:SetPoint("TOPRIGHT", Minimap, "BOTTOMLEFT", 6, 6)
+        end
+        b:SetScript("OnDragStart", function(self) if GameTooltip then GameTooltip:Hide() end self:StartMoving() end)
+        b:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            self.arrastou = GetTime and GetTime() or 0
+            local cx, cy = self:GetCenter()
+            local mx, my = Minimap:GetCenter()
+            if cx and mx then
+                local x, y = cx - mx, cy - my
+                if type(MagoGuiaDB) == "table" then MagoGuiaDB.livroMini = { x, y } end
+                self:ClearAllPoints()
+                self:SetPoint("CENTER", Minimap, "CENTER", x, y)
+            end
         end)
+        b:SetScript("OnClick", function(self)
+            if self.arrastou and GetTime and GetTime() - self.arrastou < 0.3 then return end
+            if GameTooltip then GameTooltip:Hide() end
+            if MenuUtil and MenuUtil.CreateContextMenu then MenuUtil.CreateContextMenu(self, C.MenuNPC) end
+        end)
+        b:SetScript("OnEnter", function(self) C.DicaLivro(self, true) end)
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        b:SetShown(ns.Ligado("npcs_mapa") and true or false)
+        return b
+    end
+    -- Pino do vendedor ou treinador escolhido no minimapa (o mapa grande mostra todos; o minimapa, so o escolhido).
+    -- Longe demais: fica na beirada, apontando para onde ele esta.
+    function C.PosicaoNoMini(o, x, y, cont, raio, meio, giro)
+        if not (o and x and y and raio and raio > 0 and o.cont == cont) then return nil end
+        local esc = meio / raio
+        local dir, cima = -(o.y - y) * esc, (o.x - x) * esc
+        if giro then local co, se = math.cos(giro), math.sin(giro) dir, cima = dir * co + cima * se, cima * co - dir * se end
+        local d = sqrt(dir * dir + cima * cima)
+        local borda = meio - 8
+        if d > borda then dir, cima = dir * borda / d, cima * borda / d end
+        return dir, cima, d > borda
+    end
+    function C.PinoMini(q, pino)
+        local o = escolhido
+        local x, y, _, cont = chama(UnitPosition, "player")
+        local raio = chama(C_Minimap and C_Minimap.GetViewRadius)
+        local giro
+        if (C_CVar and C_CVar.GetCVar or GetCVar or function() end)("rotateMinimap") == "1" then giro = chama(GetPlayerFacing) end
+        local dx, dy, longe = C.PosicaoNoMini(o and (o.ensina or o.vende or o.loja) and o or nil, x, y, cont, raio, q:GetWidth() / 2, giro)
+        if not dx then pino:Hide() return end
+        pino.o = o
+        figura(pino, o)
+        pino:SetAlpha(longe and 0.7 or 1)
+        pino:ClearAllPoints()
+        pino:SetPoint("CENTER", q, "CENTER", dx, dy)
+        pino:Show()
     end
     local function ligarMapa()
         if C.mapa or not (WorldMapFrame and WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child) then return end
@@ -1130,15 +1277,17 @@ do
                     for i = #C.npcsNaTela, 1, -1 do if C.npcsNaTela[i].n == lj.n then table.remove(C.npcsNaTela, i) end end
                     C.npcsNaTela[#C.npcsNaTela + 1] = lj
                 end
-                local roxa = {}
-                for _, o in ipairs(C.naTela) do roxa[o.n] = true end
+                local fixos, pontos = {}, {}
+                for _, o in ipairs(C.naTela) do fixos[#fixos + 1] = { o.mx * w * e, -o.my * h * e } end
+                for i, o in ipairs(C.npcsNaTela) do pontos[i] = { o.mx * w * e, -o.my * h * e } end
+                local lado = C.Espalhar(fixos, pontos, C.PINO - 2)      -- nada encavalado nem em cima das exclamacoes
                 for i, o in ipairs(C.npcsNaTela) do
                     local b = pessoas[i] or marcaNPC(q)
                     pessoas[i], b.o = b, o
-                    figura(b, o.ensina)
+                    figura(b, o)
                     b:SetScale(1 / e)
                     b:ClearAllPoints()
-                    b:SetPoint("CENTER", q, "TOPLEFT", o.mx * w * e + (roxa[o.n] and 14 or 0), -o.my * h * e)   -- ao lado da exclamacao, se a mesma pessoa tem missao
+                    b:SetPoint("CENTER", q, "TOPLEFT", pontos[i][1] + lado[i][1], pontos[i][2] + lado[i][2])
                     b:Show()
                 end
                 for i = #C.npcsNaTela + 1, #pessoas do pessoas[i]:Hide() end
@@ -1152,12 +1301,18 @@ do
         q:SetAllPoints(Minimap)
         q:SetFrameLevel((Minimap:GetFrameLevel() or 0) + 1)
         local r, espera = riscos(q), 0
+        pcall(C.LivroMini)
+        local pino = marcaNPC(q)
+        pino:SetFrameLevel(q:GetFrameLevel() + 2)
+        pino:Hide()
         q:SetScript("OnUpdate", function(_, passou)
             espera = espera - passou
             if espera > 0 then return end
             local x, y = C.Andar(GetTime())
             espera = rota and 0.04 or 0.5          -- sem caminho, quase parado
             C.DesenharMini(q, r, x, y)
+            pcall(C.PinoMini, q, pino)
+            if C.livroMini then C.livroMini:SetShown(ns.Ligado("npcs_mapa") and true or false) end
         end)
     end
 

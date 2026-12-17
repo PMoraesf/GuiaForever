@@ -794,16 +794,21 @@ local VENDE_NPC = {
 -- porque cada um so via as lojas que ja tinha aberto). Preco 0 = coisa de festa: so vale se a pessoa viu na loja.
 local TIPO_LOJA = { "Comida e bebida", "Bar", "Venenos", "Reagentes", "Alfaiataria", "Alquimia", "Culinária", "Ferraria", "Engenharia",
     "Encantamento", "Pesca", "Flechas e balas", "Mercadorias gerais", "Couraria", "Festa de Inverno", "Fogos de artifício" }
-local tipoLoja
+local tipoLoja, pacoteLoja
+-- Cada item: id:preco por unidade:tipo, e ":quantos" quando o comerciante vende em pacote (Temperos Suaves: 5 por vez).
 local function lojas()
-    if tipoLoja then return VENDE_NPC, tipoLoja end
-    tipoLoja = {}
-    for id, preco, tipo in ((ns.CAMINHOS and ns.CAMINHOS.lojaItens) or ""):gmatch("(%d+):([%d%.]+):(%d+)") do
-        id, preco = tonumber(id), tonumber(preco)
-        if preco and preco > 0 then VENDE_NPC[id] = preco end
-        tipoLoja[id] = tonumber(tipo)
+    if tipoLoja then return VENDE_NPC, tipoLoja, pacoteLoja end
+    tipoLoja, pacoteLoja = {}, {}
+    for item in ((ns.CAMINHOS and ns.CAMINHOS.lojaItens) or ""):gmatch("[^,]+") do
+        local id, preco, tipo, qtd = item:match("^(%d+):([%d%.]+):(%d+):?(%d*)$")
+        id, preco, qtd = tonumber(id), tonumber(preco), tonumber(qtd)
+        if id then
+            if preco and preco > 0 then VENDE_NPC[id] = preco end
+            tipoLoja[id] = tonumber(tipo)
+            if qtd and qtd > 1 then pacoteLoja[id] = qtd end
+        end
     end
-    return VENDE_NPC, tipoLoja
+    return VENDE_NPC, tipoLoja, pacoteLoja
 end
 -- Em que tipo de loja se compra. Item que so a pessoa viu: o nome de quem vendia.
 function Din.TipoLoja(id)
@@ -816,6 +821,14 @@ function Din.LojaVende(id)
     local visto = MagoGuiaDB and MagoGuiaDB.lojaVende and MagoGuiaDB.lojaVende[id]
     if type(visto) == "number" and visto > 0 then return visto end
     return (lojas())[id]
+end
+
+-- Quantos vem em cada compra no comerciante (nil = um por um). O que a pessoa viu na loja vale mais que a tabela.
+function Din.LojaPacote(id)
+    local visto = MagoGuiaDB and type(MagoGuiaDB.lojaPacote) == "table" and MagoGuiaDB.lojaPacote[id]
+    if type(visto) == "number" then return visto > 1 and visto or nil end
+    local _, _, pac = lojas()
+    return pac[id]
 end
 
 -- Ao abrir um comerciante: guarda o preco por unidade do que ele vende sem limite e so por dinheiro.
@@ -847,6 +860,8 @@ function Din.AprenderLoja()
         end
         if id and type(preco) == "number" and preco > 0 and disponivel == -1 and not custoExtra then
             MagoGuiaDB.lojaVende[id] = preco / math.max(1, qtd or 1)
+            if type(MagoGuiaDB.lojaPacote) ~= "table" then MagoGuiaDB.lojaPacote = {} end
+            MagoGuiaDB.lojaPacote[id] = math.max(1, qtd or 1)     -- 1 tambem fica: diz que nao e pacote, mesmo se a tabela disser
             local _, tipos = lojas()
             local okQ, nome = pcall(UnitName or function() end, "npc")
             if not tipos[id] and okQ and type(nome) == "string" and not (issecretvalue and issecretvalue(nome)) then
@@ -906,6 +921,13 @@ function Din.Revendas(por, menor)
                         e.sobra, e.lucro = sobra, math.floor(sobra / custo * 100 + 0.5)     -- lucro em %, ja sem as taxas (pedido do Davi)
                         e.venda = boaAgora and boaNormal and math.min(agora, g.normal) or (boaAgora and agora or g.normal)
                         e.ate = math.min(max, math.floor(ouro * Din.REVENDA_OURO / custo))
+                        -- Em pacote (Temperos Suaves: 5 por 9c): ate vira numero de pacotes. No minimo um pacote,
+                        -- mesmo que venda menos que isso por dia, mas nunca mais que 1/4 do dinheiro.
+                        local pac = Din.LojaPacote(id)
+                        if pac then
+                            e.pacote, e.precoPacote = pac, math.floor(custo * pac + 0.5)
+                            e.ate = math.min(math.max(1, math.floor(max / pac)), math.floor(ouro * Din.REVENDA_OURO / e.precoPacote))
+                        end
                         e.estado = boaAgora and boaNormal and "compre" or boaAgora and "anuncie" or "espere"
                     end
                 end

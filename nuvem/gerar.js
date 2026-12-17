@@ -390,6 +390,110 @@ function textoGiro(g, precos) {
   return partes.join(",");
 }
 
+// Hora em que vende (pedido do Pablo, 17/12/2026): as vendas de cada foto vao para a hora do dia (UTC) em que
+// aconteceram, repartidas pelas horas entre as duas fotos. Peso que cai pela metade a cada 7 dias.
+// Dias pares e impares ficam separados: o horario so vale se ganhar nas duas metades (nao e sorte de um dia).
+// giro.horas[casa] = { t: ultima conta (s), m: [48 horas medidas], v: { item: [48 vendas] }, d: { dia: horas } }
+//  posicao = hora UTC + 24 se o dia (UTC) for impar.
+const MEIA_VIDA = 7 * 86400;
+const HORAS_DIA_HORA = Number(process.env.HORAS_DIA_HORA || 18);   // dia que conta para a regra: 18 horas medidas
+const DIAS_HORA = Number(process.env.DIAS_HORA || 7);              // dias assim antes de afirmar algo
+const VENDAS_HORA = Number(process.env.VENDAS_HORA || 60);          // vendas (com peso) de um item antes de afirmar
+const MEDIDA_HORA = Number(process.env.MEDIDA_HORA || 2);           // cada hora do dia vista pelo menos isso (com peso)
+const JANELA = 3, VEZES_MIN = 1.5, VEZES_METADE = 1.3;
+const arred = (x) => Math.round(x * 100) / 100;
+// Reparte o intervalo [t0, t1] (segundos) pelas horas: [[posicao, fracao do intervalo], ...].
+function pedacos(t0, t1) {
+  const r = [], total = t1 - t0;
+  if (!(total > 0)) return r;
+  for (let a = t0; a < t1;) {
+    const fim = Math.min(t1, (Math.floor(a / 3600) + 1) * 3600);
+    const dia = Math.floor(a / 86400);
+    r.push([Math.floor((a % 86400) / 3600) + (dia % 2 ? 24 : 0), (fim - a) / total, dia]);
+    a = fim;
+  }
+  return r;
+}
+function atualizarHoras(H, vend, t0, t1) {
+  const fator = H.t && t1 > H.t ? Math.pow(0.5, (t1 - H.t) / MEIA_VIDA) : 1;
+  if (fator < 1) {
+    H.m = H.m.map((x) => arred(x * fator));
+    for (const [k, l] of Object.entries(H.v)) {
+      for (let i = 0; i < 48; i++) l[i] = arred(l[i] * fator);
+      if (l.every((x) => x < 0.05)) delete H.v[k];
+    }
+  }
+  H.t = Math.max(H.t || 0, t1);
+  const p = pedacos(t0, t1), horas = (t1 - t0) / 3600;
+  for (const [i, f, dia] of p) {
+    H.m[i] = arred(H.m[i] + f * horas);
+    H.d[dia] = arred((H.d[dia] || 0) + f * horas);
+  }
+  for (const [k, x] of Object.entries(vend)) {
+    if (!(x.e > 0)) continue;
+    const l = H.v[k] || (H.v[k] = new Array(48).fill(0));
+    for (const [i, f] of p) l[i] = arred(l[i] + f * x.e);
+  }
+  const velho = Math.floor(t1 / 86400) - 14;
+  for (const dia of Object.keys(H.d)) if (Number(dia) < velho) delete H.d[dia];
+}
+// Taxa (vendas por hora medida) de cada hora do dia, juntando ou nao as duas metades.
+const taxa = (v, m, i, lado) => {
+  const a = lado == null ? [i, i + 24] : [i + lado * 24];
+  const mm = a.reduce((s, j) => s + m[j], 0);
+  return mm > 0 ? a.reduce((s, j) => s + v[j], 0) / mm : 0;
+};
+// Melhor janela de 3 horas: { ini, vezes } (vezes = taxa da janela / taxa media do dia).
+function melhorJanela(v, m, lado) {
+  const t = [];
+  for (let i = 0; i < 24; i++) t.push(taxa(v, m, i, lado));
+  const media = t.reduce((s, x) => s + x, 0) / 24;
+  if (!(media > 0)) return null;
+  let melhor = null;
+  for (let i = 0; i < 24; i++) {
+    let s = 0;
+    for (let j = 0; j < JANELA; j++) s += t[(i + j) % 24];
+    const vezes = s / JANELA / media;
+    if (!melhor || vezes > melhor.vezes) melhor = { ini: i, vezes };
+  }
+  return melhor;
+}
+// Resumo para o addon: "dias:c0.c1...c23;item:ini:vezes10,..."
+//  dias = dias com 18 horas medidas (o addon diz "ainda medindo" abaixo de 7);
+//  c = movimento de cada hora UTC do Leilao todo (100 = media); vazio se ainda falta medida;
+//  itens: so os que passaram na regra (60 vendas, janela de 3 horas vendendo 1,5x a media e ganhando nas duas metades).
+function textoHoras(H) {
+  if (!H) return "";
+  const dias = Object.values(H.d).filter((h) => h >= HORAS_DIA_HORA).length;
+  const pronto = dias >= DIAS_HORA && H.m.every((x) => x >= MEDIDA_HORA);
+  let curva = "";
+  const itens = [];
+  if (pronto) {
+    const soma = new Array(48).fill(0);
+    for (const l of Object.values(H.v)) for (let i = 0; i < 48; i++) soma[i] += l[i];
+    const t = [];
+    for (let i = 0; i < 24; i++) t.push(taxa(soma, H.m, i));
+    const media = t.reduce((s, x) => s + x, 0) / 24;
+    if (media > 0) curva = t.map((x) => Math.round((x / media) * 100)).join(".");
+    for (const k of Object.keys(H.v).map(Number).sort((a, b) => a - b)) {
+      const l = H.v[k];
+      if (l.reduce((s, x) => s + x, 0) < VENDAS_HORA) continue;
+      const j = melhorJanela(l, H.m);
+      if (!j || j.vezes < VEZES_MIN) continue;
+      let ok = true;
+      for (const lado of [0, 1]) {
+        const mj = melhorJanela(l, H.m, lado);
+        if (!mj) { ok = false; break; }
+        // A janela de cada metade tem que cair perto (ate 1 hora de diferenca) e vender bem tambem.
+        const dif = Math.min((mj.ini - j.ini + 24) % 24, (j.ini - mj.ini + 24) % 24);
+        if (dif > 1 || mj.vezes < VEZES_METADE) { ok = false; break; }
+      }
+      if (ok) itens.push(k + ":" + j.ini + ":" + Math.round(j.vezes * 10));
+    }
+  }
+  return dias + ":" + curva + ";" + itens.join(",");
+}
+
 const textoPrecos = (p) => Object.keys(p).map(Number).sort((a, b) => a - b).map((k) => k + ":" + p[k].min + ":" + p[k].n).join(",");
 const textoBase = (h) => Object.keys(h).map(Number).sort((a, b) => a - b).map((k) => k + ":" + h[k][0] + ":" + h[k][1]).join(",");
 
@@ -471,6 +575,11 @@ async function principal() {
         horas = (tM - ant.t) / 3600e3;
         vend = vendas(antesLista, precos, tM / 1000);
         vendasPorCasa[id] = { vend, horas };
+        // Hora em que vende: se falhar, o resto da conta segue normal.
+        try {
+          const gh = giro.horas || (giro.horas = {});
+          atualizarHoras(gh[id] || (gh[id] = { t: 0, m: new Array(48).fill(0), v: {}, d: {} }), vend, ant.t / 1000, tM / 1000);
+        } catch (e) { console.log("Casa " + id + ": sem medida de hora (" + e.message + ")."); }
       }
       marcarDesde(precos, antesLista, hora, ant && ant.t ? Math.floor(ant.t / 3600e3) : hora, tM ? tM / 1000 : null);
       atualizarGiro(giro[id] || (giro[id] = {}), precos, agora, vend, horas);
@@ -519,6 +628,9 @@ async function principal() {
     for (const id of todasIds) lua += "      [" + id + "] = \"" + textoGiro(giro[id] || {}, porCasa[id]) + "\",\n";
     lua += "  },\n  equips = {\n";
     for (const id of todasIds) lua += "      [" + id + "] = \"" + textoEquip((giro.equip || {})[id]) + "\",\n";
+    // Hora em que vende, com 6 espacos (o atualizador antigo ignora).
+    lua += "  },\n  horas = {\n";
+    for (const id of todasIds) lua += "      [" + id + "] = \"" + textoHoras((giro.horas || {})[id]) + "\",\n";
     lua += "  },\n  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
     fs.writeFileSync(path.join(SAIDA, "precos-" + faccao + ".lua"), lua);
     total += itens.size;
@@ -533,4 +645,6 @@ async function principal() {
   fs.writeFileSync(path.join(SAIDA, "tempo.txt"), String(Math.floor(maisNovo / 1000)));
 }
 
-principal().catch((e) => { console.error("ERRO: " + e.message); process.exit(1); });
+// Rodado direto: faz a conta. Carregado pelos testes: so entrega as funcoes da hora em que vende.
+if (require.main === module) principal().catch((e) => { console.error("ERRO: " + e.message); process.exit(1); });
+else module.exports = { pedacos, atualizarHoras, textoHoras, melhorJanela };

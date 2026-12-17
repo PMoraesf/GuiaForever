@@ -98,6 +98,39 @@ J.estilo = { cor = cor, degrade = degrade, moldura = moldura, texto = texto,
     OURO = OURO, FUNDO_CIMA = FUNDO_CIMA, FUNDO_BAIXO = FUNDO_BAIXO }
 
 ------------------------------------------------------------------------
+-- ESC fecha (pedido do Davi, 17/12/2026): o jeito do proprio jogo, a lista UISpecialFrames. O ESC fecha uma
+-- janela aberta por vez, como a mochila; com tudo fechado, o proximo ESC abre o menu do jogo como sempre.
+-- Nao segura o teclado e nao mexe em janela de outro addon: so entram os nomes do Guia passados aqui.
+-- foraDoCombate: a janela sai da lista durante o combate (a caixinha fica sempre aberta; no combate o ESC
+-- continua servindo para tirar o alvo, sem fechar o Guia sem querer).
+------------------------------------------------------------------------
+local noEsc, soFora = {}, {}
+local function naLista(nome)
+    if type(UISpecialFrames) ~= "table" then return nil end
+    for k, n in ipairs(UISpecialFrames) do if n == nome then return k end end
+    return nil
+end
+local function porNaLista(nome) if type(UISpecialFrames) == "table" and not naLista(nome) then table.insert(UISpecialFrames, nome) end end
+local function tirarDaLista(nome) local k = naLista(nome) if k then table.remove(UISpecialFrames, k) end end
+function J.FecharNoEsc(nome, foraDoCombate)
+    noEsc[nome] = true
+    soFora[nome] = foraDoCombate and true or nil
+    local luta = InCombatLockdown and InCombatLockdown()
+    if foraDoCombate and luta then tirarDaLista(nome) else porNaLista(nome) end
+end
+function J.Combate(entrou)
+    for nome in pairs(soFora) do if entrou then tirarDaLista(nome) else porNaLista(nome) end end
+end
+do
+    local ev = CreateFrame and CreateFrame("Frame")
+    if ev and ev.RegisterEvent then
+        pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_DISABLED")
+        pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
+        ev:SetScript("OnEvent", function(_, e) J.Combate(e == "PLAYER_REGEN_DISABLED") end)
+    end
+end
+
+------------------------------------------------------------------------
 -- Icones
 ------------------------------------------------------------------------
 local I = "Interface\\Icons\\"
@@ -322,7 +355,9 @@ function J.Minimizar(auto)
     if GameTooltip then GameTooltip:Hide() end
     criarMini()
     posicionarMini()
+    J.ocultando = true
     quadro:Hide()
+    J.ocultando = false
     db().escondida = true
     db().autoMin = auto and true or nil
     atualizarMini()
@@ -359,7 +394,9 @@ function J.ReiniciarSemDica() estavaVazia = nil end
 function J.AplicarLigado(ligado)
     if not quadro then return end
     if not ligado then
+        J.ocultando = true
         quadro:Hide()
+        J.ocultando = false
         if mini then mini:Hide() end
         if J.AtualizarMana then pcall(J.AtualizarMana, true) end  -- esconde o aviso de mana
         return
@@ -554,7 +591,15 @@ function J.Criar()
     for i = 1, 2 do sec[i].ic:Hide(); sec[i].fs:Hide() end
     ajustarAltura()
     aplicarPosicao()
-    if ns.Ligado and not ns.Ligado("guia") then f:Hide()
+    -- ESC (o jogo so esconde a janela): vira o botaozinho, igual ao X. Se foi a tela toda que sumiu
+    -- (Alt+Z, cena do jogo), a caixinha continua aberta por dentro e nao faz nada.
+    f:SetScript("OnHide", function(self)
+        if J.ocultando or self:IsShown() then return end
+        local function virarBotao() if not quadro:IsShown() and not (ns.Ligado and not ns.Ligado("guia")) then J.Minimizar() end end
+        if C_Timer and C_Timer.After then C_Timer.After(0, virarBotao) else virarBotao() end
+    end)
+    J.FecharNoEsc("MagoGuiaJanela", true)
+    if ns.Ligado and not ns.Ligado("guia") then J.ocultando = true f:Hide() J.ocultando = false
     elseif db().escondida then J.Minimizar(db().autoMin) else f:Show() end
     return f
 end
@@ -966,6 +1011,7 @@ function J.MostrarCopia(texto)
             copia:SetHeight(360)
             copia:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
             copia:SetFrameStrata("DIALOG")
+            J.FecharNoEsc("MagoGuiaCopia")
             copia:EnableMouse(true)
             if type(copia.SetBackdrop) == "function" then
                 copia:SetBackdrop({

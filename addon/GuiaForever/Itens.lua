@@ -1464,6 +1464,11 @@ local function naDica(tooltip, data)
         local okV, frase = pcall(ns.Leilao.Voltou.Frase, i.id)
         if okV and frase then tooltip:AddLine("|cff9a958c" .. frase .. "|r", 1, 1, 1, true) end
     end
+    -- Hora em que mais vende no Leilao (robo), so para quem anuncia.
+    if not vinculado and i and i.id and ns.Horas and ns.Ligado("anuncios") then
+        local okH, hora = pcall(ns.Horas.FraseItem, i.id)
+        if okH and hora then tooltip:AddLine("|cff9a958c" .. hora .. "|r", 1, 1, 1, true) end
+    end
     if codigo and COR_DECISAO[codigo] and ns.Ligado("dica_borda") then pintarBorda(tooltip, COR_DECISAO[codigo]) end
 end
 

@@ -33,6 +33,7 @@ O.GRUPOS = {
     } },
     { chave = "inventario", nome = "Mexer nos meus itens", texto = "Desligado, o Guia nunca vende nem anuncia nada.", coluna = 1, itens = {
         { chave = "vender", nome = "Botão de moedas no NPC", dica = "Na janela do NPC, um botão vende com um clique o que não serve." },
+        { chave = "comprar_lote", nome = "Comprar em lote no NPC", dica = "Shift + clique num item do NPC: embaixo da janelinha do jogo aparece quanto quiser comprar (mais de uma pilha), o total, quanto cabe na bolsa e o lucro se for da Revenda. Um botão compra tudo. Só compra quando você clica." },
         { chave = "venda_auto", nome = "Vender lixo sozinho no NPC", dica = "Ao abrir um NPC, vende sozinho os itens cinza e os que você marcou como lixo." },
         { chave = "lixo_alt", nome = "Alt + clique marca lixo", dica = "Alt + clique num item da bolsa marca como lixo (X vermelho no ícone). De novo, desmarca. Depois de vendido, a marca sai sozinha." },
         { chave = "aparencias", nome = "Guardar aparências novas", dica = "Item com aparência que falta na sua coleção não é vendido sozinho. Vista uma vez para ela ficar salva, e depois venda se quiser." },
