@@ -360,15 +360,19 @@ function atualizarGiro(g, precos, agora, vend, horas) {
 //  emMinimo = unidades no preco minimo (media da semana).
 const precoDoDia = (b) => (Array.isArray(b[7]) ? (b[7].length ? mediana(b[7]) : null) : (typeof b[7] === "number" ? b[7] : null)) ?? b[1] / b[2];
 const diaMedido = (b) => b[9] === REGRA && b[6] >= HORAS_DIA_MEDIDO;
-// Mercado de Acoes: ":menorDia:maiorDia:agora:unidadesAteEssePreco". Menor e maior = entre os dias ja fechados
+// Mercado de Acoes: ":menorDia:maiorDia:agora:unidadesAteEssePreco[:unidadesNaFrente]". Na frente = mais baratas que o
+// preco de anunciar do addon (tres quartos da volta ate o dia mais barato; CAMINHO = Din.ACAO_CAMINHO). Menor e maior = entre os dias ja fechados
 // (o preco do meio de cada um). Vazio se faltam 2 dias fechados ou se o item nao esta no Leilao agora.
 const FOTOS_DIA_FECHADO = Number(process.env.FOTOS_DIA_FECHADO || 15);
-function faixaDosDias(d, a) {
+const CAMINHO = 0.75;
+function faixaDosDias(d, a, lista) {
   const p = d.slice(0, -1).filter((b) => b[2] >= FOTOS_DIA_FECHADO).map(precoDoDia);
   if (p.length < 2 || !a) return "";
-  return ":" + Math.round(Math.min(...p)) + ":" + Math.round(Math.max(...p)) + ":" + a[0] + ":" + a[1];
+  const menor = Math.round(Math.min(...p)), venda = Math.floor(a[0] + (menor - a[0]) * CAMINHO);
+  const frente = lista && venda > a[0] ? lista.reduce((s, x) => s + (x[2] < venda ? x[1] : 0), 0) : null;
+  return ":" + menor + ":" + Math.round(Math.max(...p)) + ":" + a[0] + ":" + a[1] + (frente === null ? "" : ":" + frente);
 }
-function textoGiro(g) {
+function textoGiro(g, precos) {
   const partes = [];
   for (const k of Object.keys(g).map(Number).sort((a, b) => a - b)) {
     const d = g[k].d.filter((b) => b[2] > 0).slice(-DIAS_CONTA);
@@ -381,7 +385,7 @@ function textoGiro(g) {
     const qmMedia = d.reduce((s, b) => s + b[5] / b[2], 0) / d.length;
     const pct = (v) => (qMedia > 0 ? Math.min(999, Math.round((v / qMedia) * 100)) : 0);
     partes.push(k + ":" + Math.round(normal) + ":" + pct(saidaDia) + ":" + d.length + ":" + Math.round(qmMedia)
-      + ":" + pct(saidaCerta) + ":" + medidos.length + faixaDosDias(d, g[k].a));
+      + ":" + pct(saidaCerta) + ":" + medidos.length + faixaDosDias(d, g[k].a, precos && precos[k] && precos[k].lista));
   }
   return partes.join(",");
 }
@@ -512,7 +516,7 @@ async function principal() {
     lua += "  },\n  base = \"" + textoBase(hist.casas[chaveMeio] || {}) + "\",\n";
     // Giro com 6 espacos de recuo: o atualizador antigo dos PCs so le linhas com 4 e nao se confunde.
     lua += "  giros = {\n";
-    for (const id of todasIds) lua += "      [" + id + "] = \"" + textoGiro(giro[id] || {}) + "\",\n";
+    for (const id of todasIds) lua += "      [" + id + "] = \"" + textoGiro(giro[id] || {}, porCasa[id]) + "\",\n";
     lua += "  },\n  equips = {\n";
     for (const id of todasIds) lua += "      [" + id + "] = \"" + textoEquip((giro.equip || {})[id]) + "\",\n";
     lua += "  },\n  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
