@@ -385,7 +385,9 @@ function textoGiro(g, precos) {
     const qmMedia = d.reduce((s, b) => s + b[5] / b[2], 0) / d.length;
     const pct = (v) => (qMedia > 0 ? Math.min(999, Math.round((v / qMedia) * 100)) : 0);
     partes.push(k + ":" + Math.round(normal) + ":" + pct(saidaDia) + ":" + d.length + ":" + Math.round(qmMedia)
-      + ":" + pct(saidaCerta) + ":" + medidos.length + faixaDosDias(d, g[k].a, precos && precos[k] && precos[k].lista));
+      + ":" + pct(saidaCerta) + ":" + medidos.length + faixaDosDias(d, g[k].a, precos && precos[k] && precos[k].lista)
+      // Revenda (Davi, 17/12): "/unidades anunciadas agora" no fim. O addon antigo le so do comeco e ignora.
+      + (precos && precos[k] && precos[k].q > 0 ? "/" + precos[k].q : ""));
   }
   return partes.join(",");
 }
