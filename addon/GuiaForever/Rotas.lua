@@ -995,6 +995,8 @@ do
     -- perto do vendedor; com a porta do outro lado do predio, o caminho acabava no lado errado. Quando a pessoa abre
     -- um vendedor, o Guia olha por qual rua ela chegou (o ultimo ponto da rua no rastro dos ultimos 90 s) e guarda
     -- como a porta daquele vendedor. Da proxima vez a linha vai por ali. Fica so no computador de quem joga.
+    -- Vale tambem para quem da e recebe missao (Pablo, 18/12: a porta do Rei Magni caiu do lado de fora da sala do
+    -- trono e a linha dava a volta por fora). As portas aprendidas no computador do Pablo entram nos dados da versao.
     C.RASTRO_SEG, C.NA_RUA, C.PORTA_LONGE, C.LONGE_DELE = 90, 8, 120, 12
     local rastro = {}
     function C.Anotar(x, y, cont, t)
@@ -1055,6 +1057,13 @@ do
         end
         return nil
     end
+    -- Abriu vendedor, missao ou conversa: aprende por qual rua chegou ate ele. Objeto (placa, livro) nao tem porta.
+    function C.FalouComNPC()
+        local guid = chama(UnitGUID, "npc")
+        local npc = type(guid) == "string" and guid:match("^Creature%-") and tonumber((select(6, strsplit("-", guid))))
+        local x, y, _, cont = chama(UnitPosition, "player")
+        if npc and x then return C.AprenderPorta(npc, x, y, cont) end
+    end
     function C.CarregarPortas()
         for npc, s in pairs(C.PortasGuardadas()) do
             local x, y = tostring(s):match("^(%-?%d+),(%-?%d+)$")
@@ -1064,8 +1073,9 @@ do
     do
         local ev = CreateFrame and CreateFrame("Frame")
         if ev and ev.RegisterEvent then
-            pcall(ev.RegisterEvent, ev, "MERCHANT_SHOW")
-            pcall(ev.RegisterEvent, ev, "PLAYER_LOGIN")
+            for _, nome in ipairs({ "MERCHANT_SHOW", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_GREETING", "GOSSIP_SHOW", "PLAYER_LOGIN" }) do
+                pcall(ev.RegisterEvent, ev, nome)
+            end
             local passou = 0
             ev:SetScript("OnUpdate", function(_, e)
                 passou = passou + (e or 0)
@@ -1076,10 +1086,7 @@ do
             end)
             ev:SetScript("OnEvent", function(_, evento)
                 if evento == "PLAYER_LOGIN" then pcall(C.CarregarPortas) return end
-                local guid = chama(UnitGUID, "npc")
-                local npc = type(guid) == "string" and tonumber((select(6, strsplit("-", guid))))
-                local x, y, _, cont = chama(UnitPosition, "player")
-                if npc and x then pcall(C.AprenderPorta, npc, x, y, cont) end
+                pcall(C.FalouComNPC)
             end)
         end
     end
