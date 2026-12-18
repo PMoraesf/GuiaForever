@@ -143,6 +143,7 @@ function Din.Giro(id)
                     if me then e.menorDia, e.maiorDia, e.agora, e.baratas = tonumber(me), tonumber(ma), tonumber(ag), tonumber(un) end
                     e.frente = tonumber((string.match(rest, "^:%d+:%d+:%d+:%d+:%d+:%d+:(%d+)")))
                 end
+                e.anunciados = tonumber((string.match(rest, "/(%d+)$")))   -- unidades a venda na ultima foto do robo (Davi, 17/12)
                 giroTab[tonumber(i)] = e
             end
         end
@@ -1048,7 +1049,7 @@ function Din.Revendas(por, menor)
             -- Metade das vendas certas de um dia: as outras pessoas tambem anunciam.
             local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
             local e = { id = id, custo = math.ceil(custo), agora = agora, normal = g.normal, tem = Din.Quantos(id),
-                saida = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil }   -- vendas certas por dia, sem as que podem ter expirado
+                saida = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil, anunciados = g.anunciados }   -- vendas certas por dia, sem as que podem ter expirado
             if boaAgora or boaNormal then
                 if not g.giro then
                     e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
@@ -1075,7 +1076,7 @@ function Din.Revendas(por, menor)
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
     local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
-    local col = por == "saida" and "saida" or por == "sobra" and "sobra" or "lucro"
+    local col = (por == "saida" or por == "sobra" or por == "anunciados") and por or "lucro"
     local outra = col == "saida" and "lucro" or "saida"
     table.sort(lista, function(a, b)
         if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end

@@ -104,22 +104,47 @@ J.estilo = { cor = cor, degrade = degrade, moldura = moldura, texto = texto,
 -- foraDoCombate: a janela sai da lista durante o combate (a caixinha fica sempre aberta; no combate o ESC
 -- continua servindo para tirar o alvo, sem fechar o Guia sem querer).
 ------------------------------------------------------------------------
-local noEsc, soFora = {}, {}
+-- 17/12 (bug do Davi, "a acao falhou devido a um AddOn" ao usar item da bolsa): o Guia NUNCA tira nome da lista
+-- do jogo. Tirar (table.remove) empurrava os nomes do proprio jogo de lugar e sujava a lista, e o ESC do jogo passava
+-- a rodar "sujo". Agora so poe, uma vez. Para a janela que nao fecha no combate entra um ajudante invisivel: o ESC
+-- fecha o ajudante, e o ajudante fecha a janela. No combate o ajudante fica escondido e o ESC passa direto.
+local noEsc, ajudantes = {}, {}
 local function naLista(nome)
     if type(UISpecialFrames) ~= "table" then return nil end
     for k, n in ipairs(UISpecialFrames) do if n == nome then return k end end
     return nil
 end
 local function porNaLista(nome) if type(UISpecialFrames) == "table" and not naLista(nome) then table.insert(UISpecialFrames, nome) end end
-local function tirarDaLista(nome) local k = naLista(nome) if k then table.remove(UISpecialFrames, k) end end
-function J.FecharNoEsc(nome, foraDoCombate)
+local lutando = false   -- o aviso de entrar em combate chega antes do InCombatLockdown virar verdade
+local function emLuta() return lutando or (InCombatLockdown and InCombatLockdown()) and true or false end
+local function acertar(a)
+    local mostra = a.alvo:IsShown() and not emLuta()
+    if mostra then a:Show() elseif a:IsShown() then a.calado = true; a:Hide(); a.calado = nil end
+end
+function J.FecharNoEsc(nome, foraDoCombate, quadro)
+    if noEsc[nome] then return end
     noEsc[nome] = true
-    soFora[nome] = foraDoCombate and true or nil
-    local luta = InCombatLockdown and InCombatLockdown()
-    if foraDoCombate and luta then tirarDaLista(nome) else porNaLista(nome) end
+    if not foraDoCombate then porNaLista(nome) return end
+    local alvo = quadro or _G[nome]
+    if not (alvo and CreateFrame) then return end
+    local a = CreateFrame("Frame", nome .. "Esc", UIParent)
+    a:SetSize(1, 1); a:Hide()
+    a.alvo = alvo
+    a:SetScript("OnHide", function(self)
+        if self.calado or emLuta() then return end
+        if self.alvo:IsShown() then self.alvo:Hide() end
+    end)
+    if alvo.HookScript then
+        alvo:HookScript("OnShow", function() acertar(a) end)
+        alvo:HookScript("OnHide", function() acertar(a) end)
+    end
+    ajudantes[#ajudantes + 1] = a
+    porNaLista(nome .. "Esc")
+    acertar(a)
 end
 function J.Combate(entrou)
-    for nome in pairs(soFora) do if entrou then tirarDaLista(nome) else porNaLista(nome) end end
+    lutando = entrou and true or false
+    for _, a in ipairs(ajudantes) do pcall(acertar, a) end
 end
 do
     local ev = CreateFrame and CreateFrame("Frame")
@@ -631,7 +656,7 @@ function J.Criar()
         local function virarBotao() if not quadro:IsShown() and not (ns.Ligado and not ns.Ligado("guia")) then J.Minimizar() end end
         if C_Timer and C_Timer.After then C_Timer.After(0, virarBotao) else virarBotao() end
     end)
-    J.FecharNoEsc("MagoGuiaJanela", true)
+    J.FecharNoEsc("MagoGuiaJanela", true, f)
     if ns.Ligado and not ns.Ligado("guia") then J.ocultando = true f:Hide() J.ocultando = false
     elseif db().escondida then J.Minimizar(db().autoMin) else f:Show() end
     return f

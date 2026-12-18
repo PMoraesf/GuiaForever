@@ -298,7 +298,7 @@ end
 -- compra so com dinheiro. Se a compra em lote do NaowhForever estiver ligada, o Guia fica quieto (ela troca
 -- a janelinha pela dela).
 local painel, atual, aberto
-local LARG = 232
+local LARG = 262   -- 17/12: mais largo para "pacotes de N" nao ficar embaixo do Max
 
 function C.NaowhLigado()
     local ok, sim = pcall(function()
@@ -323,8 +323,18 @@ local function criar()
     local f = CreateFrame("Frame", "MagoGuiaCompraLote", StackSplitFrame)
     painel = f
     f:SetWidth(LARG)
-    f:SetPoint("TOP", StackSplitFrame, "BOTTOM", 0, -2)
+    -- 17/12 (Davi): "e pra deixar so o lote". O painel cobre a janelinha do jogo no lugar dela, e a
+    -- janelinha some (so fica transparente; volta ao fechar). Nenhuma funcao do jogo e trocada.
+    local cobre = f.SetIgnoreParentAlpha and StackSplitFrame.SetAlpha and pcall(f.SetIgnoreParentAlpha, f, true)
+    if cobre then
+        f:SetPoint("TOP", StackSplitFrame, "TOP", 0, 0)
+        f:SetScript("OnShow", function() pcall(StackSplitFrame.SetAlpha, StackSplitFrame, 0) end)
+        f:SetScript("OnHide", function() pcall(StackSplitFrame.SetAlpha, StackSplitFrame, 1) end)
+    else
+        f:SetPoint("TOP", StackSplitFrame, "BOTTOM", 0, -2)   -- jogo sem esse recurso: fica embaixo, como antes
+    end
     f:SetFrameStrata(StackSplitFrame.GetFrameStrata and StackSplitFrame:GetFrameStrata() or "DIALOG")
+    if f.SetFrameLevel and StackSplitFrame.GetFrameLevel then pcall(f.SetFrameLevel, f, StackSplitFrame:GetFrameLevel() + 20) end
     f:EnableMouse(true)
     local base = f:CreateTexture(nil, "BACKGROUND", nil, 0)
     base:SetAllPoints()
@@ -369,7 +379,7 @@ local function criar()
     end
     f.total = texto("GameFontHighlight", -54)
     f.quantas = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.quantas:SetPoint("TOPRIGHT", -12, -56)
+    f.quantas:SetPoint("TOPLEFT", 12, -70)   -- 17/12: linha propria; ao lado do total ficava encavalado (print do Davi)
     f.bolsa = texto("GameFontDisableSmall", -72)
     f.lucro = texto("GameFontHighlightSmall", -86)
     f.aviso = texto("GameFontHighlightSmall", -100)
@@ -421,7 +431,7 @@ function C.Desenhar()
     f.unidade:SetText(x.pacote > 1 and ("pacotes de " .. x.pacote) or "unidades")
     f.total:SetText(t.total)
     f.quantas:SetText(t.quantas)
-    local y = -72
+    local y = -86
     for _, par in ipairs({ { f.bolsa, t.bolsa }, { f.lucro, t.lucro }, { f.aviso, t.aviso } }) do
         local fs, v = par[1], par[2]
         if v then fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", 12, y); fs:SetPoint("RIGHT", -12, 0); fs:SetText(v); fs:Show(); y = y - 14
