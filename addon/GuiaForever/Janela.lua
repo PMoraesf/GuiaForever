@@ -849,6 +849,37 @@ local function fecharDepois(segundos)
     C_Timer.After(segundos, function() if minha == senhaAviso and avisoAtual then J.ProximoAviso() end end)
 end
 
+-- 17/12 (print do Pablo): o aviso caia em cima das abas do Mercado do Mago. Ele fica no alto da tela, como sempre;
+-- se ali tiver uma janela aberta (do Guia ou do Leilao), desce para cima das barras de acao; se ali tambem, sobe para o topo.
+local JANELAS_SOB_AVISO = { "MagoGuiaLeilao", "GuiaForeverPrecos", "AuctionHouseFrame", "MagoGuiaOpcoes", "MagoGuiaRecordes" }
+local LUGARES_AVISO = { { "TOP", "TOP", 0, -150 }, { "BOTTOM", "BOTTOM", 0, 200 }, { "TOP", "TOP", 0, -12 } }
+local function caixaNaTela(q)
+    if not (q and q.GetLeft and q:GetLeft() and q:GetBottom()) then return nil end
+    local s = q.GetEffectiveScale and q:GetEffectiveScale() or 1
+    return q:GetLeft() * s, q:GetRight() * s, q:GetBottom() * s, q:GetTop() * s
+end
+local function cobre(f)
+    local l, r, b, t = caixaNaTela(f)
+    if not l then return false end
+    for _, nome in ipairs(JANELAS_SOB_AVISO) do
+        local q = _G[nome]
+        if q and q.IsShown and q:IsShown() and q ~= f then
+            local l2, r2, b2, t2 = caixaNaTela(q)
+            if l2 and l < r2 and l2 < r and b < t2 and b2 < t then return true end
+        end
+    end
+    return false
+end
+local function posicionarAviso(f)
+    for _, p in ipairs(LUGARES_AVISO) do
+        f:ClearAllPoints()
+        f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+        if not cobre(f) then return end
+    end
+    f:ClearAllPoints()
+    f:SetPoint(LUGARES_AVISO[1][1], UIParent, LUGARES_AVISO[1][2], LUGARES_AVISO[1][3], LUGARES_AVISO[1][4])
+end
+
 local function abrirAviso(a)
     quadroAviso = quadroAviso or criarAviso()
     avisoAtual = a
@@ -859,6 +890,7 @@ local function abrirAviso(a)
     f.titulo:SetText(a.titulo)
     f.texto:SetText(a.texto)
     pcall(f.Ajustar)
+    pcall(posicionarAviso, f)
     f:Show()
     if a.som and PlaySound then pcall(PlaySound, a.som) end
     fecharDepois(#filaAvisos > 0 and TEMPO_COM_FILA or a.tempo or TEMPO_AVISO)
