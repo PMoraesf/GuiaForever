@@ -121,15 +121,18 @@ function vendas(antes, precos, tNova) {
     if (x && x.lista) for (const [id, qtd, preco] of x.lista) { agora.set(id, qtd); if (!idsAntes.has(id)) novos.push([preco, qtd]); }
     let F = null;
     for (const a of lista) if (agora.has(a[0]) && naFrente(a, F)) F = a;
-    let c = 0, d = 0;
+    let c = 0, d = 0, dExp = 0;
     const candidatos = [];
     for (const a of lista) {
       const q = agora.get(a[0]);
       if (q != null) { if (q < a[1]) c += a[1] - q; continue; }
       if (!naFrente(a, F)) continue;
       const podiaExpirar = a[5] == null || a[5] * 60 <= tNova;
-      if (podiaExpirar) d += a[1]; else candidatos.push(a);
+      if (podiaExpirar) dExp += a[1]; else candidatos.push(a);
     }
+    // Ideia do Davi (17/12): o que podia ter expirado e sumiu na frente, com compra certa ATRAS dele na mesma
+    // janela, e venda provavel: a fila vende do mais barato, entao quem comprou atras passou por ele antes.
+    // Sem compra atras continua duvida (pode so ter expirado).
     // Reanuncio mais barato: unidades novas abaixo do preco do que sumiu podem ser o mesmo vendedor.
     // Do mais caro para o mais barato, cada unidade nova so cobre um anuncio sumido.
     candidatos.sort((p, q) => q[2] - p[2]);
@@ -140,6 +143,7 @@ function vendas(antes, precos, tNova) {
       const cobre = Math.max(0, Math.min(a[1], abaixo - usadas));
       usadas += cobre; d += cobre; p += a[1] - cobre;
     }
+    if (c > 0) p += dExp; else d += dExp;
     r[item] = { c, e: c + p, d };
   }
   return r;
