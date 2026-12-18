@@ -832,11 +832,12 @@ local function prioridade(item)
     return 3
 end
 L.Prioridade = prioridade
--- Porcentagem de carregamento (pedido do Pablo, 17/12): quantos itens entraram na fila desde que ela
--- estava vazia. O que ja saiu da fila (pesquisado, pulado ou desistido) conta como lido.
+-- Porcentagem de carregamento (pedido do Pablo, 17/12): quantos itens entraram na fila desde que o Leilao
+-- abriu. O que ja saiu da fila (pesquisado, pulado ou desistido) conta como lido. Nao zera quando a fila
+-- esvazia (o Pablo viu "0% a 100%, volta pra 0%" a cada releitura): a leva nova so baixa um pouco a conta.
+-- Zera ao fechar o Leilao (L.LimparPesquisas).
 local loteTotal = 0
 local function contarNaFila(n)
-    if #fila == 0 and not pesquisa then loteTotal = 0 end
     loteTotal = loteTotal + (n or 1)
 end
 -- feito, total, terminou (nil se nada entrou na fila desde que o Leilao abriu)
