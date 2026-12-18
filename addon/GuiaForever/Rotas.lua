@@ -991,6 +991,98 @@ do
         sujo = true
         return o, metros
     end
+    -- Porta aprendida (Davi, 17/12: "o NPC do odre esta do outro lado da entrada"). O gerador escolhe a rua mais
+    -- perto do vendedor; com a porta do outro lado do predio, o caminho acabava no lado errado. Quando a pessoa abre
+    -- um vendedor, o Guia olha por qual rua ela chegou (o ultimo ponto da rua no rastro dos ultimos 90 s) e guarda
+    -- como a porta daquele vendedor. Da proxima vez a linha vai por ali. Fica so no computador de quem joga.
+    C.RASTRO_SEG, C.NA_RUA, C.PORTA_LONGE, C.LONGE_DELE = 90, 8, 120, 12
+    local rastro = {}
+    function C.Anotar(x, y, cont, t)
+        if not (x and y and cont) then return end
+        local u = rastro[#rastro]
+        if u and u[3] == cont and dist(u[1], u[2], x, y) < 2 then u[4] = t return end
+        rastro[#rastro + 1] = { x, y, cont, t }
+        while rastro[1] and t - rastro[1][4] > C.RASTRO_SEG do table.remove(rastro, 1) end
+    end
+    local function aplicarPorta(npc, rua)
+        lerMissoes()
+        for _, o in ipairs(quem or {}) do if o.npc == npc then o.rua = rua end end
+        if escolhido and escolhido.npc == npc then escolhido.rua = rua end
+    end
+    function C.PortasGuardadas()
+        local db = type(MagoGuiaDB) == "table" and MagoGuiaDB
+        if not db then return {} end
+        db.portas = type(db.portas) == "table" and db.portas or {}
+        return db.portas
+    end
+    -- Devolve a porta aprendida { x, y } ou nil. npc = numero do vendedor; nx, ny = onde a pessoa esta ao abrir.
+    function C.AprenderPorta(npc, nx, ny, cont)
+        if not (npc and nx and ny and cont) then return nil end
+        local g = grafo(cont)
+        if not g then return nil end
+        local perto = {}
+        for n = 1, #g.x do
+            if dist(g.x[n], g.y[n], nx, ny) <= C.PORTA_LONGE then perto[#perto + 1] = n end
+        end
+        -- Distancia de um ponto ate o trecho de rua n-m; devolve tambem a ponta mais perto (a porta tem que ser um ponto do mapa).
+        local function trecho(px, py, n, m)
+            local ax, ay, bx, by = g.x[n], g.y[n], g.x[m], g.y[m]
+            local dx, dy = bx - ax, by - ay
+            local l2 = dx * dx + dy * dy
+            local k = l2 > 0 and math.max(0, math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) or 0
+            local d = dist(px, py, ax + k * dx, ay + k * dy)
+            return d, (k <= 0.5) and n or m
+        end
+        for i = #rastro, 1, -1 do
+            local r = rastro[i]
+            -- Perto do vendedor nao vale: ali pode haver uma rua do outro lado da parede (o caso do Davi).
+            if r[3] == cont and dist(r[1], r[2], nx, ny) > C.LONGE_DELE then
+                local melhor, ponta
+                for _, n in ipairs(perto) do
+                    local viz = g.viz[n]
+                    for j = 1, #viz, 2 do
+                        local d, p = trecho(r[1], r[2], n, viz[j])
+                        if d <= C.NA_RUA and (not melhor or d < melhor) then melhor, ponta = d, p end
+                    end
+                end
+                if ponta then
+                    local rua = { g.x[ponta], g.y[ponta] }
+                    C.PortasGuardadas()[npc] = rua[1] .. "," .. rua[2]
+                    aplicarPorta(npc, rua)
+                    return rua
+                end
+            end
+        end
+        return nil
+    end
+    function C.CarregarPortas()
+        for npc, s in pairs(C.PortasGuardadas()) do
+            local x, y = tostring(s):match("^(%-?%d+),(%-?%d+)$")
+            if x and tonumber(npc) then aplicarPorta(tonumber(npc), { tonumber(x), tonumber(y) }) end
+        end
+    end
+    do
+        local ev = CreateFrame and CreateFrame("Frame")
+        if ev and ev.RegisterEvent then
+            pcall(ev.RegisterEvent, ev, "MERCHANT_SHOW")
+            pcall(ev.RegisterEvent, ev, "PLAYER_LOGIN")
+            local passou = 0
+            ev:SetScript("OnUpdate", function(_, e)
+                passou = passou + (e or 0)
+                if passou < 1 then return end
+                passou = 0
+                local x, y, _, cont = chama(UnitPosition, "player")
+                if x then C.Anotar(x, y, cont, GetTime()) end
+            end)
+            ev:SetScript("OnEvent", function(_, evento)
+                if evento == "PLAYER_LOGIN" then pcall(C.CarregarPortas) return end
+                local guid = chama(UnitGUID, "npc")
+                local npc = type(guid) == "string" and tonumber((select(6, strsplit("-", guid))))
+                local x, y, _, cont = chama(UnitPosition, "player")
+                if npc and x then pcall(C.AprenderPorta, npc, x, y, cont) end
+            end)
+        end
+    end
     -- Item da Revenda cujo vendedor esta marcado agora (a caixinha da Revenda acompanha), ou nil.
     function C.LojaMarcada() return escolhido and escolhido.loja or nil end
     -- O vendedor escolhido aparece no mapa, mesmo com os outros desligados.
