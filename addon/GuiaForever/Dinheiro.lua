@@ -1049,7 +1049,9 @@ function Din.Revendas(por, menor)
             -- Metade das vendas certas de um dia: as outras pessoas tambem anunciam.
             local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
             local e = { id = id, custo = math.ceil(custo), agora = agora, normal = g.normal, tem = Din.Quantos(id),
-                saida = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil, anunciados = g.anunciados }   -- vendas certas por dia, sem as que podem ter expirado
+                -- Davi (17/12): Saem/dia mostra a estimativa (certas + provaveis); a dica diz quanto disso e certo.
+                saida = g.giro and math.floor((g.emMinimo or 0) * (g.giro or 0) / 100) or nil,
+                saidaCerta = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil, anunciados = g.anunciados }
             if boaAgora or boaNormal then
                 if not g.giro then
                     e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
@@ -1112,12 +1114,13 @@ function Din.Acao(id, ouro)
     local sobra = math.floor(Din.Liquido(venda) - Din.Deposito(id, Din.PrecoNPC(id) or 0) - g.agora)
     if sobra < math.max(1, g.agora * Din.ACAO_SOBRA) then return nil end
     -- Metade das vendas certas de um dia (as outras pessoas tambem anunciam), o que existe a esse preco e o bolso.
-    local saida = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100)
-    local porDia = math.floor(saida / 2)
+    local saida = math.floor((g.emMinimo or 0) * (g.giro or g.giroCerto or 0) / 100)
+    local saidaCerta = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100)
+    local porDia = math.floor(saidaCerta / 2)   -- quanto comprar segue so as vendas certas (sem arriscar)
     local qtd = math.min(porDia, g.baratas or 0, Din.REVENDA_MAX, math.floor((ouro or 0) * Din.ACAO_OURO / g.agora))
     if qtd < 1 or sobra * qtd < Din.ACAO_TOTAL then return nil end
     return { id = id, qtd = qtd, pague = g.agora, venda = venda, gasta = qtd * g.agora, sobra = sobra * qtd,
-        lucro = math.floor(sobra / g.agora * 100 + 0.5), saida = saida,
+        lucro = math.floor(sobra / g.agora * 100 + 0.5), saida = saida, saidaCerta = saidaCerta,
         frente = g.frente and math.max(0, g.frente - qtd) or nil }      -- os que a pessoa compra saem da frente dela
 end
 

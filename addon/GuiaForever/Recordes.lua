@@ -689,7 +689,7 @@ function R.MelhoresRevendas(n)
     for _, e in ipairs(ok and type(todas) == "table" and todas or {}) do
         if #lista >= n then break end
         if e.estado == "compre" and (e.ate or 0) >= 1 and e.sobra and e.lucro then
-            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate * (e.pacote or 1), pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate * (e.pacote or 1), lucro = e.lucro, saida = e.saida }
+            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate * (e.pacote or 1), pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate * (e.pacote or 1), lucro = e.lucro, saida = e.saida, saidaCerta = e.saidaCerta }
         end
     end
     return lista
@@ -728,7 +728,8 @@ function R.TextoSaida(e)
 end
 function R.ExplicaSaida(e)
     if e.vender or not e.saida then return nil end
-    local t = { "Saem uns " .. e.saida .. " por dia no seu Leilão." }
+    local t = { "Saem uns " .. e.saida .. " por dia no seu Leilão"
+        .. ((e.saidaCerta and e.saidaCerta < e.saida) and (" (" .. e.saidaCerta .. " com certeza, o resto é venda provável).") or ".") }
     if e.frente == 0 then t[2] = "Ninguém anuncia mais barato que o seu preço: o seu é o primeiro da fila."
     elseif e.frente then
         t[2] = e.frente .. " estão mais baratos que o seu preço e vendem antes."
@@ -1183,7 +1184,7 @@ function R.ListaRevenda()
     for _, e in ipairs(Din and Din.Revendas and Din.Revendas(R.revPor, R.revMenor) or {}) do
         local _, _, icone = infoInstant(e.id)
         local l = { id = e.id, icone = icone, nome = nomeDe(e.id) or ("item " .. e.id), revenda = e.estado }
-        if e.saida then l.saida = e.saida end
+        if e.saida then l.saida, l.saidaCerta = e.saida, e.saidaCerta end
         l.anunciados = e.anunciados      -- quantos estao a venda agora (Davi, 17/12)
         l.loja = e.loja or "Comerciante"
         if e.estado == "compre" then
@@ -1232,7 +1233,8 @@ function R.ListaRevenda()
         -- Quantos dias a fila leva para andar (Davi, 17/12): anunciados divididos pelos que saem por dia.
         if l.anunciados and l.saida and l.saida > 0 then
             local dias = l.anunciados / l.saida
-            l.dica = (l.dica or "") .. " " .. l.anunciados .. " à venda agora, saem uns " .. l.saida .. " por dia: "
+            l.dica = (l.dica or "") .. " " .. l.anunciados .. " à venda agora, saem uns " .. l.saida .. " por dia"
+                .. ((l.saidaCerta and l.saidaCerta < l.saida) and (" (" .. l.saidaCerta .. " com certeza)") or "") .. ": "
                 .. (dias < 1 and "a fila anda em menos de um dia." or ("a fila leva uns " .. math.floor(dias + 0.5) .. (math.floor(dias + 0.5) == 1 and " dia" or " dias") .. " para andar."))
         end
         lista[#lista + 1] = l
@@ -1608,7 +1610,7 @@ local function criarJanelaPrecos()
     -- A coluna Loja saiu (Davi, 17/12): a linha do Guia ja leva ate o vendedor. No lugar, a caixinha do mapa.
     for _, c in ipairs({ { "sobra", "Sobra", -198, 60, "Quanto sobra em cada um, já sem as taxas." },
         { "anunciados", "À venda", -140, 54, "Quantos estão anunciados no Leilão agora (na última olhada do robô). Divida por Saem/dia e você tem quantos dias a fila leva para andar." },
-        { "saida", "Saem/dia", -84, 54, "Quantos vendem por dia no Leilão. Anúncio que pode ter expirado não conta." },
+        { "saida", "Saem/dia", -84, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
         { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
         { "mapa", "Mapa", -6, 32, "O item marcado tem o vendedor marcado no mapa e o caminho até ele. Só um por vez: marque outro e a marca muda; desmarque para apagar." } }) do
         local h = CreateFrame("Button", nil, f)
