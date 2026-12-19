@@ -1199,6 +1199,16 @@ function L.Agora(id)
     if v and v.preco and v.preco > 0 and GetTime() - (v.quando or 0) <= 3600 then return v.preco end
 end
 
+-- Quantos estao a venda agora, de outros vendedores, no que voce viu no Leilao nos ultimos 30 min (Davi, 18/12:
+-- a Revenda dizia 36 pela foto do robo e havia muito mais). O jogo mostra ate 30 faixas de preco: com 30, e "pelo menos".
+function L.AVendaAgora(id)
+    local v = id and vivo[id]
+    if not (v and type(v.faixas) == "table" and #v.faixas > 0 and GetTime() - (v.quando or 0) <= 1800) then return nil end
+    local total = 0
+    for _, f in ipairs(v.faixas) do total = total + (f[2] or 0) end
+    return total, #v.faixas >= 30
+end
+
 -- Um amigo viu o item depois de voce? O preco do grupo guarda sempre o mais novo (o seu entra como "você"),
 -- entao basta ver de quem e. Compara hora do servidor com hora do servidor.
 -- Mas o que VOCE acabou de ver no Leilao (ate 10 min) vale mais: sem isso, com voce e um amigo no Leilao

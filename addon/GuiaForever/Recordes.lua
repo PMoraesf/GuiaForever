@@ -1187,6 +1187,13 @@ function R.ListaRevenda()
         if e.saida then l.saida, l.saidaCerta = e.saida, e.saidaCerta end
         l.anunciados = e.anunciados      -- quantos estao a venda agora (Davi, 17/12)
         l.fila = e.fila                  -- a venda dividido por saem por dia (Davi, 18/12)
+        -- O que voce viu no Leilao aberto (ultimos 30 min) vale mais que a foto do robo (Davi, 18/12: "dizia 36, tinha muito mais").
+        local LL = ns.Leilao
+        local aVenda, pelomenos = LL and LL.AVendaAgora and LL.AVendaAgora(e.id)
+        if aVenda then
+            l.anunciados, l.anuncVisto, l.anuncMais = aVenda, true, pelomenos
+            if e.saida then l.fila = e.saida > 0 and math.floor(aVenda / e.saida * 10 + 0.5) / 10 or (aVenda > 0 and 999 or 0) end
+        end
         l.loja = e.loja or "Comerciante"
         if e.estado == "compre" then
             l.cor = { 0.35, 0.9, 0.4 }
@@ -1424,7 +1431,7 @@ local function pintar()
             if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
             b.fonte:SetText(l.fonte or "")
             b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
-            b.anunc:SetText(l.revenda and l.anunciados and tostring(l.anunciados) or "")
+            b.anunc:SetText(l.revenda and l.anunciados and ((l.anuncVisto and (VERDE_BOLA .. " ") or "") .. l.anunciados .. (l.anuncMais and "+" or "")) or "")
             b.fila:SetText(l.revenda and l.fila and (l.fila >= 999 and "parado" or (string.gsub(tostring(l.fila), "%.", ","))) or "")
             -- Davi (18/12): abaixo de 1 verde (procura alta); de 1 para cima laranja (vai competir com muitos).
             if l.fila and l.fila < 1 then b.fila:SetTextColor(0.35, 0.9, 0.4) elseif l.fila then b.fila:SetTextColor(1, 0.55, 0.2) end
@@ -1613,7 +1620,7 @@ local function criarJanelaPrecos()
     R.revCab = {}
     -- A coluna Loja saiu (Davi, 17/12): a linha do Guia ja leva ate o vendedor. No lugar, a caixinha do mapa.
     for _, c in ipairs({ { "sobra", "Sobra", -250, 60, "Quanto sobra em cada um, já sem as taxas." },
-        { "anunciados", "À venda", -192, 54, "Quantos estão anunciados no Leilão agora (na última olhada do robô)." },
+        { "anunciados", "À venda", -192, 54, "Quantos estão anunciados no Leilão. Com a bolinha verde, é o que você viu no Leilão aberto nos últimos 30 minutos; sem ela, a última olhada do robô (até 1 hora). Com +, tem mais que isso." },
         { "fila", "Fila", -86, 50, "À venda dividido por Saem/dia. Verde, abaixo de 1: sai mais do que tem anunciado, a procura está alta. Laranja, de 1 para cima: seu anúncio vai competir com muitos outros. Parado: tem anunciado e nada saindo." },
         { "saida", "Saem/dia", -138, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
         { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
@@ -1712,6 +1719,16 @@ local function criarJanelaPrecos()
         end)
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         jpLinhas[k] = b
+    end
+    -- Pablo (18/12, print): os titulos da Revenda ficavam fora dos numeros ("LucroMapa" grudados, Fila deslocada).
+    -- Cada titulo fica preso na coluna de numeros da primeira linha: a mesma borda direita, 22 acima (do meio da linha ao meio do titulo).
+    local alvo = { sobra = "preco", anunciados = "anunc", saida = "saida", fila = "fila", lucro = "lucro", mapa = "mapa" }
+    for col, h in pairs(R.revCab or {}) do
+        local fs = jpLinhas[1] and jpLinhas[1][alvo[col]]
+        if fs then
+            h:ClearAllPoints()
+            if col == "mapa" then h:SetPoint("CENTER", fs, "CENTER", 0, 22) else h:SetPoint("RIGHT", fs, "RIGHT", 0, 22) end
+        end
     end
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, d)
