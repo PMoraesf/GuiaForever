@@ -1870,6 +1870,8 @@ end
 local function idadeTexto()
     -- Com o Leilao aberto, o que vale e o preco lido agora.
     if leilaoAberto() then
+        -- Leilao dos goblins (Pablo, 18/12: "travado 53 min"): mercado separado, o preco daqui nao vai nem vem dos amigos.
+        if L.Neutro and L.Neutro() then return "|cffffcc00Leilão neutro: preços só daqui|r" end
         local prog = L.TextoProgresso()
         if prog then ultimoProgresso = prog; return prog end
         for _, v in pairs(vivo) do
