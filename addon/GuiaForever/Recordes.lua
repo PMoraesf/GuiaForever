@@ -1747,6 +1747,9 @@ local function criarJanelaPrecos()
     -- Aprendeu uma receita ou subiu a pericia: a lista muda na hora.
     pcall(f.RegisterEvent, f, "NEW_RECIPE_LEARNED")
     pcall(f.RegisterEvent, f, "SKILL_LINES_CHANGED")
+    -- Davi (18/12): pesquisou no Leilao e a Revenda seguia com o "A venda" velho. A resposta da pesquisa repinta.
+    pcall(f.RegisterEvent, f, "COMMODITY_SEARCH_RESULTS_UPDATED")
+    pcall(f.RegisterEvent, f, "COMMODITY_SEARCH_RESULTS_ADDED")
     f:SetScript("OnEvent", function(_, evento)
         if evento == "NEW_RECIPE_LEARNED" or evento == "SKILL_LINES_CHANGED" then cacheReceita = {} end
         if pendente or not f:IsShown() then return end
