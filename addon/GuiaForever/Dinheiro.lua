@@ -1076,12 +1076,14 @@ function Din.Revendas(por, menor)
                     end
                 end
             end
+            -- Lucro por dia (Davi, 19/12): saem por dia vezes a sobra de cada um. Mostra qual rende mais no total.
+            if e.sobra and e.saida then e.lucroDia = e.sobra * e.saida end
             if e.estado then e.loja = Din.TipoLoja(id); lista[#lista + 1] = e end
         end
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
     local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
-    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila") and por or "lucro"
+    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucroDia") and por or "lucro"
     local outra = col == "saida" and "lucro" or "saida"
     table.sort(lista, function(a, b)
         if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
