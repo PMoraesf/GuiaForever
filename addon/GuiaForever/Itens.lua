@@ -1582,6 +1582,37 @@ local function daMissao(item, pedidos)
     return nome and pedidos[nome] or false
 end
 
+-- Vendeu na mao um item que a missao ainda pede (Pablo, 19/12: "mesmo que eu queira vender, eu nao consiga").
+-- O jogo nao deixa o addon cancelar a venda: o Guia recompra na hora e avisa.
+local recomprado = {}
+function It.RecomprarMissao()
+    if not npcAberto then return end
+    if not (GetNumBuybackItems and GetBuybackItemInfo and BuybackItem) then return end
+    local pedidos = pedidosPorMissao()
+    if not next(pedidos) then return end
+    local okN, n = pcall(GetNumBuybackItems)
+    local agora = GetTime and GetTime() or 0
+    for i = (okN and n or 0), 1, -1 do
+        local ok, nome, _, preco = pcall(GetBuybackItemInfo, i)
+        if ok and nome and pedidos[nome] and agora - (recomprado[nome] or -99) > 2 then
+            recomprado[nome] = agora
+            local dinheiro = GetMoney and GetMoney() or 0
+            if type(preco) == "number" and preco > dinheiro then
+                dizer("|cffff6060" .. nome .. " é da missão e foi vendido, mas falta dinheiro para recomprar.|r Recompre na aba Recomprar.")
+            elseif pcall(BuybackItem, i) then
+                dizer(nome .. " é da missão: recomprei na hora.")
+            end
+        end
+    end
+end
+do
+    local ev = CreateFrame and CreateFrame("Frame")
+    if ev then
+        pcall(ev.RegisterEvent, ev, "MERCHANT_UPDATE")
+        ev:SetScript("OnEvent", function() pcall(It.RecomprarMissao) end)
+    end
+end
+
 -- Venda sozinha: so o cinza e o que voce marcou (o resto so se a opcao estiver ligada).
 local function filaAuto(r)
     local fila = {}
