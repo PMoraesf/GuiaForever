@@ -1376,6 +1376,46 @@ do
         pino:SetPoint("CENTER", q, "CENTER", dx, dy)
         pino:Show()
     end
+    -- Grifos que voce ainda nao ativou (Lara, 18/12): exclamacao verde no mapa da zona; o clique marca no mapa.
+    local function marcaGrifo(pai)
+        local b = CreateFrame("Button", nil, pai)
+        b:SetSize(18, 18)
+        b.img = b:CreateTexture(nil, "OVERLAY")
+        b.img:SetAllPoints()
+        b.img:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+        b.img:SetDesaturated(true)
+        b.img:SetVertexColor(0.3, 1, 0.35)
+        b:SetScript("OnEnter", function(self)
+            if not GameTooltip or not self.n then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Grifo: " .. (self.n.name or "?"), 0.3, 1, 0.35)
+            GameTooltip:AddLine("Você ainda não ativou este voo. Fale com o mestre de voo daqui para liberar.", 1, 1, 1, true)
+            GameTooltip:AddLine("Clique para marcar no mapa.", 0.6, 0.6, 0.6, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        b:SetScript("OnClick", function(self)
+            local n = self.n
+            if not (n and n.position and self.mapa and UiMapPoint and C_Map and C_Map.SetUserWaypoint) then return end
+            local ok, ponto = pcall(UiMapPoint.CreateFromCoordinates, self.mapa, n.position.x, n.position.y)
+            if ok and ponto then pcall(C_Map.SetUserWaypoint, ponto) end
+            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+        end)
+        return b
+    end
+    local function grifosFaltando(m)
+        local lista = {}
+        if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return lista end
+        local ok, nos = pcall(C_TaxiMap.GetTaxiNodesForMap, m)
+        local meu = UnitFactionGroup and UnitFactionGroup("player")
+        local fac = meu == "Alliance" and 2 or meu == "Horde" and 1 or -1      -- 0 e neutro: serve para os dois
+        if ok and type(nos) == "table" then
+            for _, n in ipairs(nos) do
+                if n.isUndiscovered and n.position and (n.faction == nil or n.faction == 0 or n.faction == fac) then lista[#lista + 1] = n end
+            end
+        end
+        return lista
+    end
     local function ligarMapa()
         if C.mapa or not (WorldMapFrame and WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child) then return end
         local tela = WorldMapFrame.ScrollContainer.Child
@@ -1384,7 +1424,7 @@ do
         q:SetAllPoints(tela)
         q:SetFrameLevel((tela:GetFrameLevel() or 0) + 2100)
         pcall(botaoNPC, WorldMapFrame.ScrollContainer)
-        local pessoas = {}
+        local pessoas, grifos = {}, {}
         local r, marcas, espera = riscos(q), {}, 0
         local mapa, quadro, escala, vi
         q:SetScript("OnShow", function() sujo = true end)
@@ -1437,6 +1477,16 @@ do
                     b:Show()
                 end
                 for i = #C.npcsNaTela + 1, #pessoas do pessoas[i]:Hide() end
+                local gs = zona and grifosFaltando(m) or {}
+                for i, n in ipairs(gs) do
+                    local b = grifos[i] or marcaGrifo(q)
+                    grifos[i], b.n, b.mapa = b, n, m
+                    b:SetScale(1 / e)
+                    b:ClearAllPoints()
+                    b:SetPoint("CENTER", q, "TOPLEFT", n.position.x * w * e, -n.position.y * h * e)
+                    b:Show()
+                end
+                for i = #gs + 1, #grifos do grifos[i]:Hide() end
             end
         end)
     end

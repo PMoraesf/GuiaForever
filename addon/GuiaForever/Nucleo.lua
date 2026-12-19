@@ -688,6 +688,15 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         return
     end
     if msg == "medir" then ns.Medir.Alternar() return end
+    if msg == "grifos" then      -- conferencia dos grifos no mapa (Lara, 18/12)
+        local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        if not (m and C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then print("|cff33ff66Guia:|r este jogo não informa grifos no mapa (mapa " .. tostring(m) .. ").") return end
+        local ok, nos = pcall(C_TaxiMap.GetTaxiNodesForMap, m)
+        if not ok or type(nos) ~= "table" then print("|cff33ff66Guia:|r erro ao ler os grifos: " .. tostring(nos)) return end
+        print("|cff33ff66Guia:|r mapa " .. m .. ", " .. #nos .. " grifos:")
+        for _, n in ipairs(nos) do print("  " .. tostring(n.name) .. " | facção " .. tostring(n.faction) .. " | falta ativar: " .. tostring(n.isUndiscovered)) end
+        return
+    end
     if msg == "canal" then
         local L, s = ns.Leilao, ns.Leilao and ns.Leilao.statusCanal
         if not s then return end
