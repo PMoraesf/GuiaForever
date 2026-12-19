@@ -660,12 +660,32 @@ do
 
     -- Quente e frio (Pablo e Davi): quantas jardas ate o objetivo da missao seguida, enquanto ela nao esta pronta.
     -- O lugar vem do proprio jogo (o ponto da missao no mapa); sem ele, da base de missoes.
+    -- Onde nascem os objetos da missao (Pablo, 18/12: "a area eu ja enxergo, preciso saber do item").
+    -- Vem do fim do Dados.lua (ns.OBJETOS); o quente e frio mira o ponto mais perto e o mapa mostra todos.
+    local objetos
+    function C.Objetos(id)
+        if not objetos then
+            objetos = {}
+            for q, m, l in (ns.OBJETOS or ""):gmatch("(%d+):(%d+),([^;]+)") do
+                local n = tonumber(q)
+                local t = objetos[n] or {}
+                for x, y in l:gmatch("(%-?%d+),(%-?%d+)") do t[#t + 1] = { cont = tonumber(m), x = tonumber(x), y = tonumber(y) } end
+                objetos[n] = t
+            end
+        end
+        return id and objetos[id]
+    end
     function C.Calor()
         local x, y, _, cont = chama(UnitPosition, "player")
         if not (x and y and cont) then return nil end
         local id = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
         if not id or id == 0 then return nil end
         if chama(C_QuestLog.ReadyForTurnIn, id) == true or chama(C_QuestLog.IsComplete, id) == true then return nil end
+        local melhor
+        for _, p in ipairs(C.Objetos(id) or {}) do
+            if p.cont == cont then local d = dist(x, y, p.x, p.y) if not melhor or d < melhor then melhor = d end end
+        end
+        if melhor then return melhor end
         local o
         local aqui = chama(C_Map and C_Map.GetBestMapForUnit, "player")
         local l = aqui and chama(C_QuestLog.GetQuestsOnMap, aqui)
@@ -1471,9 +1491,9 @@ do
         q:SetAllPoints(tela)
         q:SetFrameLevel((tela:GetFrameLevel() or 0) + 2100)
         pcall(botaoNPC, WorldMapFrame.ScrollContainer)
-        local pessoas, grifos = {}, {}
+        local pessoas, grifos, itens = {}, {}, {}
         local r, marcas, espera = riscos(q), {}, 0
-        local mapa, quadro, escala, vi
+        local mapa, quadro, escala, vi, ultimaSeguida
         q:SetScript("OnShow", function() sujo = true end)
         q:SetScript("OnUpdate", function(_, passou)
             espera = espera - passou
@@ -1485,6 +1505,8 @@ do
             local mudou = m ~= mapa or e ~= escala
             if m ~= mapa then mapa, quadro, sujo = m, C.Quadro(m), true end
             escala = e
+            local seguida = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+            if seguida ~= ultimaSeguida then ultimaSeguida, sujo = seguida, true end      -- trocou a missao: trocam os pontos do item
             if mudou or vi ~= versao then vi = versao C.DesenharMapa(q, r, quadro, e) end
             if sujo or mudou then
                 local info = chama(C_Map.GetMapInfo, m)
@@ -1534,6 +1556,43 @@ do
                     b:Show()
                 end
                 for i = #gs + 1, #grifos do grifos[i]:Hide() end
+                -- Onde o item da missao seguida costuma nascer (bolinhas amarelas).
+                local achados = {}
+                local idq = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+                local pronta = idq and (chama(C_QuestLog.ReadyForTurnIn, idq) == true or chama(C_QuestLog.IsComplete, idq) == true)
+                local pts = zona and idq and idq ~= 0 and not pronta and C.Objetos(idq)
+                if pts and C_Map.GetMapPosFromWorldPos and CreateVector2D then
+                    for _, p in ipairs(pts) do
+                        local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, p.cont, CreateVector2D(p.x, p.y), m)
+                        if ok and pos and pos.x and pos.y and pos.x > 0 and pos.x < 1 and pos.y > 0 and pos.y < 1 then achados[#achados + 1] = pos end
+                    end
+                end
+                for i, pos in ipairs(achados) do
+                    local b = itens[i]
+                    if not b then
+                        b = CreateFrame("Frame", nil, q)
+                        b:SetSize(14, 14)
+                        b:SetFrameStrata("HIGH")      -- por cima do icone da missao: muitas vezes o item esta bem no meio dele (Oslow, 18/12)
+                        b.img = b:CreateTexture(nil, "OVERLAY")
+                        b.img:SetAllPoints()
+                        b.img:SetTexture("Interface\\COMMON\\Indicator-Yellow")
+                        b:EnableMouse(true)
+                        b:SetScript("OnEnter", function(self)
+                            if not GameTooltip then return end
+                            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                            GameTooltip:AddLine("Item da missão", 1, 0.85, 0.2)
+                            GameTooltip:AddLine("Um dos lugares onde ele costuma aparecer. O quente e frio mira o mais perto de você.", 1, 1, 1, true)
+                            GameTooltip:Show()
+                        end)
+                        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+                        itens[i] = b
+                    end
+                    b:SetScale(1 / e)
+                    b:ClearAllPoints()
+                    b:SetPoint("CENTER", q, "TOPLEFT", pos.x * w * e, -pos.y * h * e)
+                    b:Show()
+                end
+                for i = #achados + 1, #itens do itens[i]:Hide() end
             end
         end)
     end
