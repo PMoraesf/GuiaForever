@@ -1550,12 +1550,45 @@ local function podeVender(item)
     return temPrecos and true or false
 end
 
+-- Itens que uma missao aberta ainda pede (Pablo e Lara, 19/12: "item de missao nao pode ser vendido
+-- em hipotese alguma enquanto nao completar"). Pelo nome do objetivo ("0/1 Barril de Vinho Merlot").
+local function pedidosPorMissao()
+    local nomes = {}
+    local Q = C_QuestLog
+    if not (Q and Q.GetNumQuestLogEntries and Q.GetInfo and Q.GetQuestObjectives) then return nomes end
+    local okN, n = pcall(Q.GetNumQuestLogEntries)
+    for i = 1, (okN and n or 0) do
+        local ok, q = pcall(Q.GetInfo, i)
+        if ok and q and not q.isHeader and q.questID then
+            local okO, objs = pcall(Q.GetQuestObjectives, q.questID)
+            for _, o in ipairs(okO and objs or {}) do
+                if o and o.type == "item" and not o.finished and type(o.text) == "string" then
+                    local nome = o.text:match("^%s*%d+%s*/%s*%d+%s+(.-)%s*$") or o.text:match("^(.-):%s*%d+%s*/%s*%d+%s*$")
+                    if nome and nome ~= "" then nomes[nome] = true end
+                end
+            end
+        end
+    end
+    return nomes
+end
+It.PedidosPorMissao = pedidosPorMissao
+local function daMissao(item, pedidos)
+    if not next(pedidos) then return false end
+    local nome = item.nome
+    if not nome and item.link and C_Item and C_Item.GetItemInfo then
+        local ok, nm = pcall(C_Item.GetItemInfo, item.link)
+        if ok then nome = nm end
+    end
+    return nome and pedidos[nome] or false
+end
+
 -- Venda sozinha: so o cinza e o que voce marcou (o resto so se a opcao estiver ligada).
 local function filaAuto(r)
     local fila = {}
     local tudo = ns.Ligado and ns.Ligado("venda_auto_guia")
+    local pedidos = pedidosPorMissao()
     for _, item in ipairs((r and r.vender) or {}) do
-        if item.lixo or item.qualidade == 0 or (tudo and podeVender(item)) then fila[#fila + 1] = item end
+        if (item.lixo or item.qualidade == 0 or (tudo and podeVender(item))) and not daMissao(item, pedidos) then fila[#fila + 1] = item end
     end
     return fila
 end
@@ -1563,7 +1596,8 @@ It.FilaAuto = filaAuto
 
 local function filaVenda(r)
     local fila = {}
-    for _, item in ipairs((r and r.vender) or {}) do if podeVender(item) then fila[#fila + 1] = item end end
+    local pedidos = pedidosPorMissao()
+    for _, item in ipairs((r and r.vender) or {}) do if podeVender(item) and not daMissao(item, pedidos) then fila[#fila + 1] = item end end
     return fila
 end
 
