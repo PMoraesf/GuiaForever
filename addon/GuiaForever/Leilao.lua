@@ -909,6 +909,10 @@ end
 local esperaMarcada = false
 -- Pausa das pesquisas automaticas enquanto a pessoa anuncia (o clique dela tem prioridade).
 local pausaAte = 0
+-- Pedido do Leilao inteiro: a fila espera so enquanto o jogo prepara e o Guia le a lista (teto de 150 s).
+-- Antes eram 120 s fixos, que seguiam mesmo depois de ler tudo (Pablo, 19/12: "toda vez fica travado em 0%").
+local TETO_TUDO = 150
+local tudoAte = 0
 local function pausarPesquisas(seg)
     pausaAte = math.max(pausaAte, GetTime() + seg)
     if C_Timer then C_Timer.After(seg + 0.1, function() if proximaPesquisa then proximaPesquisa() end end) end
@@ -919,6 +923,7 @@ proximaPesquisa = function()
     if #fila > 0 and not fila[1].doClique and L.ConferirMouse then L.ConferirMouse() end
     -- Pausado: so passa a pesquisa que a propria pessoa pediu com o clique.
     if GetTime() < pausaAte and not (fila[1] and fila[1].doClique) then return end
+    if GetTime() < tudoAte and not (fila[1] and fila[1].doClique) then return end
     -- Tela de comprar ou vender aberta: nada de pesquisa automatica (o botao Criar Leilao apagaria e
     -- acenderia). Fica na fila e sai quando a pessoa volta para a lista (o passo de fundo confere a cada 2 s).
     if L.TelaOcupada and L.TelaOcupada() and not (fila[1] and fila[1].doClique) then return end
@@ -1836,6 +1841,17 @@ local function criar()
     vazioF:Hide()
 end
 
+function L.SegurarParaTudo()
+    tudoAte = GetTime() + TETO_TUDO
+    if C_Timer then C_Timer.After(TETO_TUDO + 0.1, function() if proximaPesquisa then proximaPesquisa() end end) end
+end
+function L.LiberarDoTudo()
+    if tudoAte == 0 then return end
+    tudoAte = 0
+    if proximaPesquisa then proximaPesquisa() end
+end
+function L.SegurandoParaTudo() return GetTime() < tudoAte end
+
 local lendoTudo = false   -- lendo o Leilao inteiro agora (L.LerTudo, mais abaixo)
 local aguardandoTudo = false   -- pediu o Leilao inteiro e o jogo ainda nao mandou (L.PedirTudo)
 local tudoLido, tudoTotal = 0, 0
@@ -1845,15 +1861,21 @@ local tudoLido, tudoTotal = 0, 0
 function L.TextoProgresso()
     if not leilaoAberto() then return nil end
     local partes = {}
+    -- O motivo vem primeiro: o cabecalho e curto e o fim da linha some (antes so se via "0%, em pausa").
+    if lendoTudo and tudoTotal > 0 then
+        partes[#partes + 1] = "Lendo o Leilão inteiro: " .. math.min(99, math.floor(tudoLido / tudoTotal * 100)) .. "%"
+    elseif aguardandoTudo then
+        local ha = L.quandoPediuTudo and math.max(0, math.floor(GetTime() - L.quandoPediuTudo)) or nil
+        partes[#partes + 1] = "Leilão inteiro: esperando o jogo" .. (ha and ha >= 5 and (" (" .. ha .. " s)") or "")
+    end
     local feito, total, terminou = L.ProgressoFila()
     if total and not terminou then
         local pct = math.min(99, math.floor(feito / total * 100))
-        partes[#partes + 1] = "Lendo preços: " .. pct .. "%" .. (GetTime() < pausaAte and ", em pausa" or (L.TelaOcupada and L.TelaOcupada()) and ", espera você terminar de comprar ou anunciar" or "")
-    end
-    if lendoTudo and tudoTotal > 0 then
-        partes[#partes + 1] = "Leilão inteiro: " .. math.min(99, math.floor(tudoLido / tudoTotal * 100)) .. "%"
-    elseif aguardandoTudo then
-        partes[#partes + 1] = "Leilão inteiro: esperando o jogo"
+        local porque = ""
+        if GetTime() < tudoAte and #partes > 0 then porque = ""
+        elseif GetTime() < pausaAte then porque = ", espera você parar de pesquisar"
+        elseif L.TelaOcupada and L.TelaOcupada() then porque = ", espera você terminar de comprar ou anunciar" end
+        partes[#partes + 1] = "Lendo preços: " .. pct .. "%" .. porque
     end
     if #partes > 0 then return CINZA .. table.concat(partes, " · ") .. "|r" end
     if total and terminou then return VERDE .. "Preços em dia|r" end
@@ -2348,10 +2370,7 @@ end
 function L.EngatarPessoa()
     local ah = _G.AuctionHouseFrame
     engatar(ah, "QueryItem")
-    if ah and ah.HookScript and not ganchos.roda then
-        -- Rolar a lista com a roda do mouse (sem mover o cursor) tambem conta.
-        if pcall(ah.HookScript, ah, "OnMouseWheel", function() L.PessoaUsou("roda") end) then ganchos.roda = true end
-    end
+    -- Rolar a lista com a roda do mouse nao pausa: nao gasta a vez no servidor (Pablo, 19/12: a fila parava o tempo todo).
     engatar(ah, "SendBrowseQuery")
     -- Qualquer clique na janela do Leilao: o Guia aproveita para pedir o Leilao inteiro.
     if ah and ah.HookScript and not ganchos.tudo then
@@ -3328,9 +3347,9 @@ function L.LerTudo()
     if L.Neutro and L.Neutro() then return end   -- Leilao neutro tem outros precos: nao mistura
     local okN, total = pcall(ah.GetNumReplicateItems)
     if not okN or type(total) ~= "number" or total <= 0 then diag("tudo-vazio") return end
-    if total == ultimoTotalLido then return end
+    if total == ultimoTotalLido then aguardandoTudo = false; L.LiberarDoTudo() return end
     -- Mesmo pedido ja lido: so le de novo se a lista cresceu mais de 10% (nada de varias leituras seguidas).
-    if ultimoTotalLido and L.lidoNoPedido and L.lidoNoPedido == L.quandoPediuTudo and total <= ultimoTotalLido * 1.1 then return end
+    if ultimoTotalLido and L.lidoNoPedido and L.lidoNoPedido == L.quandoPediuTudo and total <= ultimoTotalLido * 1.1 then aguardandoTudo = false; L.LiberarDoTudo() return end
     L.lidoNoPedido = L.quandoPediuTudo
     ultimoTotalLido = total
     lendoTudo = true
@@ -3359,6 +3378,7 @@ function L.LerTudo()
         if not ok then diag("tudo-erro", i) end
         local okG = pcall(function() guardarVarredura(L.LeituraCompleta(lista)) end)
         diag("tudo-lido", total, math.floor(GetTime() - inicio), okG and "ok" or "erro")
+        L.LiberarDoTudo()
         atualizarDepois()
     end
     passo()
@@ -3401,7 +3421,7 @@ function L.PedirTudo(origem)
         end
         if (not pronto or pesquisa) and tentativas < 10 and C_Timer then C_Timer.After(1, pedir) return end
         if not leilaoAberto() then esperandoTudo, aguardandoTudo = false, false return end
-        pausarPesquisas(120)   -- a fila do Guia fica quieta enquanto o jogo prepara o Leilao inteiro
+        L.SegurarParaTudo()   -- a fila do Guia fica quieta enquanto o jogo prepara o Leilao inteiro (e so ate ler)
         MagoGuiaDB = MagoGuiaDB or {}
         MagoGuiaDB.tudoPedido = GetServerTime and GetServerTime() or 0
         L.EsquecerLeitura()
@@ -3415,14 +3435,14 @@ function L.PedirTudo(origem)
             C_Timer.After(seg, function()
                 if lendoTudo then return end
                 local v2 = MagoGuiaDB.varredura
-                if v2 and v2.tempo and v2.tempo >= MagoGuiaDB.tudoPedido then aguardandoTudo = false return end   -- ja leu
+                if v2 and v2.tempo and v2.tempo >= MagoGuiaDB.tudoPedido then aguardandoTudo = false; L.LiberarDoTudo() return end   -- ja leu
                 local okN, n = pcall(ah.GetNumReplicateItems)
                 diag("tudo-conferido", seg, okN and tostring(n) or "?")
                 if okN and type(n) == "number" and n > 0 then pcall(L.LerTudo) end
                 if seg == 150 then esperandoTudo = false end
             end)
         end
-        C_Timer.After(151, function() esperandoTudo, aguardandoTudo = false, false end)
+        C_Timer.After(151, function() esperandoTudo, aguardandoTudo = false, false; if not lendoTudo then L.LiberarDoTudo() end end)
         L.quandoPediuTudo = quando
     end
     pedir()
