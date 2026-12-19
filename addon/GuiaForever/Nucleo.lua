@@ -694,7 +694,7 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         local ok, nos = pcall(C_TaxiMap.GetTaxiNodesForMap, m)
         if not ok or type(nos) ~= "table" then print("|cff33ff66Guia:|r erro ao ler os grifos: " .. tostring(nos)) return end
         print("|cff33ff66Guia:|r mapa " .. m .. ", " .. #nos .. " grifos:")
-        for _, n in ipairs(nos) do print("  " .. tostring(n.name) .. " | facção " .. tostring(n.faction) .. " | falta ativar: " .. tostring(n.isUndiscovered)) end
+        for _, n in ipairs(nos) do local k = MagoGuiaCharDB and MagoGuiaCharDB.grifos; print("  " .. tostring(n.name) .. " | facção " .. tostring(n.faction) .. " | já tem: " .. ((k and k.visto) and tostring(k[n.nodeID] == true) or "abra um mestre de voo")) end
         return
     end
     if msg == "canal" then

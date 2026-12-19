@@ -1390,6 +1390,7 @@ do
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine("Grifo: " .. (self.n.name or "?"), 0.3, 1, 0.35)
             GameTooltip:AddLine("Você ainda não ativou este voo. Fale com o mestre de voo daqui para liberar.", 1, 1, 1, true)
+            GameTooltip:AddLine("O Guia sabe quais você tem pela última vez que abriu o mapa de voo.", 0.6, 0.6, 0.6, true)
             GameTooltip:AddLine("Clique para marcar no mapa.", 0.6, 0.6, 0.6, true)
             GameTooltip:Show()
         end)
@@ -1403,15 +1404,40 @@ do
         end)
         return b
     end
+    -- O WoW Forever responde isUndiscovered = false para todos (print do Pablo, 18/12). Entao o Guia anota os grifos
+    -- que voce ja tem quando abre o mapa de voo num mestre de voo; os que faltam na anotacao ganham a exclamacao.
+    -- Antes da primeira visita a um mestre de voo nao sabemos nada: nenhuma marca.
+    local function grifosConhecidos()
+        MagoGuiaCharDB = MagoGuiaCharDB or {}
+        if type(MagoGuiaCharDB.grifos) ~= "table" then MagoGuiaCharDB.grifos = {} end
+        return MagoGuiaCharDB.grifos
+    end
+    local function anotarGrifos()
+        if not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) then return end
+        local m = GetTaxiMapID and GetTaxiMapID()
+        local ok, nos = pcall(C_TaxiMap.GetAllTaxiNodes, m)
+        if not ok or type(nos) ~= "table" then return end
+        local k = grifosConhecidos()
+        for _, n in ipairs(nos) do if n.nodeID then k[n.nodeID] = true end end
+        k.visto = true
+        sujo = true
+    end
+    local evGrifo = CreateFrame("Frame")
+    pcall(evGrifo.RegisterEvent, evGrifo, "TAXIMAP_OPENED")
+    evGrifo:SetScript("OnEvent", function() pcall(anotarGrifos) end)
     local function grifosFaltando(m)
         local lista = {}
         if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return lista end
+        local k = grifosConhecidos()
+        if not k.visto then return lista end
         local ok, nos = pcall(C_TaxiMap.GetTaxiNodesForMap, m)
         local meu = UnitFactionGroup and UnitFactionGroup("player")
         local fac = meu == "Alliance" and 2 or meu == "Horde" and 1 or -1      -- 0 e neutro: serve para os dois
         if ok and type(nos) == "table" then
             for _, n in ipairs(nos) do
-                if n.isUndiscovered and n.position and (n.faction == nil or n.faction == 0 or n.faction == fac) then lista[#lista + 1] = n end
+                local p = n.position
+                local dentro = p and p.x and p.y and p.x > 0 and p.x < 1 and p.y > 0 and p.y < 1      -- o jogo manda o continente inteiro
+                if dentro and n.nodeID and not k[n.nodeID] and (n.faction == nil or n.faction == 0 or n.faction == fac) then lista[#lista + 1] = n end
             end
         end
         return lista
