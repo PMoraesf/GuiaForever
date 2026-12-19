@@ -1665,7 +1665,7 @@ local function criarJanelaPrecos()
         b.anunc = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.anunc:SetPoint("RIGHT", -180, 0); b.anunc:SetWidth(54); b.anunc:SetJustifyH("RIGHT")
         b.fila = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.fila:SetPoint("RIGHT", -74, 0); b.fila:SetWidth(50)      -- Davi (18/12): Sobra, A venda, Saem/dia, Fila, Lucro, Mapa; b.fila:SetJustifyH("RIGHT")
+        b.fila:SetPoint("RIGHT", -74, 0); b.fila:SetWidth(50); b.fila:SetJustifyH("RIGHT")      -- Davi (18/12): Sobra, A venda, Saem/dia, Fila, Lucro, Mapa
         b.lucro = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.lucro:SetPoint("RIGHT", -24, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
         b.lucro:SetTextColor(0.35, 0.9, 0.4)
