@@ -1534,14 +1534,37 @@ do
         return alvo.mapID, mx
     end
 
+    -- Onde a pessoa esta: o mapa do jogo, ou o ultimo que valeu (em masmorra nova o jogo as vezes nao diz nenhum).
+    local ondeEstive
+    local function ondeEstou()
+        local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
+        if ok and type(m) == "number" and not (issecretvalue and issecretvalue(m)) then ondeEstive = m return m end
+        return ondeEstive
+    end
+    -- O passo seguinte de id ate onde a pessoa esta (mundo > continente > zona > masmorra). Masmorra nao aparece
+    -- embaixo do mouse no mapa de fora: sem isto, quem saiu da masmorra pelo scroll nao conseguia voltar (Lara, 18/12).
+    local function passoAteMim(id)
+        local m, volta = ondeEstou(), 0
+        while m and volta < 10 do
+            local info = C_Map.GetMapInfo(m)
+            if not info then return nil end
+            if info.parentMapID == id then return m end
+            m, volta = info.parentMapID, volta + 1
+        end
+    end
+
     local function trocar(mapa, rolo, id, delta)
         if (InCombatLockdown and InCombatLockdown()) or GetTime() - ultima < DESCANSO then return end
         if delta < 0 then sair(mapa, rolo, id)
         elseif zonaAqui(mapa, rolo, id) then
             mapa:NavigateToCursor(mapa:ShouldNavigateIgnoreZoneMapPositionData())
             ultima = GetTime()
+        else
+            local passo = passoAteMim(id)
+            if passo then mapa:SetMapID(passo); ultima = GetTime() end
         end
     end
+    W.PassoAteMim = passoAteMim
 
     function W.Girou(rolo, delta)
         local mapa = _G.WorldMapFrame
@@ -1591,13 +1614,26 @@ do
         local motor = CreateFrame("Frame", nil, rolo)       -- so roda com o mapa aberto
         motor:SetScript("OnUpdate", function(_, dt) if anda and not pcall(W.Andar, rolo, dt) then anda = nil end end)
         motor:SetScript("OnHide", function() anda = nil end)
+        -- Em masmorra que o jogo nao mapeia, o mapa abria no mundo inteiro: abre onde a pessoa estava por ultimo (Lara, 18/12).
+        motor:SetScript("OnShow", function() if C_Timer then C_Timer.After(0, function() pcall(W.Abriu) end) end end)
         W.ligada = true
+    end
+    function W.Abriu()
+        local mapa = _G.WorldMapFrame
+        local ok, dentro = pcall(IsInInstance)
+        if not (ok and dentro) or not ondeEstive then return end
+        local okB, agora = pcall(C_Map.GetBestMapForUnit, "player")
+        if okB and agora then return end                                  -- o jogo sabe onde e: deixa com ele
+        local info = C_Map.GetMapInfo(mapa:GetMapID() or 0)
+        if info and info.mapType and info.mapType <= 2 then mapa:SetMapID(ondeEstive) end     -- 0 universo, 1 mundo, 2 continente
     end
     function W.Parado() return anda == nil end
     local ev = CreateFrame("Frame")
-    pcall(ev.RegisterEvent, ev, "PLAYER_LOGIN")
-    pcall(ev.RegisterEvent, ev, "ADDON_LOADED")
-    ev:SetScript("OnEvent", function() pcall(W.Ligar); if W.ligada then ev:UnregisterAllEvents() end end)
+    for _, e in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do pcall(ev.RegisterEvent, ev, e) end
+    ev:SetScript("OnEvent", function(_, e)
+        if e == "PLAYER_ENTERING_WORLD" or e == "ZONE_CHANGED_NEW_AREA" then pcall(ondeEstou) return end
+        if not W.ligada then pcall(W.Ligar) end
+    end)
 end
 
 ------------------------------------------------------------------------
