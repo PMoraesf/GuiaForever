@@ -3329,6 +3329,9 @@ function L.LerTudo()
     local okN, total = pcall(ah.GetNumReplicateItems)
     if not okN or type(total) ~= "number" or total <= 0 then diag("tudo-vazio") return end
     if total == ultimoTotalLido then return end
+    -- Mesmo pedido ja lido: so le de novo se a lista cresceu mais de 10% (nada de varias leituras seguidas).
+    if ultimoTotalLido and L.lidoNoPedido and L.lidoNoPedido == L.quandoPediuTudo and total <= ultimoTotalLido * 1.1 then return end
+    L.lidoNoPedido = L.quandoPediuTudo
     ultimoTotalLido = total
     lendoTudo = true
     tudoLido, tudoTotal = 0, total
@@ -3514,8 +3517,14 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
             local este = L.tudoAviso
             L.tudoPrimeiro = L.tudoPrimeiro or GetTime()
             local function ler() L.tudoPrimeiro = nil; pcall(L.LerTudo) end
-            if GetTime() - L.tudoPrimeiro >= 30 then ler()
-            else C_Timer.After(3, function() if este == L.tudoAviso then ler() end end) end
+            -- Pablo, 19/12: "vai de 0 a 100% umas 15 vezes". A lista chega aos pedacos e crescia a cada leitura.
+            -- Agora so le quando o total para de crescer por 5 s (no maximo 150 s depois do primeiro aviso).
+            local antes = okN and n or -1
+            C_Timer.After(5, function()
+                if este ~= L.tudoAviso then return end
+                local okA, agora = pcall(C_AuctionHouse.GetNumReplicateItems)
+                if (okA and agora == antes) or not L.tudoPrimeiro or GetTime() - L.tudoPrimeiro >= 150 then ler() end
+            end)
         end
         return
     end
