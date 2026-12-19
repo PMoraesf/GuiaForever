@@ -1396,6 +1396,42 @@ do
         pino:SetPoint("CENTER", q, "CENTER", dx, dy)
         pino:Show()
     end
+    -- Os mesmos pontos do item da missao no minimapa (Pablo, 18/12: "nao vou ficar com o M aberto").
+    -- Dentro do minimapa: todos; fora: so o mais perto, na borda e mais apagado.
+    function C.ItensMini(q, pool)
+        local usados = 0
+        local id = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
+        local pronta = id and (chama(C_QuestLog.ReadyForTurnIn, id) == true or chama(C_QuestLog.IsComplete, id) == true)
+        local pts = id and id ~= 0 and not pronta and C.Objetos(id)
+        local x, y, _, cont = chama(UnitPosition, "player")
+        local raio = chama(C_Minimap and C_Minimap.GetViewRadius)
+        if pts and x and raio then
+            local giro
+            if (C_CVar and C_CVar.GetCVar or GetCVar or function() end)("rotateMinimap") == "1" then giro = chama(GetPlayerFacing) end
+            local meio, perto, pd = q:GetWidth() / 2, nil, nil
+            local function por(dx, dy, alfa)
+                usados = usados + 1
+                local b = pool[usados]
+                if not b then
+                    b = q:CreateTexture(nil, "OVERLAY", nil, 7)
+                    b:SetSize(10, 10)
+                    b:SetTexture("Interface\\COMMON\\Indicator-Yellow")
+                    pool[usados] = b
+                end
+                b:ClearAllPoints()
+                b:SetPoint("CENTER", q, "CENTER", dx, dy)
+                b:SetAlpha(alfa)
+                b:Show()
+            end
+            for _, p in ipairs(pts) do
+                local dx, dy, longe = C.PosicaoNoMini(p, x, y, cont, raio, meio, giro)
+                if dx and not longe then por(dx, dy, 1)
+                elseif dx then local d = dist(x, y, p.x, p.y) if not pd or d < pd then perto, pd = { dx, dy }, d end end
+            end
+            if usados == 0 and perto then por(perto[1], perto[2], 0.6) end
+        end
+        for i = usados + 1, #pool do pool[i]:Hide() end
+    end
     -- Grifos que voce ainda nao ativou (Lara, 18/12): exclamacao verde no mapa da zona; o clique marca no mapa.
     local function marcaGrifo(pai)
         local b = CreateFrame("Button", nil, pai)
@@ -1604,7 +1640,7 @@ do
         q:SetFrameLevel((Minimap:GetFrameLevel() or 0) + 1)
         local r, espera = riscos(q), 0
         pcall(C.LivroMini)
-        local pino = marcaNPC(q)
+        local pino, itensMini = marcaNPC(q), {}
         pino:SetFrameLevel(q:GetFrameLevel() + 2)
         pino:Hide()
         q:SetScript("OnUpdate", function(_, passou)
@@ -1614,6 +1650,7 @@ do
             espera = rota and 0.04 or 0.5          -- sem caminho, quase parado
             C.DesenharMini(q, r, x, y)
             pcall(C.PinoMini, q, pino)
+            pcall(C.ItensMini, q, itensMini)
             if ns.Janela and ns.Janela.PintarCalor then
                 local okC, d = pcall(C.Calor)
                 pcall(ns.Janela.PintarCalor, okC and d or nil)
