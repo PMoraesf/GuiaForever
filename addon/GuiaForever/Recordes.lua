@@ -1614,8 +1614,8 @@ local function criarJanelaPrecos()
     -- A coluna Loja saiu (Davi, 17/12): a linha do Guia ja leva ate o vendedor. No lugar, a caixinha do mapa.
     for _, c in ipairs({ { "sobra", "Sobra", -250, 60, "Quanto sobra em cada um, já sem as taxas." },
         { "anunciados", "À venda", -192, 54, "Quantos estão anunciados no Leilão agora (na última olhada do robô)." },
-        { "fila", "Fila", -140, 50, "À venda dividido por Saem/dia. Verde, abaixo de 1: sai mais do que tem anunciado, a procura está alta. Laranja, de 1 para cima: seu anúncio vai competir com muitos outros. Parado: tem anunciado e nada saindo." },
-        { "saida", "Saem/dia", -84, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
+        { "fila", "Fila", -86, 50, "À venda dividido por Saem/dia. Verde, abaixo de 1: sai mais do que tem anunciado, a procura está alta. Laranja, de 1 para cima: seu anúncio vai competir com muitos outros. Parado: tem anunciado e nada saindo." },
+        { "saida", "Saem/dia", -138, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
         { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
         { "mapa", "Mapa", -6, 32, "O item marcado tem o vendedor marcado no mapa e o caminho até ele. Só um por vez: marque outro e a marca muda; desmarque para apagar." } }) do
         local h = CreateFrame("Button", nil, f)
@@ -1654,11 +1654,11 @@ local function criarJanelaPrecos()
         b.preco = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.preco:SetPoint("RIGHT", -2, 0); b.preco:SetWidth(90); b.preco:SetJustifyH("RIGHT")
         b.saida = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.saida:SetPoint("RIGHT", -72, 0); b.saida:SetWidth(54); b.saida:SetJustifyH("RIGHT")
+        b.saida:SetPoint("RIGHT", -128, 0); b.saida:SetWidth(54); b.saida:SetJustifyH("RIGHT")
         b.anunc = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.anunc:SetPoint("RIGHT", -180, 0); b.anunc:SetWidth(54); b.anunc:SetJustifyH("RIGHT")
         b.fila = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.fila:SetPoint("RIGHT", -128, 0); b.fila:SetWidth(50); b.fila:SetJustifyH("RIGHT")
+        b.fila:SetPoint("RIGHT", -74, 0); b.fila:SetWidth(50)      -- Davi (18/12): Sobra, A venda, Saem/dia, Fila, Lucro, Mapa; b.fila:SetJustifyH("RIGHT")
         b.lucro = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.lucro:SetPoint("RIGHT", -24, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
         b.lucro:SetTextColor(0.35, 0.9, 0.4)
