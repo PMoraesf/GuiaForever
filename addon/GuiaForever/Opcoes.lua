@@ -67,7 +67,7 @@ O.GRUPOS = {
     } },
     { chave = "caminhos", nome = "Missões", texto = "Para achar o caminho sem se perder.", coluna = 2, itens = {
         { chave = "estrada", nome = "Guia Estrada", dica = "Desenha no minimapa e no mapa um risco, pela estrada, até a missão que você está seguindo. Também leva até a exclamação roxa em que você clicar." },
-        { chave = "quente_frio", nome = "Luz quente e frio", dica = "Perto do objetivo da missão que você está seguindo, o quadradinho da caixinha acende: azul ainda longe, depois amarelo, laranja e vermelho quando você está em cima." },
+        { chave = "quente_frio", nome = "Luz quente e frio", dica = "Perto do objetivo da missão que você está seguindo, o quadradinho da caixinha acende e aparece um aviso grande acima do personagem com a distância: azul ainda longe, depois amarelo, laranja e vermelho quando você está em cima." },
         { chave = "exclamacao", nome = "Exclamação roxa no mapa", dica = "No mapa da zona, mostra onde há missão do seu nível que você ainda não pegou. Passe o mouse para ver qual é; clique para ver o caminho." },
         { chave = "npcs_mapa", nome = "Treinadores no mapa", dica = "Um botão no canto do mapa: você escolhe a profissão ou a classe, e o mapa mostra quem ensina e quem vende o material. Clique na pessoa para ver o caminho." },
         { chave = "mapa_roda", nome = "Mapa inteiro no scroll", dica = "O zoom do mapa desliza com o scroll do mouse. Para trás, sai da zona para o continente e o mundo. Para a frente, entra na zona embaixo do mouse. Em combate, só o zoom." },

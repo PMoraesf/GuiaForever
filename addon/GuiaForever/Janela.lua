@@ -343,7 +343,29 @@ function J.PintarCalor(d)
         end
     end
     J.calor = r and d or nil
+    J.PlacaCalor(r and d or nil, r, g, b)
     return r ~= nil
+end
+-- Sinal grande acima do personagem (Pablo, 18/12: "uma sinalizacaozinha na cabeca conforme a gente estivesse perto"):
+-- as jardas ate o objetivo da missao seguida, na cor do quente e frio. Mira a area da missao, nao o item exato.
+local placa
+function J.PlacaCalor(d, r, g, b)
+    if not d then if placa then placa:Hide() end return end
+    if not placa then
+        placa = CreateFrame("Frame", nil, UIParent)
+        placa:SetSize(220, 40)
+        placa:SetPoint("CENTER", UIParent, "CENTER", 0, 170)
+        placa:SetFrameStrata("LOW")
+        placa:EnableMouse(false)
+        placa.txt = placa:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        placa.txt:SetPoint("CENTER")
+        placa.txt:SetShadowOffset(2, -2)
+    end
+    local quente = d <= 15 and "Aqui!" or d <= 40 and "Quente" or d <= 100 and "Morno" or "Frio"
+    placa.txt:SetText(quente .. "  " .. math.floor(d + 0.5) .. " m")
+    placa.txt:SetTextColor(r, g, b)
+    placa:SetAlpha(d <= 40 and 1 or 0.75)
+    placa:Show()
 end
 
 local function criarMini()
