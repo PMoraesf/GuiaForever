@@ -689,12 +689,22 @@ SlashCmdList["MAGOGUIA"] = function(msg)
     end
     if msg == "medir" then ns.Medir.Alternar() return end
     if msg == "grifos" then      -- conferencia dos grifos no mapa (Lara, 18/12)
+        local okN, total = pcall(function() return NumTaxiNodes and NumTaxiNodes() or 0 end)
+        if okN and total and total > 0 then
+            print("|cff33ff66Guia:|r mapa de voo aberto, " .. total .. " pontos:")
+            for i = 1, total do local _, nome = pcall(TaxiNodeName, i); local _, tipo = pcall(TaxiNodeGetType, i); print("  " .. tostring(nome) .. " | tipo " .. tostring(tipo)) end
+            if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+                local ok, nos = pcall(C_TaxiMap.GetAllTaxiNodes, GetTaxiMapID and GetTaxiMapID() or nil)
+                if ok and type(nos) == "table" then for _, n in ipairs(nos) do print("  novo: " .. tostring(n.name) .. " | estado " .. tostring(n.state)) end else print("  novo: erro " .. tostring(nos)) end
+            end
+            return
+        end
         local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
         if not (m and C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then print("|cff33ff66Guia:|r este jogo não informa grifos no mapa (mapa " .. tostring(m) .. ").") return end
         local ok, nos = pcall(C_TaxiMap.GetTaxiNodesForMap, m)
         if not ok or type(nos) ~= "table" then print("|cff33ff66Guia:|r erro ao ler os grifos: " .. tostring(nos)) return end
         print("|cff33ff66Guia:|r mapa " .. m .. ", " .. #nos .. " grifos:")
-        for _, n in ipairs(nos) do local k = MagoGuiaCharDB and MagoGuiaCharDB.grifos; print("  " .. tostring(n.name) .. " | facção " .. tostring(n.faction) .. " | já tem: " .. ((k and k.visto) and tostring(k[n.nodeID] == true) or "abra um mestre de voo")) end
+        for _, n in ipairs(nos) do local k = MagoGuiaCharDB and MagoGuiaCharDB.grifos; local tem = k and (k[n.nodeID] or (k.nomes and k.nomes[n.name])); local p = n.position; print("  " .. tostring(n.name) .. " | facção " .. tostring(n.faction) .. " | lugar " .. (p and p.x and string.format("%.2f %.2f", p.x, p.y) or "?") .. " | já tem: " .. ((k and k.visto) and (tem and "sim" or "não") or ("abra um mestre de voo (anotou " .. tostring(k and k.ultima) .. ")"))) end
         return
     end
     if msg == "canal" then

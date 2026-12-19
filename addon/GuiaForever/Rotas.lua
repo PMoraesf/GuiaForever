@@ -1413,13 +1413,33 @@ do
         return MagoGuiaCharDB.grifos
     end
     local function anotarGrifos()
-        if not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) then return end
-        local m = GetTaxiMapID and GetTaxiMapID()
-        local ok, nos = pcall(C_TaxiMap.GetAllTaxiNodes, m)
-        if not ok or type(nos) ~= "table" then return end
         local k = grifosConhecidos()
-        for _, n in ipairs(nos) do if n.nodeID then k[n.nodeID] = true end end
-        k.visto = true
+        if type(k.nomes) ~= "table" then k.nomes = {} end
+        local achou = 0
+        -- Jeito antigo, que todo jogo tem: os nomes do mapa de voo aberto (os que voce ja tem).
+        local okN, total = pcall(function() return NumTaxiNodes and NumTaxiNodes() or 0 end)
+        for i = 1, (okN and total or 0) do
+            local okT, tipo = pcall(TaxiNodeGetType, i)
+            local okM, nome = pcall(TaxiNodeName, i)
+            -- No WoW Forever (conferido no jogo do Pablo, 18/12): os que voce tem vem REACHABLE ou CURRENT; os que faltam, DISTANT.
+            local tem = okT and (tipo == "REACHABLE" or tipo == "CURRENT")
+            if okM and nome then k.nomes[nome] = tem or nil; if tem then achou = achou + 1 end end
+        end
+        -- Jeito novo, com o numero do grifo, quando existe.
+        if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+            for _, m in ipairs({ GetTaxiMapID and GetTaxiMapID() or false, C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or false }) do
+                local ok, nos = pcall(C_TaxiMap.GetAllTaxiNodes, m or nil)
+                if ok and type(nos) == "table" then
+                    for _, n in ipairs(nos) do
+                        local tem = n.state == 0 or n.state == 1      -- 2 = ainda nao ativou
+                        if n.nodeID then k[n.nodeID] = tem or nil; if tem then achou = achou + 1 end end
+                        if n.name then k.nomes[n.name] = tem or nil end
+                    end
+                end
+            end
+        end
+        if achou > 0 then k.visto = true end
+        k.ultima = achou
         sujo = true
     end
     local evGrifo = CreateFrame("Frame")
@@ -1437,7 +1457,8 @@ do
             for _, n in ipairs(nos) do
                 local p = n.position
                 local dentro = p and p.x and p.y and p.x > 0 and p.x < 1 and p.y > 0 and p.y < 1      -- o jogo manda o continente inteiro
-                if dentro and n.nodeID and not k[n.nodeID] and (n.faction == nil or n.faction == 0 or n.faction == fac) then lista[#lista + 1] = n end
+                local tem = (n.nodeID and k[n.nodeID]) or (n.name and type(k.nomes) == "table" and k.nomes[n.name])
+                if dentro and not tem and (n.faction == nil or n.faction == 0 or n.faction == fac) then lista[#lista + 1] = n end
             end
         end
         return lista
