@@ -1177,7 +1177,7 @@ local function receitasQueFaltam()
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
-R.REV_LARGO = 328      -- quanto a janela cresce na Revenda, para caber as colunas
+R.REV_LARGO = 380      -- quanto a janela cresce na Revenda, para caber as colunas
 -- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
 function R.ListaRevenda()
     local Din, lista = ns.Dinheiro, {}
@@ -1186,6 +1186,7 @@ function R.ListaRevenda()
         local l = { id = e.id, icone = icone, nome = nomeDe(e.id) or ("item " .. e.id), revenda = e.estado }
         if e.saida then l.saida, l.saidaCerta = e.saida, e.saidaCerta end
         l.anunciados = e.anunciados      -- quantos estao a venda agora (Davi, 17/12)
+        l.fila = e.fila                  -- a venda dividido por saem por dia (Davi, 18/12)
         l.loja = e.loja or "Comerciante"
         if e.estado == "compre" then
             l.cor = { 0.35, 0.9, 0.4 }
@@ -1245,7 +1246,7 @@ end
 
 -- Clique no topo da Revenda: ordena por sobra, saida ou lucro, do maior para o menor; de novo, inverte.
 function R.ClicarRevenda(col)
-    if (R.revPor or "lucro") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, false end
+    if (R.revPor or "lucro") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, col == "fila" end
     jpRolagem = 0
     if R.PintarPrecos then R.PintarPrecos() end
 end
@@ -1424,6 +1425,9 @@ local function pintar()
             b.fonte:SetText(l.fonte or "")
             b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
             b.anunc:SetText(l.revenda and l.anunciados and tostring(l.anunciados) or "")
+            b.fila:SetText(l.revenda and l.fila and (l.fila >= 999 and "parado" or (string.gsub(tostring(l.fila), "%.", ","))) or "")
+            -- Davi (18/12): abaixo de 1 verde (procura alta); de 1 para cima laranja (vai competir com muitos).
+            if l.fila and l.fila < 1 then b.fila:SetTextColor(0.35, 0.9, 0.4) elseif l.fila then b.fila:SetTextColor(1, 0.55, 0.2) end
             b.mapa:SetShown(l.revenda and true or false)
             if l.revenda then b.mapa:SetChecked(R.Marcado(l.id)) end
             b.lucro:SetText(l.revenda and l.lucro and (l.lucro .. "%") or "")
@@ -1431,7 +1435,7 @@ local function pintar()
             b.saida:SetTextColor(claro, claro, claro)
             -- Fila de mais de 3 dias para andar fica laranja (anunciados / saem por dia).
             local dias = l.anunciados and l.saida and l.saida > 0 and l.anunciados / l.saida
-            if dias and dias > 3 then b.anunc:SetTextColor(1, 0.65, 0.3) else b.anunc:SetTextColor(claro, claro, claro) end
+            b.anunc:SetTextColor(claro, claro, claro)      -- a cor agora fica na coluna Fila
         end
     end
     local L = ns.Leilao
@@ -1457,11 +1461,11 @@ local function pintar()
         b.fonte:ClearAllPoints()
         b.fonte:SetPoint("LEFT", revenda and 202 or 282, 0)
         b:SetWidth(larg - 24)
-        b.fonte:SetWidth(larg - 24 - (revenda and (202 + 252) or (282 + 96)))
+        b.fonte:SetWidth(larg - 24 - (revenda and (202 + 304) or (282 + 96)))
         b.preco:ClearAllPoints()
-        b.preco:SetPoint("RIGHT", revenda and -186 or -2, 0)
+        b.preco:SetPoint("RIGHT", revenda and -238 or -2, 0)
         b.preco:SetWidth(revenda and 60 or 90)
-        b.saida:SetShown(revenda); b.lucro:SetShown(revenda); b.anunc:SetShown(revenda)
+        b.saida:SetShown(revenda); b.lucro:SetShown(revenda); b.anunc:SetShown(revenda); b.fila:SetShown(revenda)
         if not revenda then b.mapa:Hide() end
         local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
         if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
@@ -1608,8 +1612,9 @@ local function criarJanelaPrecos()
     -- Topo das colunas da Revenda (ideia do Davi).
     R.revCab = {}
     -- A coluna Loja saiu (Davi, 17/12): a linha do Guia ja leva ate o vendedor. No lugar, a caixinha do mapa.
-    for _, c in ipairs({ { "sobra", "Sobra", -198, 60, "Quanto sobra em cada um, já sem as taxas." },
-        { "anunciados", "À venda", -140, 54, "Quantos estão anunciados no Leilão agora (na última olhada do robô). Divida por Saem/dia e você tem quantos dias a fila leva para andar." },
+    for _, c in ipairs({ { "sobra", "Sobra", -250, 60, "Quanto sobra em cada um, já sem as taxas." },
+        { "anunciados", "À venda", -192, 54, "Quantos estão anunciados no Leilão agora (na última olhada do robô)." },
+        { "fila", "Fila", -140, 50, "À venda dividido por Saem/dia. Verde, abaixo de 1: sai mais do que tem anunciado, a procura está alta. Laranja, de 1 para cima: seu anúncio vai competir com muitos outros. Parado: tem anunciado e nada saindo." },
         { "saida", "Saem/dia", -84, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
         { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
         { "mapa", "Mapa", -6, 32, "O item marcado tem o vendedor marcado no mapa e o caminho até ele. Só um por vez: marque outro e a marca muda; desmarque para apagar." } }) do
@@ -1651,7 +1656,9 @@ local function criarJanelaPrecos()
         b.saida = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.saida:SetPoint("RIGHT", -72, 0); b.saida:SetWidth(54); b.saida:SetJustifyH("RIGHT")
         b.anunc = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.anunc:SetPoint("RIGHT", -128, 0); b.anunc:SetWidth(54); b.anunc:SetJustifyH("RIGHT")
+        b.anunc:SetPoint("RIGHT", -180, 0); b.anunc:SetWidth(54); b.anunc:SetJustifyH("RIGHT")
+        b.fila = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.fila:SetPoint("RIGHT", -128, 0); b.fila:SetWidth(50); b.fila:SetJustifyH("RIGHT")
         b.lucro = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.lucro:SetPoint("RIGHT", -24, 0); b.lucro:SetWidth(46); b.lucro:SetJustifyH("RIGHT")
         b.lucro:SetTextColor(0.35, 0.9, 0.4)

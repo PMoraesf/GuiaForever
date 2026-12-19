@@ -1052,6 +1052,9 @@ function Din.Revendas(por, menor)
                 -- Davi (17/12): Saem/dia mostra a estimativa (certas + provaveis); a dica diz quanto disso e certo.
                 saida = g.giro and math.floor((g.emMinimo or 0) * (g.giro or 0) / 100) or nil,
                 saidaCerta = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil, anunciados = g.anunciados }
+            -- Fila (Davi, 18/12): a venda dividido por saem por dia. Abaixo de 1, sai mais do que tem anunciado (procura alta);
+            -- acima de 1, o anuncio vai competir com muitos outros. Anunciado e nada saindo: 999 (parado).
+            if e.saida and e.anunciados then e.fila = e.saida > 0 and math.floor(e.anunciados / e.saida * 10 + 0.5) / 10 or (e.anunciados > 0 and 999 or 0) end
             if boaAgora or boaNormal then
                 if not g.giro then
                     e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
@@ -1078,7 +1081,7 @@ function Din.Revendas(por, menor)
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
     local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
-    local col = (por == "saida" or por == "sobra" or por == "anunciados") and por or "lucro"
+    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila") and por or "lucro"
     local outra = col == "saida" and "lucro" or "saida"
     table.sort(lista, function(a, b)
         if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
