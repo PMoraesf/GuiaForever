@@ -713,7 +713,7 @@ function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
     local nome = type(remetente) == "string" and remetente:match("^([^%-%s]+)") or "?"
     local eu = UnitName and UnitName("player")
     local doCanal = distribuicao == "CHANNEL" or distribuicao == "WHISPER"
-    if doCanal and nome ~= eu then L.statusCanal.ouvidos[nome] = true end
+    if nome ~= eu and nome ~= "?" then L.statusCanal.ouvidos[nome] = true end   -- grupo tambem conta (/guia canal)
     -- Versao de outro Guia (vale com qualquer opcao de precos).
     local v = msg:match("^V:([%d%.]+)$")
     if v then
@@ -760,7 +760,7 @@ function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
             novos = novos + 1
         end
     end
-    if doCanal then L.statusCanal.recebidos = L.statusCanal.recebidos + novos end
+    L.statusCanal.recebidos = L.statusCanal.recebidos + novos
     if novos > 0 then
         chegouPreco()
         atualizarDepois()
@@ -1848,7 +1848,7 @@ function L.TextoProgresso()
     local feito, total, terminou = L.ProgressoFila()
     if total and not terminou then
         local pct = math.min(99, math.floor(feito / total * 100))
-        partes[#partes + 1] = "Lendo preços: " .. pct .. "%" .. (GetTime() < pausaAte and ", em pausa" or "")
+        partes[#partes + 1] = "Lendo preços: " .. pct .. "%" .. (GetTime() < pausaAte and ", em pausa" or (L.TelaOcupada and L.TelaOcupada()) and ", espera você terminar de comprar ou anunciar" or "")
     end
     if lendoTudo and tudoTotal > 0 then
         partes[#partes + 1] = "Leilão inteiro: " .. math.min(99, math.floor(tudoLido / tudoTotal * 100)) .. "%"
@@ -2313,7 +2313,20 @@ local function telaOcupada()
     local ah, modos = _G.AuctionHouseFrame, _G.AuctionHouseFrameDisplayMode
     local m = ah and ah.displayMode
     if not (m and modos) then return false end
-    return m == modos.CommoditiesBuy or m == modos.ItemBuy or m == modos.CommoditiesSell or m == modos.ItemSell
+    if m == modos.CommoditiesBuy or m == modos.ItemBuy then return true end
+    -- Aba Vender (Pablo, 18/12: "Lendo precos: 0%" parado): so ocupa se ha um item no espaco de anunciar.
+    -- Sem item, o botao Criar Leilao ja esta apagado e nao pisca: a leitura segue.
+    if m == modos.CommoditiesSell or m == modos.ItemSell then
+        local soube = false
+        for _, f in ipairs({ ah.CommoditiesSellFrame, ah.ItemSellFrame }) do
+            if f and f.GetItem then
+                local ok, item = pcall(f.GetItem, f)
+                if ok then soube = true if item then return true end end
+            end
+        end
+        return not soube   -- sem como saber, fica como antes: ocupada
+    end
+    return false
 end
 L.TelaOcupada = telaOcupada
 
