@@ -401,7 +401,9 @@ local function dica(linha)
     local e, a = linha.e, aba()
     if not e then return end
     GameTooltip:SetOwner(linha, "ANCHOR_RIGHT")
+    GameTooltip.guiaSemDica = true
     pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
+    GameTooltip.guiaSemDica = nil
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Guia Forever", V.cor.rotulo[1], V.cor.rotulo[2], V.cor.rotulo[3])
     for _, col in ipairs(a.colunas) do

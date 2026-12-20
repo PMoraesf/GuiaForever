@@ -3436,6 +3436,9 @@ function L.PedirTudo(origem)
             local okP, p = pcall(ah.IsThrottledMessageSystemReady); pronto = okP and p and true or false
         end
         if (not pronto or pesquisa) and tentativas < 10 and C_Timer then C_Timer.After(1, pedir) return end
+        -- Item no espaco de anunciar: nao pede o Leilao inteiro agora (Pablo, 20/12: o jogo deu erro no Criar Leilao
+        -- do Temperos Suaves enquanto o Guia lia o Leilao inteiro). Tenta de novo quando a pessoa terminar.
+        if telaOcupada() then esperandoTudo, aguardandoTudo = false, false return end
         if not leilaoAberto() then esperandoTudo, aguardandoTudo = false, false return end
         L.SegurarParaTudo()   -- a fila do Guia fica quieta enquanto o jogo prepara o Leilao inteiro (e so ate ler)
         MagoGuiaDB = MagoGuiaDB or {}

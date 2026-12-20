@@ -1422,6 +1422,7 @@ end
 local function naDica(tooltip, data)
     if not tooltip or (tooltip.IsForbidden and tooltip:IsForbidden()) then return end
     if not ns.Ligado or not ns.Ligado("dicas_itens") then return end
+    if tooltip.guiaSemDica then return end   -- a janela da Revenda ja escreve o bloco dela
     local link = It.LinkDaDica(tooltip, data)
     if not link then return end
     -- O que voce esta vestindo nao recebe conselho.
@@ -1446,12 +1447,38 @@ local function naDica(tooltip, data)
     local okE, rotulo, doItemR, motivoR = pcall(It.TextoDaReceita, codigo, link)
     if okE then doItem, motivo = doItemR or doItem, motivoR or motivo else rotulo = nil end
     -- Material da sua profissao: continua "Guarde", mas diz quanto vale (o Davi sentiu falta do preco do cobre, 16/12).
-    if codigo == "GUARDAR" and not motivo and i and not vinculado and ns.Dinheiro and It.ProfissaoQueUsa(i) == texto then
-        local okP, _, vale = pcall(so_preco_texto, i, link, false, ns.Dinheiro)
-        if okP and vale then motivo = "Vale " .. vale end
-    end
+    -- (o preco agora vem nas linhas "No Leilao" e "No comerciante" do bloco abaixo)
+    -- Bloco no mesmo desenho da dica da Revenda (Pablo, 20/12): titulo, o que fazer numa linha e os numeros em pares.
     if codigo then
-        tooltip:AddLine("|cffd4aa55Guia Forever:|r " .. (rotulo and (hex(COR_DECISAO.VENDER) .. rotulo .. "|r") or CORES[codigo] or codigo) .. "  " .. (doItem or texto), 1, 1, 1, true)
+        tooltip:AddLine(" ")
+        tooltip:AddLine("Guia Forever", 0.83, 0.67, 0.33)
+        local soPreco = codigo == "PRECO" or codigo == "VENDER" or codigo == "LEILAO"
+        local acao = rotulo and (hex(COR_DECISAO.VENDER) .. rotulo .. "|r") or (codigo ~= "PRECO" and CORES[codigo]) or nil
+        local sub = soPreco and doItem or (doItem or texto)
+        if acao then tooltip:AddLine(acao .. (sub and sub ~= "" and ("  |cffd9d4c7" .. sub .. "|r") or ""), 1, 1, 1, true)
+        elseif sub and sub ~= "" then tooltip:AddLine(sub, 0.85, 0.83, 0.78, true) end
+        if i and i.id and ns.Dinheiro then
+            local Din = ns.Dinheiro
+            local okP, pilha = pcall(C_Item.GetItemMaxStackCount, i.id)
+            local cada = (okP and type(pilha) == "number" and pilha > 1) and "  |cff8a857ccada|r" or ""
+            local function par(nome, valor)
+                if tooltip.AddDoubleLine then tooltip:AddDoubleLine(nome, valor, 0.62, 0.6, 0.55, 1, 1, 1)
+                else tooltip:AddLine(nome .. "  " .. valor, 1, 1, 1) end
+            end
+            if (i.preco or 0) > 0 then par("No comerciante", Din.Moedas(i.preco) .. cada) end
+            if not vinculado then
+                local okL, leilao = pcall(Din.Leilao, i.id, link)
+                if okL and type(leilao) == "number" and leilao > 0 then par("No Leilão", Din.Moedas(leilao) .. cada) end
+                local okG, g = pcall(Din.Giro, i.id)
+                if okG and g then
+                    local okS, saem = pcall(Din.SaemDia, g)
+                    if okS and saem then par("Saem/dia", tostring(saem)) end
+                    local LL = ns.Leilao
+                    local aVenda = (LL and LL.AVendaNaLista and LL.AVendaNaLista(i.id)) or g.anunciadosTodos or g.anunciados
+                    if aVenda then par("À venda", tostring(aVenda)) end
+                end
+            end
+        end
         if motivo then tooltip:AddLine("|cff9a958c" .. motivo .. "|r", 1, 1, 1, true) end
         if codigo == "VENDER" and not vinculado and ns.Dinheiro and ns.Dinheiro.PorQueNaoLeilao then
             local okL, nota = pcall(ns.Dinheiro.PorQueNaoLeilao, i, link)

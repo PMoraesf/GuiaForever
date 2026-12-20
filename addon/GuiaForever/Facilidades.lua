@@ -737,10 +737,21 @@ function F.AlternarCompras()
     if janelaCompras and janelaCompras:IsShown() then janelaCompras:Hide() else F.AbrirCompras() end
 end
 
+-- Ao abrir o Leilao, a lista NAO abre sozinha (Pablo, 20/12): so um botao em cima do Leilao, com quantos itens faltam.
+local botaoCompras
 local function leilaoAbriu()
-    if not ligado("lista_compras") then return end
-    if #F.ListaCompras() == 0 then return end
-    F.AbrirCompras()
+    local ah = _G.AuctionHouseFrame
+    if not ah then return end
+    local n = ligado("lista_compras") and #F.ListaCompras() or 0
+    if n == 0 then if botaoCompras then botaoCompras:Hide() end return end
+    if not botaoCompras then
+        local v = V()
+        botaoCompras = botao(ah, "Lista de compras", 150, v and v.cor.fazer)
+        botaoCompras:SetPoint("BOTTOMRIGHT", ah, "TOPRIGHT", -34, 2)
+        botaoCompras:SetScript("OnClick", function() F.AlternarCompras() end)
+    end
+    botaoCompras.t:SetText("Lista de compras (" .. n .. ")")
+    botaoCompras:Show()
 end
 
 ------------------------------------------------------------------------

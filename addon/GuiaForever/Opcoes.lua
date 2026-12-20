@@ -54,7 +54,7 @@ O.GRUPOS = {
         { chave = "compra_aviso", nome = "Barato ou caro na compra", dica = "Na tela de compra do Leilão, diz se o preço está abaixo ou acima do normal dos últimos dias. Em receitas e equipamentos, mostra o menor e o maior preço já vistos." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato. Também anota o que voltou sem vender." },
         { chave = "banco", nome = "Guarde no banco", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
-        { chave = "lista_compras", nome = "Lista de compras no Leilão", dica = "Ao abrir o Leilão, ao lado dele, os materiais que faltam para subir as suas profissões até o limite de agora. Primeiro clique mostra o preço de agora; o segundo compra pelo total mostrado. Abre também com /guia compras." },
+        { chave = "lista_compras", nome = "Lista de compras no Leilão", dica = "No Leilão, o botão Lista de compras, em cima da janela, mostra ao lado dela os materiais que faltam para subir as suas profissões até o limite de agora. Primeiro clique mostra o preço de agora; o segundo compra pelo total mostrado. Abre também com /guia compras." },
         { chave = "fiscal", nome = "Fiscal das vendas", dica = "Anota o que o Guia vende no NPC e depois compara com o Leilão: mostra se a decisão compensou. Veja com /guia fiscal." },
     } },
     { chave = "avisos", nome = "Avisos", texto = "O que aparece no alto da tela.", coluna = 2, itens = {
