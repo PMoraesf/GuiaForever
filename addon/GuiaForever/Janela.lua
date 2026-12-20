@@ -1,6 +1,9 @@
 -- Guia Forever: a caixinha. Quadro proprio, nao protegido, sem modelos seguros (nao causa taint).
 -- Visual: fundo escuro em degrade, moldura fina dourada, icone da acao ao lado do texto.
 local ADDON, ns = ...
+
+-- O jogo mede em jardas; o jogador le em metros (1 jarda = 0,9144 m).
+function ns.EmMetros(jardas) return math.floor((jardas or 0) * 0.9144 + 0.5) end
 local D = ns.D
 
 local J = {}
@@ -77,6 +80,16 @@ local function texto(pai, fonte, largura, r, g, b)
     if r then fs:SetTextColor(r, g, b) end
     return fs
 end
+
+-- Visual 2.0: as letras e cores novas (Visual.lua), quando ele ja carregou. Sem ele, fica a fonte do jogo.
+local function letra(fs, nome, c)
+    local V = ns.Visual
+    local obj = V and V.Fonte and V.Fonte(nome)
+    if obj then fs:SetFontObject(obj) end
+    c = V and V.cor and V.cor[c]
+    if c then fs:SetTextColor(c[1], c[2], c[3]) end
+end
+J.Letra = letra
 
 local function altura(fs)
     local ok, h = pcall(fs.GetStringHeight, fs)
@@ -333,9 +346,10 @@ local function brilhoDe(f)
     end
     return calores[f]
 end
-function J.PintarCalor(d)
+function J.PintarCalor(d, onde)
     local r, g, b
-    if ns.Ligado and ns.Ligado("quente_frio") then r, g, b = J.CorDoCalor(d) end
+    local ligado = ns.Ligado and ns.Ligado("quente_frio")
+    if ligado then r, g, b = J.CorDoCalor(d) end
     for _, f in ipairs({ mini, iconeBox }) do
         local t = brilhoDe(f)
         if t then
@@ -343,14 +357,16 @@ function J.PintarCalor(d)
         end
     end
     J.calor = r and d or nil
-    J.PlacaCalor(r and d or nil, r, g, b)
+    -- Sem o ponto exato do que a missao pede, a luz nao finge: dentro da area so diz para procurar.
+    if not r and ligado and onde == "area" then J.PlacaCalor(nil, nil, nil, nil, true)
+    else J.PlacaCalor(r and d or nil, r, g, b) end
     return r ~= nil
 end
 -- Sinal grande acima do personagem (Pablo, 18/12: "uma sinalizacaozinha na cabeca conforme a gente estivesse perto"):
--- as jardas ate o objetivo da missao seguida, na cor do quente e frio. Mira a area da missao, nao o item exato.
+-- as jardas ate o que a missao pede (o objeto no chao ou o bicho), na cor do quente e frio.
 local placa
-function J.PlacaCalor(d, r, g, b)
-    if not d then if placa then placa:Hide() end return end
+function J.PlacaCalor(d, r, g, b, procurar)
+    if not d and not procurar then if placa then placa:Hide() end return end
     if not placa then
         placa = CreateFrame("Frame", nil, UIParent)
         placa:SetSize(220, 40)
@@ -361,8 +377,15 @@ function J.PlacaCalor(d, r, g, b)
         placa.txt:SetPoint("CENTER")
         placa.txt:SetShadowOffset(2, -2)
     end
+    if not d then
+        placa.txt:SetText("Procure na área marcada")
+        placa.txt:SetTextColor(0.85, 0.83, 0.78)
+        placa:SetAlpha(0.7)
+        placa:Show()
+        return
+    end
     local quente = d <= 15 and "Aqui!" or d <= 40 and "Quente" or d <= 100 and "Morno" or "Frio"
-    placa.txt:SetText(quente .. "  " .. math.floor(d + 0.5) .. " m")
+    placa.txt:SetText(quente .. "  " .. ns.EmMetros(d) .. " m")
     placa.txt:SetTextColor(r, g, b)
     placa:SetAlpha(d <= 40 and 1 or 0.75)
     placa:Show()
@@ -536,6 +559,7 @@ function J.Criar()
     titulo = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     titulo:SetPoint("TOPLEFT", f, "TOPLEFT", MARGEM, -MARGEM)
     titulo:SetTextColor(OURO[1] + 0.12, OURO[2] + 0.12, OURO[3] + 0.08)
+    letra(titulo, "Apoio", "titulo")
     titulo:SetText(J.tituloPendente or J.TituloPadrao())
 
     -- Minimizar: o mesmo X vermelho e dourado das janelas do jogo (e do Mercado).
@@ -581,7 +605,9 @@ function J.Criar()
         b:SetScript("OnClick", function()
             local R = ns.Recordes
             if not R then return end
-            if bp[1] == "acoes" then R.AlternarAcao() else R.AbrirPrecos(bp[1]) end
+            local V = ns.Visual
+            if V and V.Alternar and (bp[1] == "acoes" or bp[1] == "revenda") then V.Alternar(bp[1])
+            elseif bp[1] == "acoes" then R.AlternarAcao() else R.AbrirPrecos(bp[1]) end
         end)
         b:SetScript("OnEnter", function(self)
             if GameTooltip then
@@ -599,6 +625,7 @@ function J.Criar()
     nivelTxt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     nivelTxt:SetPoint("RIGHT", ancoraNivel, "LEFT", -6, 0)
     nivelTxt:SetTextColor(0.55, 0.56, 0.62)
+    letra(nivelTxt, "Legenda", "legenda")
 
     linhaOuro = f:CreateTexture(nil, "ARTWORK")
     linhaOuro:SetHeight(1)
@@ -623,7 +650,8 @@ function J.Criar()
 
     principal = texto(f, "GameFontHighlight", LARGURA - 2 * MARGEM - ICONE - 10, 0.96, 0.95, 0.92)
     principal:SetPoint("TOPLEFT", iconeBox, "TOPRIGHT", 10, -1)
-    principal:SetSpacing(2)
+    letra(principal, "Corpo", "texto")
+    principal:SetSpacing(3)
     principal:SetText("Só um instante, estou vendo como está o seu personagem.")
 
     -- Filete fraco separando o "depois".
@@ -641,6 +669,7 @@ function J.Criar()
         s.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         s.fs = texto(f, "GameFontHighlightSmall", LARGURA - 2 * MARGEM - ICONE_P - 8, 0.72, 0.72, 0.75)
         s.fs:SetPoint("TOPLEFT", s.ic, "TOPRIGHT", 8, 0)
+        letra(s.fs, "Apoio", "apoio")
         sec[i] = s
     end
 
@@ -724,7 +753,7 @@ function J.Mostrar(recs)
 
     -- Em cima o que fazer; embaixo, em letra mais clara, o motivo.
     local oQue, motivo = J.Separar(recs[1] and recs[1].texto)
-    principal:SetText(oQue .. (motivo ~= "" and ("\n|cffb8b4ac" .. motivo .. "|r") or ""))
+    principal:SetText(oQue .. (motivo ~= "" and ("\n|cffa8a399" .. motivo .. "|r") or ""))
     aplicarIcone(icone, recs[1])
 
     -- O "depois" comeca abaixo do que for mais alto: icone ou texto principal.

@@ -689,7 +689,7 @@ function R.MelhoresRevendas(n)
     for _, e in ipairs(ok and type(todas) == "table" and todas or {}) do
         if #lista >= n then break end
         if e.estado == "compre" and (e.ate or 0) >= 1 and e.sobra and e.lucro then
-            lista[#lista + 1] = { id = e.id, revenda = true, qtd = e.ate * (e.pacote or 1), pague = e.custo, venda = e.venda, sobra = e.sobra * e.ate * (e.pacote or 1), lucro = e.lucro, saida = e.saida, saidaCerta = e.saidaCerta }
+            lista[#lista + 1] = { id = e.id, revenda = true, pague = e.custo, venda = e.venda, sobra = e.sobra, sobraCada = e.sobra, lucro = e.lucro, saida = e.saida, saidaCerta = e.saidaCerta }
         end
     end
     return lista
@@ -712,11 +712,12 @@ function R.FraseAcao(e)
             "Por " .. moedas(e.venda) .. (e.qtd > 1 and " cada" or "") .. ". Você recebe |cff9fd67f" .. moedas(e.recebe) .. "|r, já sem a taxa."
     end
     if e.revenda then
-        return "Compre " .. e.qtd .. "x " .. nome .. " no comerciante",
-            "Custa " .. moedas(e.pague) .. (e.qtd > 1 and " cada" or "") .. ". Anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobra) .. "|r."
+        return "Compre " .. nome .. " no comerciante",
+            "Custa " .. moedas(e.pague) .. " cada. Anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobraCada or e.sobra) .. "|r em cada um."
     end
-    return "Compre " .. e.qtd .. "x " .. nome .. "  |cff9a9aa2(gasta " .. moedas(e.gasta) .. ")|r",
-        "Pague até " .. moedas(e.pague) .. (e.qtd > 1 and " cada" or "") .. " e anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobra) .. "|r."
+    -- O Guia diz o que comprar, nao quanto (Pablo, 20/12).
+    return "Compre " .. nome,
+        "Pague até " .. moedas(e.pague) .. " cada e anuncie por " .. moedas(e.venda) .. ". Sobram |cff9fd67f" .. moedas(e.sobraCada or e.sobra) .. "|r em cada um."
 end
 
 -- "Saem 40 por dia, 12 na frente": verde se a fila acaba em um dia, laranja se demora mais.
@@ -890,7 +891,7 @@ function R.MostrarAcao(forcar)
     for _, e in ipairs(lista) do if not e.vender and (not melhor or e.lucro > melhor) then melhor = e.lucro end end
     if #lista > 0 then
         local rev = revendas[1]
-        f.texto:SetText("Você tem " .. moedas(ouro or 0) .. ". A melhor vem primeiro, e cada uma usa no máximo um quarto disso.")
+        f.texto:SetText("Você tem " .. moedas(ouro or 0) .. ". A melhor vem primeiro.")
         f.conselho:SetText("O preço costuma voltar no mesmo dia, mas nem sempre. Se no Leilão estiver mais caro do que eu digo, não compre."
             .. ((rev and (not melhor or rev.lucro > melhor)) and ("\n|cffffd870A Revenda rende mais agora: " .. (Din.NomeItem(rev.id) or "um item") .. ", +" .. rev.lucro .. "%.|r") or ""))
     else
@@ -997,6 +998,8 @@ local function nomeDe(id, semPedir)
     end
     return nil
 end
+
+R.NomeDe = nomeDe   -- a janela nova (Visual.lua) usa os mesmos nomes guardados
 
 local function haQuantoTexto(seg)
     seg = math.max(0, seg or 0)
@@ -1180,7 +1183,7 @@ R.ReceitasQueFaltam = receitasQueFaltam
 R.REV_LARGO = 380      -- quanto a janela cresce na Revenda com todas as colunas (botao Ver colunas)
 R.REV_CURTA = 60       -- quanto cresce na Revenda enxuta (Pablo, 19/12: "o design ta horrivel": item, o que fazer, Lucro/dia)
 R.revColunas = false   -- as colunas do Davi (Sobra, A venda, Saem/dia, Fila, Lucro) ficam no botao e na dica do item
-R.revPor = "lucroDia"  -- a Revenda abre pelo que rende mais por dia: o melhor fica no topo (Pablo, 19/12)
+R.revPor = "sobra"     -- a Revenda abre pela Sobra de cada um, verdes em cima (Pablo, 20/12: o Lucro/dia saiu)
 -- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
 function R.ListaRevenda()
     local Din, lista = ns.Dinheiro, {}
@@ -1204,10 +1207,10 @@ function R.ListaRevenda()
                 if e.pacote then
                     -- O comerciante mostra o preco do pacote (9c por 5): a linha fala do jeito que a pessoa ve na loja (Pablo, 17/12).
                     -- Curta para caber na coluna (Pablo, 17/12): o verde ja diz "compre" e a dica diz que a venda e por unidade.
-                    l.fonte = "Até " .. e.ate .. (e.ate == 1 and " pacote" or " pacotes") .. " de " .. e.pacote .. " por " .. moedas(e.precoPacote)
-                        .. ", vende por " .. moedas(e.venda)
+                    -- O Guia diz o que comprar, nao quanto (Pablo, 20/12): quanto comprar e escolha da pessoa.
+                    l.fonte = "Compre: pacote de " .. e.pacote .. " por " .. moedas(e.precoPacote) .. ", vende por " .. moedas(e.venda)
                 else
-                    l.fonte = "Compre até " .. e.ate .. " por " .. moedas(e.custo) .. ", vende por " .. moedas(e.venda)
+                    l.fonte = "Compre por " .. moedas(e.custo) .. ", vende por " .. moedas(e.venda)
                 end
                 -- Os dois precos na linha: so com o normal, o Davi achou que o Guia estava atrasado (55 na linha, 99 no Leilao).
                 if e.agora > e.venda then l.fonte = l.fonte .. " a " .. moedas(e.agora) end
@@ -1237,14 +1240,13 @@ function R.ListaRevenda()
             l.fonte = "Ainda medindo as vendas"
             l.dica = "O Guia precisa de 3 dias de vendas medidas para dizer se vale comprar."
         end
-        l.lucroDia = e.lucroDia      -- Davi (19/12): sobra x o que voce vende num dia (conta em Din.Revendas)
         l.sobra = l.preco
         -- Lista enxuta: a mesma ordem da linha, mais curta (cabe sem as colunas).
         if e.estado == "compre" and e.ate >= 1 then
-            l.curta = (e.pacote and (e.ate .. (e.ate == 1 and " pacote de " or " pacotes de ") .. e.pacote .. " a " .. moedas(e.precoPacote))
-                or ("Compre " .. e.ate .. " a " .. moedas(e.custo))) .. " · venda a " .. moedas(e.venda)
-            l.acao = (e.pacote and ("Compre até " .. e.ate .. (e.ate == 1 and " pacote" or " pacotes") .. " de " .. e.pacote .. " por " .. moedas(e.precoPacote))
-                or ("Compre até " .. e.ate .. " por " .. moedas(e.custo))) .. " no comerciante e anuncie no Leilão a " .. moedas(e.venda) .. " cada."
+            l.curta = (e.pacote and ("Pacote de " .. e.pacote .. " a " .. moedas(e.precoPacote))
+                or ("Compre a " .. moedas(e.custo))) .. " · venda a " .. moedas(e.venda)
+            l.acao = (e.pacote and ("Compre o pacote de " .. e.pacote .. " por " .. moedas(e.precoPacote))
+                or ("Compre por " .. moedas(e.custo))) .. " no comerciante e anuncie no Leilão a " .. moedas(e.venda) .. " cada."
         end
         -- De quando e o preco: bolinha verde = visto por voce; na dica, quem viu e ha quanto tempo.
         local _, deQuando, tipo = R.PrecoComFonte(e.id)
@@ -1265,7 +1267,7 @@ end
 
 -- Clique no topo da Revenda: ordena por sobra, saida ou lucro, do maior para o menor; de novo, inverte.
 function R.ClicarRevenda(col)
-    if (R.revPor or "lucroDia") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, col == "fila" end
+    if (R.revPor or "sobra") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, col == "fila" end
     jpRolagem = 0
     if R.PintarPrecos then R.PintarPrecos() end
 end
@@ -1443,7 +1445,6 @@ local function pintar()
             if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
             b.fonte:SetText((l.revenda and not R.revColunas and l.curta) or l.fonte or "")
             b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
-            b.dia:SetText(l.revenda and l.lucroDia and moedas(l.lucroDia) or "")
             b.anunc:SetText(l.revenda and l.anunciados and ((l.anuncVisto and (VERDE_BOLA .. " ") or "") .. l.anunciados .. (l.anuncMais and "+" or "")) or "")
             b.fila:SetText(l.revenda and l.fila and (l.fila >= 999 and "parado" or (string.gsub(tostring(l.fila), "%.", ","))) or "")
             -- Davi (18/12): abaixo de 1 verde (procura alta); de 1 para cima laranja (vai competir com muitos).
@@ -1485,13 +1486,11 @@ local function pintar()
         b:SetWidth(larg - 24)
         b.fonte:SetWidth(larg - 24 - (cheia and (202 + 378) or revenda and (180 + 104) or (282 + 96)))
         b.preco:ClearAllPoints()
-        b.preco:SetPoint("RIGHT", cheia and -310 or -2, 0)
-        b.preco:SetWidth(cheia and 60 or 90)
-        b.dia:ClearAllPoints()
-        b.dia:SetPoint("RIGHT", cheia and -128 or -26, 0)
-        b.dia:SetWidth(cheia and 64 or 76)
-        b.preco:SetShown(not revenda or cheia)
-        b.saida:SetShown(cheia); b.dia:SetShown(revenda); b.lucro:SetShown(cheia); b.anunc:SetShown(cheia); b.fila:SetShown(cheia)
+        -- Enxuta: a Sobra no lugar do antigo Lucro/dia, antes do mapa.
+        b.preco:SetPoint("RIGHT", cheia and -250 or (revenda and -26 or -2), 0)
+        b.preco:SetWidth(cheia and 60 or (revenda and 76 or 90))
+        b.dia:Hide()
+        b.saida:SetShown(cheia); b.lucro:SetShown(cheia); b.anunc:SetShown(cheia); b.fila:SetShown(cheia)
         if not revenda then b.mapa:Hide() end
         local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
         if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
@@ -1508,9 +1507,9 @@ local function pintar()
     local temRevenda = false
     if revenda then for _, l in ipairs(jpLista) do if l.lucro or l.saida then temRevenda = true; break end end end
     for col, h in pairs(R.revCab or {}) do
-        h:SetShown(temRevenda and (R.revColunas or col == "lucroDia" or col == "mapa"))
+        h:SetShown(temRevenda and (R.revColunas or col == "sobra" or col == "mapa"))
         h.txt:SetText(h.rotulo)
-        if col == (R.revPor or "lucroDia") then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
+        if col == (R.revPor or "sobra") then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
     end
     jpBusca:SetShown(jpAba == "pesquisa")
     local receitas = jpAba == "receitas"
@@ -1534,14 +1533,15 @@ R.PintarPrecos = pintar
 function R.MelhorRevenda(lista)
     local melhor
     for _, l in ipairs(lista or {}) do
-        if l.revenda == "compre" and l.acao and l.lucroDia and (not melhor or l.lucroDia > melhor.lucroDia) then melhor = l end
+        -- O primeiro verde que cabe no bolso, na ordem da lista (Pablo, 20/12: o Lucro/dia saiu).
+        if l.revenda == "compre" and l.acao and not melhor then melhor = l end
     end
     return melhor
 end
 
 function R.TextoCartao(l)
     if not l then return "Faça isto agora", "Nada do comerciante dá lucro agora. Volte mais tarde ou veja os amarelos abaixo." end
-    return "Faça isto agora: " .. l.nome, l.acao .. " Rende uns " .. moedas(l.lucroDia) .. " por dia."
+    return "Faça isto agora: " .. l.nome, l.acao .. " Sobram " .. moedas(l.preco or 0) .. " em cada um."
 end
 
 function R.PintarCartao(revenda, larg)
@@ -1586,7 +1586,7 @@ function R.IrALoja(l)
     elseif not o then ns.Dizer("Não achei quem venda " .. (l.nome or "isso") .. " aqui por perto. Procure: " .. (l.loja or "Comerciante") .. ".")
     else
         local quem = C.NomeDe and C.NomeDe(o.npc)
-        ns.Dizer((l.nome or "Item") .. ": " .. (quem and (quem .. " vende") or "o vendedor fica") .. ", a " .. metros .. " metros. "
+        ns.Dizer((l.nome or "Item") .. ": " .. (quem and (quem .. " vende") or "o vendedor fica") .. ", a " .. (ns.EmMetros and ns.EmMetros(metros) or metros) .. " metros. "
             .. (ns.Ligado("estrada") and "Siga a linha." or "Para ver a linha, ligue o caminho nas opções."))
     end
     return o
@@ -1715,7 +1715,6 @@ local function criarJanelaPrecos()
     for _, c in ipairs({ { "sobra", "Sobra", -250, 60, "Quanto sobra em cada um, já sem as taxas." },
         { "anunciados", "À venda", -192, 54, "Quantos estão anunciados no Leilão. Com a bolinha verde, é o que você viu no Leilão aberto nos últimos 30 minutos; sem ela, a última olhada do robô (até 1 hora). Com +, tem mais que isso." },
         { "fila", "Fila", -86, 50, "À venda dividido por Saem/dia. Verde, abaixo de 1: sai mais do que tem anunciado, a procura está alta. Laranja, de 1 para cima: seu anúncio vai competir com muitos outros. Parado: tem anunciado e nada saindo." },
-        { "lucroDia", "Lucro/dia", -138, 64, "Quanto você ganha por dia seguindo a linha: a Sobra vezes o que você vende num dia (não o Leilão inteiro), já sem as taxas. A lista abre por aqui: o melhor fica no topo (ideia do Davi)." },
         { "saida", "Saem/dia", -138, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
         { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
         { "mapa", "Mapa", -6, 32, "O item marcado tem o vendedor marcado no mapa e o caminho até ele. Só um por vez: marque outro e a marca muda; desmarque para apagar." } }) do
@@ -1813,7 +1812,6 @@ local function criarJanelaPrecos()
                     if l.anunciados then d[#d + 1] = "À venda " .. l.anunciados end
                     if l.saida then d[#d + 1] = "Saem/dia " .. l.saida end
                     if l.fila then d[#d + 1] = "Fila " .. (l.fila >= 999 and "parado" or (string.gsub(tostring(l.fila), "%.", ","))) end
-                    if l.lucroDia then d[#d + 1] = "Lucro/dia " .. moedas(l.lucroDia) end
                     if #d > 0 then GameTooltip:AddLine(table.concat(d, "  ·  "), 1, 0.82, 0.25, true) end
                 else
                     GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
@@ -1828,7 +1826,7 @@ local function criarJanelaPrecos()
     end
     -- Pablo (18/12, print): os titulos da Revenda ficavam fora dos numeros ("LucroMapa" grudados, Fila deslocada).
     -- Cada titulo fica preso na coluna de numeros da primeira linha: a mesma borda direita, 22 acima (do meio da linha ao meio do titulo).
-    local alvo = { sobra = "preco", anunciados = "anunc", saida = "saida", lucroDia = "dia", fila = "fila", lucro = "lucro", mapa = "mapa" }
+    local alvo = { sobra = "preco", anunciados = "anunc", saida = "saida", fila = "fila", lucro = "lucro", mapa = "mapa" }
     for col, h in pairs(R.revCab or {}) do
         local fs = jpLinhas[1] and jpLinhas[1][alvo[col]]
         if fs then

@@ -1587,6 +1587,7 @@ end
 local recomprado = {}
 function It.RecomprarMissao()
     if not npcAberto then return end
+    if ns.Ligado and not ns.Ligado("recomprar_missao") then return end   -- some com "Mexer nos meus itens" desligado
     if not (GetNumBuybackItems and GetBuybackItemInfo and BuybackItem) then return end
     local pedidos = pedidosPorMissao()
     if not next(pedidos) then return end
@@ -3505,8 +3506,9 @@ local function mostrarGaveta(lista)
             b.icone:SetTexture(x.textura or 134400)
             local r, g, bl = corQualidade(x.qualidade)
             E.cor(b.aro, r, g, bl, 0.9)
-            b.nome:SetText(x.nome or "?")
-            b.nome:SetTextColor(r, g, bl)
+            -- Verbo na frente, como na Revenda e no Mercado (Pablo, 20/12); o nome fica na cor da qualidade.
+            b.nome:SetText("Faça " .. string.format("|cff%02x%02x%02x", math.floor(r * 255), math.floor(g * 255), math.floor(bl * 255)) .. (x.nome or "?") .. "|r")
+            b.nome:SetTextColor(0.96, 0.95, 0.92)
             b.sub:SetText(x.atual and ((x.lugar and (x.lugar .. ", ") or "") .. "no lugar de " .. x.atual)
                 or ((x.lugar or "Lugar") .. ", que está vazio"))
             local m = textoMelhora(x)
@@ -3541,20 +3543,112 @@ local function setaVerde(t)
     t:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")
 end
 
+-- Na lista: seta verde (melhora o seu equipamento) e, a direita, quanto sobra vendendo no Leilao (funcao 5 da 2.0).
 local function marcarLinha(row, ed)
     if not row then return end
     ed = ed or (row.GetElementData and row:GetElementData())
     local okD, d = pcall(function() return ed and ed.GetData and ed:GetData() end)
     local ri = okD and type(d) == "table" and d.recipeInfo or nil
     local x = ri and porReceita[ri.recipeID]
-    if not row.guiaSeta then
-        if not x then return end
+    local Din = ns.Dinheiro
+    local lucro = ri and ns.Ligado and ns.Ligado("lucro_receita") and Din and Din.lucroReceita and Din.lucroReceita[ri.recipeID]
+    if x and not row.guiaSeta then
         row.guiaSeta = row:CreateTexture(nil, "OVERLAY")
         row.guiaSeta:SetSize(14, 14)
         row.guiaSeta:SetPoint("RIGHT", row, "RIGHT", -6, 0)
         setaVerde(row.guiaSeta)
     end
-    row.guiaSeta:SetShown(x ~= nil)
+    if row.guiaSeta then row.guiaSeta:SetShown(x ~= nil) end
+    if lucro and not row.guiaLucro then
+        local V = ns.Visual
+        row.guiaLucro = V and V.Texto(row, "Legenda", V.cor.fazer, "RIGHT") or row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    end
+    if row.guiaLucro then
+        if lucro and lucro > 0 then
+            row.guiaLucro:ClearAllPoints()
+            row.guiaLucro:SetPoint("RIGHT", row, "RIGHT", x and -24 or -6, 0)
+            row.guiaLucro:SetText(ns.Visual and ns.Visual.Ouro(lucro, true) or moedas(lucro))
+            row.guiaLucro:Show()
+        else row.guiaLucro:Hide() end
+    end
+end
+
+-- Barra de cor da receita (funcao 6 da 2.0): laranja, amarela, verde e cinza, com o nivel em que cada cor comeca
+-- e um tracinho no seu nivel de agora. O verde nao vem na tabela: fica no meio da amarela e da cinza, como no jogo.
+do      -- num bloco: o arquivo ja esta no limite de nomes locais do Lua
+local guiaCores
+local CORES_BARRA = { { 1, 0.5, 0.25 }, { 1, 0.82, 0.25 }, { 0.25, 0.75, 0.34 }, { 0.5, 0.5, 0.5 } }
+function It.FaixasReceita(r)
+    if not (r and r.yellow and r.grey and r.grey > 0) then return nil end
+    local laranja = r.skill or 1
+    local amarela = math.max(laranja, r.yellow)
+    local cinza = math.max(amarela, r.grey)
+    local verde = math.floor((amarela + cinza) / 2)
+    return { laranja, amarela, verde, cinza }
+end
+function It.BarraCores(recipeInfo)
+    local P = _G.ProfessionsFrame
+    local form = P and P.CraftingPage and P.CraftingPage.SchematicForm
+    if not form then return end
+    local V = ns.Visual
+    if not guiaCores then
+        local f = CreateFrame("Frame", nil, form)
+        f:SetSize(260, 30)
+        f:SetPoint("TOPRIGHT", form, "TOPRIGHT", -14, -12)
+        f.partes, f.nums = {}, {}
+        for i = 1, 4 do
+            local t = f:CreateTexture(nil, "ARTWORK")
+            t:SetHeight(5)
+            if t.SetColorTexture then t:SetColorTexture(CORES_BARRA[i][1], CORES_BARRA[i][2], CORES_BARRA[i][3], 0.95) end
+            f.partes[i] = t
+            local n = V and V.Texto(f, "Legenda", V.cor.apoio, "CENTER") or f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+            f.nums[i] = n
+        end
+        f.eu = f:CreateTexture(nil, "OVERLAY")
+        f.eu:SetSize(2, 11)
+        if f.eu.SetColorTexture then f.eu:SetColorTexture(1, 1, 1, 1) end
+        f:EnableMouse(true)
+        f:SetScript("OnEnter", function(self)
+            if not self.fx then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText("Quando esta receita dá ponto")
+            local fx = self.fx
+            GameTooltip:AddLine("Laranja de " .. fx[1] .. " a " .. (fx[2] - 1) .. ": sempre dá 1 ponto.", CORES_BARRA[1][1], CORES_BARRA[1][2], CORES_BARRA[1][3])
+            GameTooltip:AddLine("Amarela de " .. fx[2] .. " a " .. (fx[3] - 1) .. ": quase sempre.", CORES_BARRA[2][1], CORES_BARRA[2][2], CORES_BARRA[2][3])
+            GameTooltip:AddLine("Verde de " .. fx[3] .. " a " .. (fx[4] - 1) .. ": às vezes.", CORES_BARRA[3][1], CORES_BARRA[3][2], CORES_BARRA[3][3])
+            GameTooltip:AddLine("Cinza a partir de " .. fx[4] .. ": nunca mais.", 0.6, 0.6, 0.6)
+            if self.meu then GameTooltip:AddLine("Você está em " .. self.meu .. ".", 1, 1, 1) end
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        guiaCores = f
+    end
+    local f = guiaCores
+    local tsu = C_TradeSkillUI
+    local okB, base = pcall(function() return tsu and tsu.GetBaseProfessionInfo and tsu.GetBaseProfessionInfo() end)
+    local linha = okB and type(base) == "table" and base.professionID or nil
+    local meu = okB and type(base) == "table" and tonumber(base.skillLevel) or nil
+    local d = linha and ns.Dinheiro and ns.Dinheiro.AbrirReceitas and ns.Dinheiro.AbrirReceitas(linha)
+    local r
+    for _, x in ipairs(d and d.recipes or {}) do if recipeInfo and x.spell == recipeInfo.recipeID then r = x break end end
+    local fx = (ns.Ligado == nil or ns.Ligado("cores_receita")) and It.FaixasReceita(r)
+    if not fx then f:Hide() return end
+    f.fx, f.meu = fx, meu
+    local ini, fim = fx[1], fx[4] + math.max(5, math.floor((fx[4] - fx[1]) * 0.12))
+    local larg = f:GetWidth()
+    local function xDe(v) return (math.min(math.max(v, ini), fim) - ini) / math.max(1, fim - ini) * larg end
+    local limites = { fx[1], fx[2], fx[3], fx[4], fim }
+    for i = 1, 4 do
+        local a, b = xDe(limites[i]), xDe(limites[i + 1])
+        local t = f.partes[i]
+        t:ClearAllPoints(); t:SetPoint("TOPLEFT", f, "TOPLEFT", a, -18); t:SetWidth(math.max(1, b - a))
+        t:SetShown(b - a >= 1)
+        f.nums[i]:ClearAllPoints(); f.nums[i]:SetPoint("BOTTOM", f, "TOPLEFT", a, -16)
+        f.nums[i]:SetText(limites[i]); f.nums[i]:SetShown(i == 1 or limites[i] > limites[i - 1])
+    end
+    if meu then f.eu:ClearAllPoints(); f.eu:SetPoint("CENTER", f, "TOPLEFT", xDe(meu), -20); f.eu:Show() else f.eu:Hide() end
+    f:Show()
+end
 end
 
 local function listaDaProfissao()
@@ -3677,7 +3771,7 @@ local function engatarProfissao()
         pcall(ScrollUtil.AddAcquiredFrameCallback, sb, function(_, frame, ed) pcall(marcarLinha, frame, ed) end, It, true)
     end
     if sb.Update then pcall(hooksecurefunc, sb, "Update", function() pcall(marcarLista) end) end
-    if form.Init then pcall(hooksecurefunc, form, "Init", function(_, recipeInfo) pcall(linhaDetalhe, recipeInfo) end) end
+    if form.Init then pcall(hooksecurefunc, form, "Init", function(_, recipeInfo) pcall(linhaDetalhe, recipeInfo); pcall(It.BarraCores, recipeInfo) end) end
 end
 
 ------------------------------------------------------------------------
@@ -3863,15 +3957,17 @@ function It.MostrarSubir(d)
     if #prontas > 0 then
         local pontos = 0
         for _, r in ipairs(prontas) do if r.dif <= 1 then pontos = pontos + (r.pode or 0) elseif r.dif == 2 then pontos = pontos + 1 end end
-        cartao("VOCÊ JÁ PODE SUBIR", "|cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r",
-            "Você já tem o material na bolsa.\nÉ só fazer as receitas abaixo.", 0.3, 0.9, 0.4)
+        -- O mesmo "Faca isto agora" da Revenda e do Mercado (Pablo, 20/12): o passo de agora, com o que ganha de apoio.
+        cartao("FAÇA ISTO AGORA", "Faça " .. (prontas[1].nome or "a receita"),
+            "Você já tem o material.\nDá |cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r com o que tem.", 0.3, 0.9, 0.4)
         f.secao:SetText("FAÇA AGORA")
         f.secaoExtra:SetText("clique para abrir a receita")
         lista = prontas
     elseif #faltam > 0 then
         local r1 = faltam[1]
-        cartao("O PONTO MAIS BARATO", r1.custo and (moedas(r1.custo) .. " por 1 ponto") or "sem preço",
-            "Falta material na bolsa para subir.\nCompre e faça uma receita abaixo.", 1, 0.82, 0.35)
+        cartao("FAÇA ISTO AGORA", "Faça " .. (r1.nome or "a receita"),
+            (r1.falta and ("Compre " .. nomesCurtos(r1.falta) .. ".\n") or "")
+            .. (r1.custo and ("O ponto mais barato: " .. moedas(r1.custo) .. ".") or "Sem preço ainda."), 0.3, 0.9, 0.4)
         f.secao:SetText("COMPRE E FAÇA")
         f.secaoExtra:SetText("da mais barata para a mais cara")
         lista = faltam
@@ -3900,13 +3996,13 @@ function It.MostrarSubir(d)
         b.icone:SetTexture(r.icone or 134400)
         local cor = COR_DIF[r.dif] or COR_DIF[2]
         b.aro:SetColorTexture(cor[1], cor[2], cor[3], 0.9)
-        b.nome:SetText(r.nome or "?")
+        b.nome:SetText("Faça " .. (r.nome or "?"))
         if r.falta then
             b.sub:SetText("compre " .. nomesCurtos(r.falta))
             b.valor:SetText(r.custo and ("|cffffd86bcusta|r " .. moedas(r.custo)) or "|cff9a9484sem preço|r")
         else
             b.sub:SetText("|cff66e07avocê tem material para fazer " .. r.pode .. "|r")
-            b.valor:SetText("|cff66e07afaça " .. r.pode .. "|r")
+            b.valor:SetText("|cff66e07a" .. r.pode .. (r.pode == 1 and " vez" or " vezes") .. "|r")
         end
         b.valor2:SetText(hexDe(cor) .. (PONTO_DIF[r.dif] or "") .. "|r")
         -- O texto de baixo para antes do da direita.

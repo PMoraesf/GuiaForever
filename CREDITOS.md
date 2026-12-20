@@ -51,6 +51,9 @@ least one of the independent sources below.
 - **QuestieDB** (Questie team), credited per its maintainer; Questie is moving to GPL-3.0. The quest
   objective lines in `corrections/quests.json` are the game's words as QuestieDB, EG Link's client
   data and players' recordings hold them.
+  Since 2.0.0 the Guide also builds from QuestieDB (GPL-3.0): herb and ore spawn points (ns.COLETA), zone level
+  ranges (ns.NIVEL_ZONA), dungeon entrances, bosses, boss loot, dungeon quests and quest gear rewards
+  (DadosEquip.lua), through ferramentas/gerar-coleta.py, gerar-nivel-zona.py and gerar-masmorras.py.
 - **World of Warcraft: Forever client tables**, read from the game client.
 - **pfQuest** (https://github.com/shagu/pfQuest), MIT licence:
 

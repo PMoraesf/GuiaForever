@@ -251,7 +251,7 @@ function G.ProximoTalento()
         local info = porMagia[magia]
         if info and (info.activeRank or 0) < contagem[magia] then
             local okS, nome = chamar(C_Spell.GetSpellName, magia)
-            return (okS and nome) or ("talento " .. magia), contagem[magia], info.maxRanks
+            return (okS and nome) or ("talento " .. magia), contagem[magia], info.maxRanks, info.ID, magia
         end
     end
     return nil

@@ -4,7 +4,7 @@
 ## Notes: Class guide, market, auction house and price records for WoW Forever.
 ## Notes-ptBR: Guia de qualquer classe, Mercado, Leilão e recordes de preço. Cada função liga numa caixinha (/guia opcoes).
 ## Author: Guia Forever
-## Version: 1.9.95
+## Version: 2.0.0
 ## SavedVariables: MagoGuiaDB
 ## SavedVariablesPerCharacter: MagoGuiaCharDB
 
@@ -19,7 +19,11 @@ Janela.lua
 Leilao.lua
 Horas.lua
 Recordes.lua
+Visual.lua
 Comprar.lua
+Facilidades.lua
+DadosEquip.lua
+Masmorras.lua
 Rotas.lua
 GuiaClasse.lua
 Nucleo.lua

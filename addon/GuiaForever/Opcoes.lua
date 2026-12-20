@@ -40,6 +40,7 @@ O.GRUPOS = {
         { chave = "venda_auto_guia", nome = "Vender sozinho o resto também", padrao = false, tambem = "venda_auto",
           dica = "Vende sozinho também o que o Guia manda vender no NPC. Começa desligado, por segurança." },
         { chave = "material_velho", nome = "Vender material que não sobe mais", padrao = false, dica = "Material da sua profissão que não dá mais ponto em nenhuma receita (nem nas que você ainda vai aprender) deixa de ser guardado: o Guia mostra onde vender." },
+        { chave = "recomprar_missao", nome = "Recomprar item de missão", dica = "Se você vender no NPC um item que uma missão ainda pede, o Guia recompra na hora e avisa no chat." },
         { chave = "usados", nome = "Guardar o que você usa muito", dica = "O Guia conta as poções, comidas e pergaminhos que você usa. Os que você usa com frequência ficam marcados para guardar e nunca são vendidos." },
         { chave = "organizar_auto", nome = "Organizar a bolsa ao abrir", padrao = false,
           dica = "Ao abrir a bolsa, ela se organiza sozinha (o mesmo botão de organizar do jogo). Não organiza no NPC, banco, Leilão, correio ou em combate." },
@@ -53,6 +54,7 @@ O.GRUPOS = {
         { chave = "compra_aviso", nome = "Barato ou caro na compra", dica = "Na tela de compra do Leilão, diz se o preço está abaixo ou acima do normal dos últimos dias. Em receitas e equipamentos, mostra o menor e o maior preço já vistos." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato. Também anota o que voltou sem vender." },
         { chave = "banco", nome = "Guarde no banco", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
+        { chave = "lista_compras", nome = "Lista de compras no Leilão", dica = "Ao abrir o Leilão, ao lado dele, os materiais que faltam para subir as suas profissões até o limite de agora. Primeiro clique mostra o preço de agora; o segundo compra pelo total mostrado. Abre também com /guia compras." },
         { chave = "fiscal", nome = "Fiscal das vendas", dica = "Anota o que o Guia vende no NPC e depois compara com o Leilão: mostra se a decisão compensou. Veja com /guia fiscal." },
     } },
     { chave = "avisos", nome = "Avisos", texto = "O que aparece no alto da tela.", coluna = 2, itens = {
@@ -67,15 +69,41 @@ O.GRUPOS = {
     } },
     { chave = "caminhos", nome = "Missões", texto = "Para achar o caminho sem se perder.", coluna = 2, itens = {
         { chave = "estrada", nome = "Guia Estrada", dica = "Desenha no minimapa e no mapa um risco, pela estrada, até a missão que você está seguindo. Também leva até a exclamação roxa em que você clicar." },
-        { chave = "quente_frio", nome = "Luz quente e frio", dica = "Perto do objetivo da missão que você está seguindo, o quadradinho da caixinha acende e aparece um aviso grande acima do personagem com a distância: azul ainda longe, depois amarelo, laranja e vermelho quando você está em cima." },
+        { chave = "quente_frio", nome = "Luz quente e frio", dica = "Leva até o que a missão que você está seguindo pede: o objeto no chão (como um colar enterrado) ou o bicho que dá o item. O quadradinho da caixinha acende e aparece um aviso grande acima do personagem com a distância: azul ainda longe, depois amarelo, laranja e vermelho quando você está em cima. Quando o Guia não sabe o lugar exato, a luz fica apagada e o aviso diz para procurar na área marcada." },
         { chave = "exclamacao", nome = "Exclamação roxa no mapa", dica = "No mapa da zona, mostra onde há missão do seu nível que você ainda não pegou. Passe o mouse para ver qual é; clique para ver o caminho." },
         { chave = "npcs_mapa", nome = "Treinadores no mapa", dica = "Um botão no canto do mapa: você escolhe a profissão ou a classe, e o mapa mostra quem ensina e quem vende o material. Clique na pessoa para ver o caminho." },
+        { chave = "coleta_mapa", nome = "Ervas e minérios no mapa", dica = "No mapa da zona, bolinhas onde nascem as ervas e os minérios que você já pode colher, na cor do jogo: laranja sempre dá ponto, amarela quase sempre, verde às vezes. O que não dá mais ponto não aparece." },
+        { chave = "aviso_grau", nome = "Aviso de próximo grau", dica = "Quando uma profissão chega perto do limite, o Guia avisa no chat para ir ao instrutor aprender o próximo grau." },
+        { chave = "marca_inimigo", nome = "Marca no inimigo da missão", dica = "Um ponto de exclamação dourado em cima do bicho que ainda conta para uma missão sua (matar ou pegar o item). Some quando o objetivo termina." },
+        { chave = "barcos_mapa", nome = "Barcos e zepelins no mapa", dica = "No mapa da zona, uma âncora no cais de cada barco e uma bomba na torre de cada zepelim. Passe o mouse para ver para onde vai." },
         { chave = "mapa_roda", nome = "Mapa inteiro no scroll", dica = "O zoom do mapa desliza com o scroll do mouse. Para trás, sai da zona para o continente e o mundo. Para a frente, entra na zona embaixo do mouse. Em combate, só o zoom." },
     } },
     { chave = "combate", nome = "Na luta", texto = "O que aparece enquanto você luta.", coluna = 2, itens = {
+        { chave = "raro_aviso", nome = "Aviso de bicho raro", dica = "Quando um bicho raro aparece perto (na placa, no alvo, no mouse ou no minimapa), um aviso no alto da tela diz o nome e o nível, e uma estrela marca no mapa onde ele foi visto, por 15 minutos." },
+        { chave = "raro_som", nome = "Som do bicho raro", tambem = "raro_aviso", dica = "Toca o som de alerta junto com o aviso de bicho raro." },
         { chave = "medidor", nome = "Medidor de dano", dica = "Uma barra fina por pessoa: o dano total e, entre parênteses, o dano por segundo. Arraste para onde quiser." },
         { chave = "medidor_parte", nome = "Barra do chefe repartida", tambem = "medidor", dica = "Cada um ocupa a parte do dano que fez: tirou 20%, enche 20% da barra. Todas somadas dão uma barra inteira. Desligado, quem bateu mais fica com a barra cheia." },
         { chave = "medidor_some", nome = "Sumir depois da luta", padrao = false, tambem = "medidor", dica = "O medidor some 15 segundos depois que a luta acaba. Desligado, ele fica na tela com a última luta." },
+    } },
+    { chave = "classe2", nome = "Nível, classe e pesca", texto = "Subir de nível, talentos, habilidades e pesca.", coluna = 2, itens = {
+        { chave = "nivel_janela", nome = "Janela de nível novo", dica = "Ao subir de nível, uma janela mostra o que você ganhou (vida, mana, atributos) e o que fazer agora: o talento e as habilidades novas no instrutor. Fecha sozinha em 30 segundos." },
+        { chave = "talento_anel", nome = "Anel no próximo talento", dica = "Na árvore de talentos do jogo, um anel dourado pisca em volta do talento a pegar, pelo caminho da sua classe. Só desenha por cima: não mexe nos botões do jogo." },
+        { chave = "grimorio", nome = "Habilidades da classe", dica = "Com /guia habilidades: as habilidades da sua classe, seja qual for. Mostra as que você já tem e, depois que você passar pelo instrutor, também as próximas, com nível e custo." },
+        { chave = "equip_melhor", nome = "Próximo item melhor", dica = "Com /guia equipamento: para cada espaço do corpo, a missão ou a masmorra do seu nível que dá um item melhor do que o que você usa, e um botão que leva até lá." },
+        { chave = "masmorra_mapa", nome = "Masmorras no mapa", dica = "No mapa da zona, uma chave na entrada de cada masmorra. Clique nela (ou use /guia masmorras) para ver os chefes, o que cada um larga e as missões de dentro." },
+        { chave = "pesca", nome = "Pescar com duplo clique", dica = "Com a vara na mão, clique duas vezes com o botão direito para lançar a linha. Cada lance é um clique seu; o Guia nunca clica na boia." },
+        { chave = "pesca_som", nome = "Som da boia mais alto", tambem = "pesca", dica = "Enquanto você pesca, os sons do jogo sobem e a música abaixa, para ouvir a boia. Volta tudo como estava 20 segundos depois do último lance." },
+    } },
+    { chave = "facil", nome = "Facilidades", texto = "Pequenas ajudas do dia a dia.", coluna = 2, itens = {
+        { chave = "bolsa_cheia", nome = "Bolsa cheia", dica = "Quando a bolsa enche, abre a lista do que vale menos, o mais barato primeiro, com quanto cada um rende. Um clique em Apagar some com aquele item. Item de missão, azul ou melhor que o seu nunca aparece. Abre também com /guia bolsa." },
+        { chave = "conserto_auto", nome = "Consertar sozinho", dica = "Ao abrir um NPC que conserta, o Guia conserta tudo e diz no chat quanto custou." },
+        { chave = "saque_rapido", nome = "Saque rápido", dica = "Com o saque automático do jogo ligado, pega tudo de uma vez, sem esperar a janela de saque." },
+        { chave = "ouro_outros", nome = "Ouro dos outros personagens", dica = "Passe o mouse na mochila: mostra o ouro de cada personagem seu, de quando ele entrou pela última vez, e o total." },
+        { chave = "nivel_zona", nome = "Nível da zona no mapa", dica = "No alto do mapa: os níveis da zona e se ela é do seu nível. No mapa do continente, mostra a zona embaixo do mouse." },
+        { chave = "missao_nova", nome = "Missão nova do Forever", dica = "Marca as missões que não existiam no Classic: no NPC, no registro de missões e na exclamação roxa do mapa." },
+        { chave = "lucro_receita", nome = "Lucro na lista de receitas", dica = "Na janela da profissão do jogo, ao lado de cada receita, quanto sobra vendendo o que ela faz no Leilão, já sem materiais e taxas. Só aparece onde o preço é confiável." },
+        { chave = "cores_receita", nome = "Cor de subida da receita", dica = "No detalhe da receita, uma barra laranja, amarela, verde e cinza com o nível em que cada cor começa, e um tracinho branco no seu nível. Passe o mouse para ler." },
+        { chave = "missoes_cinzas", nome = "Missões cinzas", dica = "Em cima do registro de missões, um botão mostra as missões cinzas, que não dão mais experiência que valha. Um clique abandona cada uma. Abre também com /guia cinzas." },
     } },
 }
 
@@ -298,21 +326,40 @@ function O.BotaoEngrenagem(pai, tamanho, estilo)
 end
 
 ------------------------------------------------------------------------
--- Janela de opcoes: duas colunas de grupos
+-- Janela de opcoes (visual 2.0): os grupos a esquerda, as opcoes do grupo escolhido a direita.
+-- Cada opcao mostra o que faz na propria linha (a dica inteira continua no mouse). Nenhuma opcao saiu.
 ------------------------------------------------------------------------
-local LARGURA, COL = 640, 300
+local LARGURA, ALTURA, LADO = 760, 600, 210          -- LADO: largura da coluna dos grupos
+local ALT_OPCAO, ALT_GRUPO = 40, 46
 local janela, linhas, rodape, botaoRecarregar, linhaEstilo
+local grupoAtual = 1
+local botoesGrupo, paineis = {}, {}
 local ehMago = function() return ns.ehMago or (select(2, UnitClass("player")) == "MAGE") end
+local ICONE_GRUPO = {
+    guia = "Interface\\Icons\\INV_Misc_Book_09", dicas = "Interface\\Icons\\INV_Misc_Note_01",
+    inventario = "Interface\\Icons\\INV_Misc_Bag_08", dinheiro = "Interface\\Icons\\INV_Misc_Coin_02",
+    avisos = "Interface\\Icons\\INV_Misc_Bell_01", caminhos = "Interface\\Icons\\INV_Misc_Map_01",
+    combate = "Interface\\Icons\\Ability_DualWield", facil = "Interface\\Icons\\Trade_Engineering", classe2 = "Interface\\Icons\\Trade_Fishing",
+}
+
+local function V() return ns.Visual end
+local function cores() return V() and V().cor or {} end
+local function texto(pai, fonte, c, alinhar, E)
+    if V() then return V().Texto(pai, fonte, c, alinhar) end
+    local fs = E.texto(pai, fonte == "Titulo" and "GameFontNormal" or "GameFontHighlightSmall")
+    if alinhar then fs:SetJustifyH(alinhar) end
+    return fs
+end
+local function pintarCor(t, c, E) if V() then V().Pintar(t, c) else E.cor(t, c[1], c[2], c[3], c[4] or 1) end end
 
 local function quadradinho(b, E, tam)
     b.quadro = b:CreateTexture(nil, "ARTWORK")
     b.quadro:SetSize(tam, tam)
-    b.quadro:SetPoint("LEFT", 2, 0)
     E.cor(b.quadro, 1, 1, 1, 0.06)
     b.borda = CreateFrame("Frame", nil, b)
     b.borda:SetAllPoints(b.quadro)
     E.moldura(b.borda, E.OURO[1], E.OURO[2], E.OURO[3], 0.8)
-    -- Marcado = o visto do proprio jogo, maior que o quadrado (antes um pontinho quase igual ao vazio).
+    -- Marcado = o visto do proprio jogo, maior que o quadrado.
     b.marca = b:CreateTexture(nil, "OVERLAY")
     b.marca:SetSize(tam + 8, tam + 8)
     b.marca:SetPoint("CENTER", b.quadro, "CENTER", 1, 1)
@@ -325,13 +372,32 @@ local function pintar(b, estado)
     local a = estado == "apagado" and 0.35 or 1
     b.marca:SetAlpha(a)
     b.borda:SetAlpha(a)
+    local c = cores()
     if estado == "apagado" then
         b.nome:SetTextColor(0.45, 0.45, 0.5)
+        if b.texto then b.texto:SetTextColor(0.40, 0.40, 0.44) end
     elseif estado == "ligado" then
-        b.nome:SetTextColor(b.ehGrupo and 1 or 0.95, b.ehGrupo and 0.82 or 0.93, b.ehGrupo and 0.35 or 0.88)
+        local t = b.ehGrupo and (c.titulo or { 1, 0.82, 0.35 }) or (c.texto or { 0.95, 0.93, 0.88 })
+        b.nome:SetTextColor(t[1], t[2], t[3])
+        local ap = c.apoio or { 0.66, 0.64, 0.60 }
+        if b.texto then b.texto:SetTextColor(ap[1], ap[2], ap[3]) end
     else
         b.nome:SetTextColor(0.62, 0.62, 0.66)
+        local lg = c.legenda or { 0.54, 0.52, 0.49 }
+        if b.texto then b.texto:SetTextColor(lg[1], lg[2], lg[3]) end
     end
+end
+
+-- Quantas opcoes do grupo estao ligadas (para a coluna da esquerda).
+local function contagem(g)
+    local n, total = 0, 0
+    for _, it in ipairs(g.itens) do
+        if not (it.mago and not ehMago()) then
+            total = total + 1
+            if valor(it.chave) then n = n + 1 end
+        end
+    end
+    return n, total
 end
 
 local function repintar()
@@ -340,6 +406,7 @@ local function repintar()
         local c = b.chave
         if b.ehGrupo then
             pintar(b, valor(c) and "ligado" or "desligado")
+            if b.estado then b.estado:SetText(valor(c) and "Ligado" or "Desligado") end
         else
             b.propria = valor(c)
             local bloqueado = (b.item.mago and not ehMago())
@@ -347,11 +414,26 @@ local function repintar()
             pintar(b, (bloqueado or depende) and "apagado" or (valor(c) and "ligado" or "desligado"))
         end
     end
+    local c = cores()
+    for i, bg in ipairs(botoesGrupo) do
+        local g = O.GRUPOS[i]
+        local n, total = contagem(g)
+        local ligado = valor(g.chave)
+        bg.conta:SetText(ligado and (n .. " de " .. total .. " ligadas") or "Grupo desligado")
+        local cc = ligado and (c.apoio or { 0.66, 0.64, 0.6 }) or (c.ruim or { 1, 0.38, 0.38 })
+        bg.conta:SetTextColor(cc[1], cc[2], cc[3])
+        local t = i == grupoAtual and (c.titulo or { 1, 0.82, 0 }) or (c.texto or { 0.95, 0.94, 0.92 })
+        bg.nome:SetTextColor(t[1], t[2], t[3])
+        bg.fundo:SetShown(i == grupoAtual)
+        bg.traco:SetShown(i == grupoAtual)
+        bg.icone:SetDesaturated(not ligado)
+        bg.icone:SetAlpha(ligado and 1 or 0.5)
+    end
     if linhaEstilo then
         local nomeEstilo
         if ns.EstiloAtual then nomeEstilo = select(2, ns.EstiloAtual()) end
         local varios = ns.EstilosDaClasse and #ns.EstilosDaClasse() > 1
-        linhaEstilo.nome:SetText("Estilo: |cffffd100" .. (nomeEstilo or "padrão") .. "|r" .. (varios and "  |cff8a857c(clique para trocar)|r" or ""))
+        linhaEstilo.nome:SetText("Estilo de talento: |cffffd100" .. (nomeEstilo or "padrão") .. "|r" .. (varios and "  |cff8a857c(clique para trocar)|r" or ""))
         linhaEstilo:SetAlpha(ns.Ligado("guia_talentos") and 1 or 0.4)
     end
     local precisa = O.PrecisaRecarregar()
@@ -359,189 +441,267 @@ local function repintar()
     botaoRecarregar:SetShown(precisa)
 end
 
-local function linha(pai, E, x, y, largura, ehGrupo)
+local function escolherGrupo(i)
+    grupoAtual = i
+    for j, p in ipairs(paineis) do p:SetShown(j == i) end
+    repintar()
+end
+
+local function dicaOpcao(self, g, it)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(it.nome)
+    GameTooltip:AddLine(it.dica, 1, 1, 1, true)
+    if not valor(g.chave) then
+        GameTooltip:AddLine("O grupo \"" .. g.nome .. "\" está desligado.", 1, 0.5, 0.4, true)
+    elseif dependenciaDesligada(it) then
+        local dep = dependenciaDesligada(it)
+        local nomeDep = ITEM[dep] and ITEM[dep].nome
+        for _, gg in ipairs(O.GRUPOS) do if gg.chave == dep then nomeDep = gg.nome end end
+        GameTooltip:AddLine("Precisa de \"" .. (nomeDep or dep) .. "\" ligado.", 1, 0.5, 0.4, true)
+    end
+    GameTooltip:Show()
+end
+
+-- Uma opcao: quadradinho, nome e, embaixo, o comeco do que ela faz.
+local function linhaOpcao(pai, E, y, largura, g, it)
     local b = CreateFrame("Button", nil, pai)
-    b:SetSize(largura, ehGrupo and 38 or 20)
-    b:SetPoint("TOPLEFT", x, y)
+    b:SetSize(largura, ALT_OPCAO)
+    b:SetPoint("TOPLEFT", 0, y)
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     E.cor(hl, 1, 0.85, 0.4, 0.06)
-    b.ehGrupo = ehGrupo
-    if ehGrupo then
-        quadradinho(b, E, 16)
-        b.quadro:ClearAllPoints(); b.quadro:SetPoint("TOPLEFT", 2, -3)
-        b.nome = E.texto(b, "GameFontNormal", largura - 30)
-        b.nome:SetPoint("TOPLEFT", b.quadro, "TOPRIGHT", 8, 1)
-        b.texto = E.texto(b, "GameFontDisableSmall", largura - 30)
-        b.texto:SetPoint("TOPLEFT", b.nome, "BOTTOMLEFT", 0, -2)
-        if b.texto.SetWordWrap then b.texto:SetWordWrap(false) end
-    else
-        quadradinho(b, E, 12)
-        b.quadro:ClearAllPoints(); b.quadro:SetPoint("LEFT", 26, 0)
-        b.nome = E.texto(b, "GameFontHighlightSmall", largura - 50)
-        b.nome:SetPoint("LEFT", b.quadro, "RIGHT", 8, 0)
-        if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
-    end
+    quadradinho(b, E, 14)
+    b.quadro:SetPoint("TOPLEFT", 8, -6)
+    b.nome = texto(b, "Corpo", nil, "LEFT", E)
+    b.nome:SetPoint("TOPLEFT", b.quadro, "TOPRIGHT", 10, 1)
+    b.nome:SetPoint("RIGHT", b, "RIGHT", -8, 0)
+    b.texto = texto(b, "Apoio", cores().apoio, "LEFT", E)
+    b.texto:SetPoint("TOPLEFT", b.nome, "BOTTOMLEFT", 0, -3)
+    b.texto:SetPoint("RIGHT", b, "RIGHT", -8, 0)
+    if b.texto.SetWordWrap then b.texto:SetWordWrap(false) end
+    if b.texto.SetMaxLines then b.texto:SetMaxLines(1) end
+    b.chave, b.item = it.chave, it
+    b.nome:SetText(it.nome .. ((it.mago and not ehMago()) and "  |cff8a857c(só Mago)|r" or ""))
+    b.texto:SetText(it.dica or "")
+    b:SetScript("OnClick", function()
+        if it.mago and not ehMago() then return end
+        definir(it.chave, not valor(it.chave))
+        repintar(); O.Aplicar()
+    end)
+    b:SetScript("OnEnter", function(self) dicaOpcao(self, g, it) end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return b
+end
+
+local function linhaDoEstilo(pai, E, y, largura)
+    -- Estilo de talento da classe: clique troca (Gelo, Fogo...). Fica por personagem.
+    local e = CreateFrame("Button", nil, pai)
+    e:SetSize(largura, 22)
+    e:SetPoint("TOPLEFT", 0, y)
+    local hl = e:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    E.cor(hl, 1, 0.85, 0.4, 0.06)
+    e.nome = texto(e, "Apoio", cores().apoio, "LEFT", E)
+    e.nome:SetPoint("LEFT", 32, 0)
+    e:SetScript("OnClick", function()
+        if not ns.ProximoEstilo then return end
+        local novo = ns.ProximoEstilo()
+        repintar()
+        if novo and DEFAULT_CHAT_FRAME then
+            DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia Forever:|r talentos no estilo " .. novo .. ". O próximo ponto já segue esse caminho.")
+        end
+        if ns.GuiaClasse and ns.GuiaClasse.Pedir then ns.GuiaClasse.Pedir(0.2) end
+        pcall(O.Aplicar)
+    end)
+    e:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Estilo de talento")
+        local nomes = {}
+        for _, par in ipairs(ns.EstilosDaClasse and ns.EstilosDaClasse() or {}) do nomes[#nomes + 1] = par[2] end
+        GameTooltip:AddLine("O Guia sugere os pontos de talento pelo caminho deste estilo. Cada caminho vem de um guia de subir de nível do WoW Forever.", 1, 1, 1, true)
+        if #nomes > 1 then
+            GameTooltip:AddLine("Estilos da sua classe: " .. table.concat(nomes, ", ") .. ".", 1, 0.82, 0.35, true)
+        else
+            GameTooltip:AddLine("A sua classe ainda tem um estilo só.", 1, 0.82, 0.35, true)
+        end
+        local faltam = ns.GuiaClasse and ns.GuiaClasse.faltandoNaArvore
+        if faltam and faltam > 0 then
+            GameTooltip:AddLine(faltam .. (faltam == 1 and " talento" or " talentos") .. " deste caminho não existem mais na sua árvore: o servidor mudou. O Guia pula esses.", 1, 0.4, 0.3, true)
+        end
+        GameTooltip:AddLine("Os pontos que você já colocou não mudam. Para trocar tudo, reinicie os talentos no instrutor.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    e:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return e
+end
+
+-- Cabecalho do painel: icone, nome do grupo, o que ele cobre e o interruptor do grupo inteiro.
+local function cabecalhoGrupo(pai, E, largura, g)
+    local b = CreateFrame("Button", nil, pai)
+    b:SetSize(largura, ALT_GRUPO)
+    b:SetPoint("TOPLEFT", 0, 0)
+    b.ehGrupo, b.chave = true, g.chave
+    local fundo = b:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints()
+    pintarCor(fundo, { 1, 1, 1, 0.04 }, E)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    E.cor(hl, 1, 0.85, 0.4, 0.06)
+    quadradinho(b, E, 16)
+    b.quadro:SetPoint("LEFT", 10, 0)
+    b.nome = texto(b, "Titulo", nil, "LEFT", E)
+    b.nome:SetPoint("TOPLEFT", b.quadro, "TOPRIGHT", 10, 6)
+    b.nome:SetText(g.nome)
+    b.texto = texto(b, "Apoio", cores().apoio, "LEFT", E)
+    b.texto:SetPoint("TOPLEFT", b.nome, "BOTTOMLEFT", 0, -3)
+    b.texto:SetPoint("RIGHT", b, "RIGHT", -100, 0)
+    b.texto:SetText(g.texto)
+    b.estado = texto(b, "Apoio", cores().apoio, "RIGHT", E)
+    b.estado:SetPoint("RIGHT", -12, 0)
+    b:SetScript("OnClick", function()
+        definir(g.chave, not valor(g.chave))
+        repintar(); O.Aplicar()
+    end)
+    b:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(g.nome)
+        GameTooltip:AddLine("Liga ou desliga o grupo inteiro. Desligado, nada dele funciona, mesmo com as caixinhas de dentro marcadas.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return b
+end
+
+-- Botao de grupo na coluna da esquerda.
+local function botaoGrupo(pai, E, i, g, y)
+    local b = CreateFrame("Button", nil, pai)
+    b:SetSize(LADO - 12, 44)
+    b:SetPoint("TOPLEFT", 12, y)
+    b.fundo = b:CreateTexture(nil, "BACKGROUND")
+    b.fundo:SetAllPoints()
+    pintarCor(b.fundo, { 0.82, 0.66, 0.33, 0.14 }, E)
+    b.traco = b:CreateTexture(nil, "ARTWORK")
+    b.traco:SetPoint("TOPLEFT"); b.traco:SetPoint("BOTTOMLEFT"); b.traco:SetWidth(2)
+    pintarCor(b.traco, cores().moldura or { 0.82, 0.66, 0.33, 0.9 }, E)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    E.cor(hl, 1, 0.85, 0.4, 0.06)
+    b.icone = b:CreateTexture(nil, "ARTWORK")
+    b.icone:SetSize(24, 24)
+    b.icone:SetPoint("LEFT", 10, 0)
+    b.icone:SetTexture(ICONE_GRUPO[g.chave] or "Interface\\Icons\\INV_Misc_QuestionMark")
+    if b.icone.SetTexCoord then b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    b.nome = texto(b, "Corpo", nil, "LEFT", E)
+    b.nome:SetPoint("TOPLEFT", b.icone, "TOPRIGHT", 10, 1)
+    b.nome:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+    b.nome:SetText(g.nome)
+    b.conta = texto(b, "Legenda", cores().apoio, "LEFT", E)
+    b.conta:SetPoint("TOPLEFT", b.nome, "BOTTOMLEFT", 0, -3)
+    b:SetScript("OnClick", function() escolherGrupo(i) end)
     return b
 end
 
 local function criar()
     local E = ns.Janela and ns.Janela.estilo
     if not E then return end
-    janela = CreateFrame("Frame", "MagoGuiaOpcoes", UIParent)
-    janela:SetWidth(LARGURA)
-    janela:SetPoint("CENTER")
+    if V() then
+        janela = V().Janela("MagoGuiaOpcoes", LARGURA, ALTURA, "Opções do Guia Forever", "Interface\\Icons\\Trade_Engineering")
+    else
+        janela = CreateFrame("Frame", "MagoGuiaOpcoes", UIParent)
+        janela:SetSize(LARGURA, ALTURA)
+        janela:SetPoint("CENTER")
+        local base = janela:CreateTexture(nil, "BACKGROUND")
+        base:SetAllPoints()
+        E.cor(base, 0.03, 0.035, 0.05, 1)
+        E.moldura(janela, E.OURO[1], E.OURO[2], E.OURO[3], 0.9)
+        local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
+        fechar:SetSize(22, 22)
+        fechar:SetPoint("TOPRIGHT", -3, -3)
+        fechar:SetScript("OnClick", function() janela:Hide() end)
+    end
+    -- Abre por cima das outras janelas; fundo opaco para o texto delas nao aparecer atras.
     janela:SetFrameStrata("DIALOG")
-    janela:SetClampedToScreen(true)
-    janela:SetMovable(true)
-    janela:EnableMouse(true)
-    janela:RegisterForDrag("LeftButton")
-    janela:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    ns.Janela.Arrastavel(janela, "opcoes")
-    ns.Janela.LugarGuardado(janela, "opcoes")
+    local opaco = janela:CreateTexture(nil, "BACKGROUND", nil, -8)
+    opaco:SetAllPoints()
+    E.cor(opaco, 0.03, 0.035, 0.05, 1)
     janela:Hide()
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MagoGuiaOpcoes") end
-    -- Fundo opaco: abre por cima das outras janelas e o texto delas nao pode aparecer atras.
-    local base = janela:CreateTexture(nil, "BACKGROUND", nil, 0)
-    base:SetAllPoints()
-    E.cor(base, 0.03, 0.035, 0.05, 1)
-    local fundo = janela:CreateTexture(nil, "BACKGROUND", nil, 1)
-    fundo:SetAllPoints()
-    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
-    E.moldura(janela, E.OURO[1], E.OURO[2], E.OURO[3], 0.9)
 
-    local titulo = E.texto(janela, "GameFontNormal", nil, E.OURO[1], E.OURO[2], E.OURO[3])
-    titulo:SetPoint("TOPLEFT", 14, -12)
-    titulo:SetText("OPÇÕES DO GUIA FOREVER")
-    local sub = E.texto(janela, "GameFontDisableSmall", LARGURA - 40)
-    sub:SetPoint("TOPLEFT", 14, -30)
-    sub:SetText("Marque o que você quer. Muda na hora. Passe o mouse para ver o que cada uma faz.")
-    local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
-    fechar:SetSize(22, 22)
-    fechar:SetPoint("TOPRIGHT", -3, -3)
-    fechar:SetScript("OnClick", function() janela:Hide() end)
+    -- Coluna dos grupos: fundo um pouco mais escuro e uma linha fina separando.
+    local lado = janela:CreateTexture(nil, "BACKGROUND", nil, 2)
+    lado:SetPoint("TOPLEFT", 1, -33)
+    lado:SetPoint("BOTTOMLEFT", 1, 49)
+    lado:SetWidth(LADO)
+    pintarCor(lado, { 0, 0, 0, 0.25 }, E)
+    local corte = janela:CreateTexture(nil, "ARTWORK")
+    corte:SetPoint("TOPLEFT", LADO + 1, -33)
+    corte:SetPoint("BOTTOMLEFT", LADO + 1, 49)
+    corte:SetWidth(1)
+    pintarCor(corte, { 1, 1, 1, 0.08 }, E)
+
+    local guia = texto(janela, "Legenda", cores().legenda, "LEFT", E)
+    guia:SetPoint("TOPLEFT", 14, -44)
+    guia:SetText("GRUPOS")
 
     linhas = {}
-    local yCol = { -54, -54 }
-    for _, g in ipairs(O.GRUPOS) do
-        local c = g.coluna
-        local x = 14 + (c - 1) * (COL + 12)
-        local bg = linha(janela, E, x, yCol[c], COL, true)
-        bg.chave = g.chave
-        bg.nome:SetText((ns.Janela and ns.Janela.Maiusculas) and ns.Janela.Maiusculas(g.nome) or g.nome)
-        bg.texto:SetText(g.texto)
-        bg:SetScript("OnClick", function()
-            definir(g.chave, not valor(g.chave))
-            repintar(); O.Aplicar()
-        end)
-        linhas[#linhas + 1] = bg
-        yCol[c] = yCol[c] - 40
+    local largura = LARGURA - LADO - 36
+    for i, g in ipairs(O.GRUPOS) do
+        botoesGrupo[i] = botaoGrupo(janela, E, i, g, -60 - (i - 1) * 48)
+        local p = CreateFrame("Frame", nil, janela)
+        p:SetPoint("TOPLEFT", LADO + 18, -46)
+        p:SetSize(largura, ALTURA - 46 - 56)
+        paineis[i] = p
+        linhas[#linhas + 1] = cabecalhoGrupo(p, E, largura, g)
+        local y = -ALT_GRUPO - 10
         for _, it in ipairs(g.itens) do
-            local b = linha(janela, E, x, yCol[c], COL, false)
-            b.chave, b.item = it.chave, it
-            b.nome:SetText(it.nome .. ((it.mago and not ehMago()) and "  |cff8a857c(só Mago)|r" or ""))
-            b:SetScript("OnClick", function()
-                if it.mago and not ehMago() then return end
-                definir(it.chave, not valor(it.chave))
-                repintar(); O.Aplicar()
-            end)
-            b:SetScript("OnEnter", function(self)
-                if not GameTooltip then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:AddLine(it.nome)
-                GameTooltip:AddLine(it.dica, 1, 1, 1, true)
-                if not valor(g.chave) then
-                    GameTooltip:AddLine("O grupo \"" .. g.nome .. "\" está desligado.", 1, 0.5, 0.4, true)
-                elseif dependenciaDesligada(it) then
-                    local dep = dependenciaDesligada(it)
-                    local nomeDep = ITEM[dep] and ITEM[dep].nome
-                    for _, gg in ipairs(O.GRUPOS) do if gg.chave == dep then nomeDep = gg.nome end end
-                    GameTooltip:AddLine("Precisa de \"" .. (nomeDep or dep) .. "\" ligado.", 1, 0.5, 0.4, true)
-                end
-                GameTooltip:Show()
-            end)
-            b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-            linhas[#linhas + 1] = b
-            yCol[c] = yCol[c] - 21
+            linhas[#linhas + 1] = linhaOpcao(p, E, y, largura, g, it)
+            y = y - ALT_OPCAO
             if it.chave == "guia_talentos" then
-                -- Estilo de talento da classe: clique troca (Gelo, Fogo...). Fica por personagem.
-                local e = CreateFrame("Button", nil, janela)
-                e:SetSize(COL, 18)
-                e:SetPoint("TOPLEFT", x, yCol[c])
-                local hl = e:CreateTexture(nil, "HIGHLIGHT")
-                hl:SetAllPoints()
-                E.cor(hl, 1, 0.85, 0.4, 0.06)
-                e.nome = E.texto(e, "GameFontDisableSmall", COL - 50)
-                e.nome:SetPoint("LEFT", 46, 0)
-                e:SetScript("OnClick", function()
-                    if not ns.ProximoEstilo then return end
-                    local novo = ns.ProximoEstilo()
-                    repintar()
-                    if novo and DEFAULT_CHAT_FRAME then
-                        DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia Forever:|r talentos no estilo " .. novo .. ". O próximo ponto já segue esse caminho.")
-                    end
-                    if ns.GuiaClasse and ns.GuiaClasse.Pedir then ns.GuiaClasse.Pedir(0.2) end
-                    pcall(O.Aplicar)
-                end)
-                e:SetScript("OnEnter", function(self)
-                    if not GameTooltip then return end
-                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    GameTooltip:AddLine("Estilo de talento")
-                    local nomes = {}
-                    for _, par in ipairs(ns.EstilosDaClasse and ns.EstilosDaClasse() or {}) do nomes[#nomes + 1] = par[2] end
-                    GameTooltip:AddLine("O Guia sugere os pontos de talento pelo caminho deste estilo. Cada caminho vem de um guia de subir de nível do WoW Forever.", 1, 1, 1, true)
-                    if #nomes > 1 then
-                        GameTooltip:AddLine("Estilos da sua classe: " .. table.concat(nomes, ", ") .. ".", 1, 0.82, 0.35, true)
-                    else
-                        GameTooltip:AddLine("A sua classe ainda tem um estilo só.", 1, 0.82, 0.35, true)
-                    end
-                    local faltam = ns.GuiaClasse and ns.GuiaClasse.faltandoNaArvore
-                    if faltam and faltam > 0 then
-                        GameTooltip:AddLine(faltam .. (faltam == 1 and " talento" or " talentos") .. " deste caminho não existem mais na sua árvore: o servidor mudou. O Guia pula esses.", 1, 0.4, 0.3, true)
-                    end
-                    GameTooltip:AddLine("Os pontos que você já colocou não mudam. Para trocar tudo, reinicie os talentos no instrutor.", 0.7, 0.7, 0.7, true)
-                    GameTooltip:Show()
-                end)
-                e:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-                linhaEstilo = e
-                yCol[c] = yCol[c] - 19
+                linhaEstilo = linhaDoEstilo(p, E, y + 4, largura)
+                y = y - 20
             end
         end
-        yCol[c] = yCol[c] - 12
     end
-    local y = math.min(yCol[1], yCol[2]) - 4
+    local dica = texto(janela, "Legenda", cores().legenda, "LEFT", E)
+    dica:SetPoint("BOTTOMLEFT", 14, 58)
+    dica:SetWidth(LADO - 24)
+    if dica.SetWordWrap then dica:SetWordWrap(true) end
+    dica:SetText("Muda na hora. Passe o mouse numa opção para ler tudo o que ela faz.")
 
-    local base = janela:CreateTexture(nil, "ARTWORK")
-    base:SetHeight(1)
-    base:SetPoint("TOPLEFT", 14, y)
-    base:SetPoint("TOPRIGHT", -14, y)
-    E.cor(base, 1, 1, 1, 0.08)
-
+    -- Rodape: as tres acoes de sempre e o aviso de recarregar.
+    local linhaRod = janela:CreateTexture(nil, "ARTWORK")
+    linhaRod:SetHeight(1)
+    linhaRod:SetPoint("BOTTOMLEFT", 12, 48)
+    linhaRod:SetPoint("BOTTOMRIGHT", -12, 48)
+    pintarCor(linhaRod, { 1, 1, 1, 0.08 }, E)
     rodape = {}
-    local function botao(texto, larg, acao)
+    local function botao(t, larg, acao)
         local b = CreateFrame("Button", nil, janela, "UIPanelButtonTemplate")
         b:SetSize(larg, 22)
-        b:SetText(texto)
+        b:SetText(t)
         b:SetScript("OnClick", function() acao(); repintar(); O.Aplicar() end)
         return b
     end
     local b1 = botao("Ligar tudo", 110, function() O.Todas(true) end)
-    b1:SetPoint("TOPLEFT", 14, y - 10)
+    b1:SetPoint("BOTTOMLEFT", 14, 14)
     local b2 = botao("Desligar tudo", 110, function() O.Todas(false) end)
     b2:SetPoint("LEFT", b1, "RIGHT", 6, 0)
     local b3 = botao("Voltar ao padrão", 130, O.Padrao)
     b3:SetPoint("LEFT", b2, "RIGHT", 6, 0)
     botaoRecarregar = CreateFrame("Button", nil, janela, "UIPanelButtonTemplate")
     botaoRecarregar:SetSize(150, 22)
-    botaoRecarregar:SetPoint("TOPRIGHT", -14, y - 10)
+    botaoRecarregar:SetPoint("BOTTOMRIGHT", -14, 14)
     botaoRecarregar:SetText("Recarregar agora")
     botaoRecarregar:SetScript("OnClick", function() if ReloadUI then ReloadUI() end end)
-    rodape.aviso = E.texto(janela, "GameFontHighlightSmall", 300, 1, 0.82, 0.35)
-    rodape.aviso:SetPoint("TOPRIGHT", -14, y - 38)
-    rodape.aviso:SetJustifyH("RIGHT")
+    local at = cores().atencao or { 1, 0.82, 0.35 }
+    rodape.aviso = texto(janela, "Apoio", at, "RIGHT", E)
+    rodape.aviso:SetPoint("RIGHT", botaoRecarregar, "LEFT", -10, 0)
     rodape.aviso:SetText("A caixinha liga depois de recarregar.")
-    janela:SetHeight(-y + 60)
-    repintar()
+    if janela.rodape then janela.rodape:Hide() end
+    escolherGrupo(grupoAtual)
 end
 
 function O.Abrir()

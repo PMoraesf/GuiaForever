@@ -1,0 +1,725 @@
+-- Guia Forever: o visual novo (2.0). Fontes, cores, espacos e pecas que todas as janelas vao usar.
+-- Pesquisa em planos/guia-visual-pesquisa.md. Primeira peca de amostra: /guia exemplo (a Revenda no desenho novo).
+local ADDON, ns = ...
+
+local V = {}
+ns.Visual = V
+
+------------------------------------------------------------------------
+-- Cores: cada uma tem um sentido so. Status sempre vem com bolinha ou palavra junto.
+------------------------------------------------------------------------
+V.cor = {
+    fundoCima = { 0.10, 0.11, 0.15, 0.96 }, fundoBaixo = { 0.04, 0.045, 0.07, 0.96 },
+    superficie = { 1, 1, 1, 0.05 }, zebra = { 1, 1, 1, 0.03 },
+    moldura = { 0.82, 0.66, 0.33, 0.9 }, titulo = { 1, 0.82, 0 }, rotulo = { 0.79, 0.65, 0.35 },
+    texto = { 0.95, 0.94, 0.92 }, apoio = { 0.66, 0.64, 0.60 }, legenda = { 0.54, 0.52, 0.49 },
+    fazer = { 0.35, 0.88, 0.48 }, atencao = { 1, 0.71, 0.24 }, ruim = { 1, 0.38, 0.38 }, caminho = { 0.35, 0.72, 1 },
+    cinza = { 0.55, 0.55, 0.55 },
+}
+local BOLINHA = { fazer = "Interface\\COMMON\\Indicator-Green", atencao = "Interface\\COMMON\\Indicator-Yellow",
+    ruim = "Interface\\COMMON\\Indicator-Red", cinza = "Interface\\COMMON\\Indicator-Gray" }
+
+local function hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
+V.hex = hex
+
+------------------------------------------------------------------------
+-- Fontes: 12 ou mais para o que decide; 10 so para legenda. Numeros em fonte estreita, alinhados a direita.
+------------------------------------------------------------------------
+local FONTES = {
+    Titulo = { "Fonts\\FRIZQT__.TTF", 14 }, Destaque = { "Fonts\\FRIZQT__.TTF", 16 }, Corpo = { "Fonts\\FRIZQT__.TTF", 12 },
+    Apoio = { "Fonts\\FRIZQT__.TTF", 11 }, Legenda = { "Fonts\\FRIZQT__.TTF", 10 },
+    Numero = { "Fonts\\ARIALN.TTF", 14 }, NumeroGrande = { "Fonts\\ARIALN.TTF", 18 },
+}
+V.fonte = {}
+function V.Fonte(nome)
+    if V.fonte[nome] then return V.fonte[nome] end
+    local f = FONTES[nome]
+    local obj = CreateFont and CreateFont("GuiaForeverFonte" .. nome)
+    if obj then
+        pcall(obj.SetFont, obj, f[1], f[2], "")
+        if obj.SetShadowOffset then obj:SetShadowOffset(1, -1); obj:SetShadowColor(0, 0, 0, 1) end
+    end
+    V.fonte[nome] = obj
+    return obj
+end
+
+local function textura(t, c)
+    if t.SetColorTexture then t:SetColorTexture(c[1], c[2], c[3], c[4] or 1) else t:SetTexture(c[1], c[2], c[3], c[4] or 1) end
+end
+V.Pintar = textura
+
+function V.Texto(pai, fonte, c, alinhar)
+    local fs = pai:CreateFontString(nil, "OVERLAY")
+    local obj = V.Fonte(fonte)
+    if obj then fs:SetFontObject(obj) else fs:SetFontObject(GameFontNormal) end
+    c = c or V.cor.texto
+    fs:SetTextColor(c[1], c[2], c[3])
+    fs:SetJustifyH(alinhar or "LEFT")
+    if fs.SetWordWrap then fs:SetWordWrap(false) end
+    return fs
+end
+
+------------------------------------------------------------------------
+-- Dinheiro: moedas do jogo e sem poeira (acima de 1 ouro, sem cobre). sinal = true poe "+" verde ou "-" vermelho.
+------------------------------------------------------------------------
+local OURO, PRATA, COBRE = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t", "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
+    "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
+function V.Ouro(cobre, sinal)
+    cobre = math.floor(tonumber(cobre) or 0)
+    local neg = cobre < 0
+    if neg then cobre = -cobre end
+    local o, p, c = math.floor(cobre / 10000), math.floor(cobre % 10000 / 100), cobre % 100
+    local t = {}
+    if o > 0 then t[#t + 1] = o .. OURO end
+    if p > 0 and o < 100 then t[#t + 1] = p .. PRATA end
+    if o == 0 and (c > 0 or #t == 0) then t[#t + 1] = c .. COBRE end
+    local s = table.concat(t, " ")
+    if not sinal then return s end
+    return (neg and (hex(V.cor.ruim) .. "-") or (hex(V.cor.fazer) .. "+")) .. "|r" .. s
+end
+
+------------------------------------------------------------------------
+-- Moldura unica: degrade, borda de 1 px dourada, cabecalho de 32 com icone, titulo e X. Arrasta pelo cabecalho.
+------------------------------------------------------------------------
+function V.Janela(nome, largura, alturaJ, titulo, icone)
+    local f = CreateFrame("Frame", nome, UIParent)
+    f:SetSize(largura, alturaJ)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    local E = ns.Janela and ns.Janela.estilo
+    local fundo = f:CreateTexture(nil, "BACKGROUND")
+    fundo:SetAllPoints()
+    if E and E.degrade then E.degrade(fundo, V.cor.fundoCima, V.cor.fundoBaixo) else textura(fundo, V.cor.fundoBaixo) end
+    if E and E.moldura then local m = V.cor.moldura; E.moldura(f, m[1], m[2], m[3], m[4]) end
+
+    local cab = CreateFrame("Frame", nil, f)
+    cab:SetPoint("TOPLEFT"); cab:SetPoint("TOPRIGHT"); cab:SetHeight(32)
+    cab:EnableMouse(true)
+    cab:RegisterForDrag("LeftButton")
+    cab:SetScript("OnDragStart", function() f:StartMoving() end)
+    cab:SetScript("OnDragStop", function() f:StopMovingOrSizing(); if ns.Janela and ns.Janela.GuardarLugar then ns.Janela.GuardarLugar(f, nome) end end)
+    f.cab = cab
+
+    local ic = cab:CreateTexture(nil, "ARTWORK")
+    ic:SetSize(20, 20); ic:SetPoint("LEFT", 12, 0)
+    ic:SetTexture(icone or "Interface\\Icons\\INV_Misc_Coin_02")
+    if ic.SetTexCoord then ic:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    local t = V.Texto(cab, "Titulo", V.cor.titulo)
+    t:SetPoint("LEFT", ic, "RIGHT", 8, 0)
+    t:SetText(titulo)
+    f.titulo, f.icone = t, ic
+
+    local x = CreateFrame("Button", nil, cab, "UIPanelCloseButton")
+    x:SetSize(24, 24); x:SetPoint("RIGHT", -4, 0)
+    x:SetScript("OnClick", function() f:Hide() end)
+
+    -- Linha dourada sob o cabecalho, que some para a direita.
+    local l = f:CreateTexture(nil, "ARTWORK")
+    l:SetPoint("TOPLEFT", 12, -32); l:SetPoint("TOPRIGHT", -12, -32); l:SetHeight(1)
+    textura(l, { 1, 1, 1, 1 })
+    if l.SetGradient and CreateColor then
+        local m = V.cor.moldura
+        pcall(l.SetGradient, l, "HORIZONTAL", CreateColor(m[1], m[2], m[3], 0.9), CreateColor(m[1], m[2], m[3], 0))
+    else textura(l, V.cor.moldura) end
+
+    local rod = V.Texto(f, "Legenda", V.cor.legenda)
+    rod:SetPoint("BOTTOMLEFT", 12, 8); rod:SetPoint("BOTTOMRIGHT", -12, 8)
+    f.rodape = rod
+    if ns.Janela and ns.Janela.LugarGuardado then pcall(ns.Janela.LugarGuardado, f, nome) end
+    if ns.Janela and ns.Janela.FecharNoEsc then pcall(ns.Janela.FecharNoEsc, nome) end
+    return f
+end
+
+-- Bolinha de status mais a palavra (nunca so cor).
+function V.Estado(pai)
+    local b = pai:CreateTexture(nil, "ARTWORK")
+    b:SetSize(10, 10)
+    local p = V.Texto(pai, "Apoio", V.cor.apoio, "RIGHT")
+    b:SetPoint("RIGHT", p, "LEFT", -4, 0)      -- quem usa posiciona a palavra; a bolinha vai junto, a esquerda
+    local e = { bola = b, palavra = p, ehEstado = true }
+    function e:Mostrar(tipo, palavra)
+        local c = V.cor[tipo] or V.cor.cinza
+        b:SetTexture(BOLINHA[tipo] or BOLINHA.cinza)
+        p:SetText(palavra or ""); p:SetTextColor(c[1], c[2], c[3])
+        b:SetShown(palavra ~= nil); p:SetShown(palavra ~= nil)
+    end
+    return e
+end
+
+------------------------------------------------------------------------
+-- Abas: texto + 16 de cada lado; a ativa fica dourada, com fundo e traco de 2 px embaixo.
+------------------------------------------------------------------------
+function V.Abas(pai, nomes, aoEscolher)
+    local abas, x = {}, 12
+    for i, nomeA in ipairs(nomes) do
+        local b = CreateFrame("Button", nil, pai)
+        local t = V.Texto(b, "Apoio", V.cor.apoio, "CENTER")
+        t:SetPoint("CENTER", 0, 1); t:SetText(nomeA)
+        local sw = t:GetStringWidth()
+        local w = (type(sw) == "number" and sw or 40) + 32
+        b:SetSize(w, 24); b:SetPoint("TOPLEFT", pai, "TOPLEFT", x, -40)
+        x = x + w + 4
+        local fundo = b:CreateTexture(nil, "BACKGROUND"); fundo:SetAllPoints(); textura(fundo, { 0.82, 0.66, 0.33, 0.16 })
+        local traco = b:CreateTexture(nil, "ARTWORK"); traco:SetPoint("BOTTOMLEFT"); traco:SetPoint("BOTTOMRIGHT"); traco:SetHeight(2)
+        textura(traco, V.cor.moldura)
+        b.t, b.fundo, b.traco = t, fundo, traco
+        b:SetScript("OnClick", function() for j, o in ipairs(abas) do o:Ativa(j == i) end; aoEscolher(i) end)
+        b:SetScript("OnEnter", function() if not b.ativa then t:SetTextColor(V.cor.texto[1], V.cor.texto[2], V.cor.texto[3]) end end)
+        b:SetScript("OnLeave", function() if not b.ativa then t:SetTextColor(V.cor.apoio[1], V.cor.apoio[2], V.cor.apoio[3]) end end)
+        function b:Ativa(sim)
+            b.ativa = sim
+            local c = sim and V.cor.titulo or V.cor.apoio
+            t:SetTextColor(c[1], c[2], c[3]); fundo:SetShown(sim); traco:SetShown(sim)
+        end
+        abas[i] = b
+    end
+    -- Linha fina embaixo de todas as abas.
+    local base = pai:CreateTexture(nil, "ARTWORK")
+    base:SetPoint("TOPLEFT", 12, -64); base:SetPoint("TOPRIGHT", -12, -64); base:SetHeight(1)
+    textura(base, { 1, 1, 1, 0.08 })
+    abas[1]:Ativa(true)
+    for i = 2, #abas do abas[i]:Ativa(false) end
+    return abas
+end
+
+------------------------------------------------------------------------
+-- Icone de item com aro de 1 px na cor da qualidade.
+------------------------------------------------------------------------
+function V.Icone(pai, tam)
+    local aro = pai:CreateTexture(nil, "BORDER")
+    aro:SetSize(tam + 2, tam + 2)
+    local ic = pai:CreateTexture(nil, "ARTWORK")
+    ic:SetSize(tam, tam); ic:SetPoint("CENTER", aro, "CENTER")
+    if ic.SetTexCoord then ic:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    local o = { aro = aro, ic = ic }
+    function o:Item(id)
+        local icone = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
+        ic:SetTexture(icone or "Interface\\Icons\\INV_Misc_QuestionMark")
+        local q = GetItemInfo and select(3, GetItemInfo(id))
+        local r, g, b = 0.35, 0.35, 0.37
+        if q and q >= 2 and GetItemQualityColor then r, g, b = GetItemQualityColor(q) end
+        textura(aro, { r, g, b, 1 })
+    end
+    return o
+end
+
+------------------------------------------------------------------------
+-- Amostra: a Revenda no desenho novo. Le os mesmos numeros da Revenda de hoje (Din.Revendas).
+------------------------------------------------------------------------
+local LINHAS, ALT_LINHA, LARGURA = 8, 40, 560
+local janela, inicio, lista, abaAtual = nil, 0, {}, 1
+local ordem = {}            -- coluna clicada: { k, menor }
+
+-- Nome do item: o guardado das outras vezes (mesmo idioma) ou o do jogo. Se o servidor ainda nao mandou,
+-- mostra reticencias e a janela tenta de novo logo depois (nunca "Item 8924", print do Pablo, 20/12).
+local faltouNome, tentativas = false, 0
+local function nomeDe(id)
+    local R, Din = ns.Recordes, ns.Dinheiro
+    local n = R and R.NomeDe and R.NomeDe(id)
+    if not n and Din and Din.NomeItem then local ok, x = pcall(Din.NomeItem, id); if ok and type(x) == "string" and x ~= "" then n = x end end
+    if not n then
+        if GetItemInfo then n = GetItemInfo(id) end
+        if not n and C_Item and C_Item.GetItemNameByID then n = C_Item.GetItemNameByID(id) end
+        if not n and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
+    if not n or n == "" then faltouNome = true; return "..." end
+    return n
+end
+
+-- O que a linha diz: verbo + alvo na primeira; onde e por que na segunda; um numero a direita e o estado embaixo.
+function V.FraseRevenda(e)
+    local nome = nomeDe(e.id)
+    local loja = e.loja or "Comerciante"
+    if e.estado == "compre" then
+        return "Compre " .. nome, loja .. "  ·  anuncie por " .. V.Ouro(e.venda) .. " cada"
+    elseif e.estado == "anuncie" then
+        return "Anuncie " .. nome, "você já tem " .. (e.tem or 0) .. ", o Leilão paga bem agora"
+    elseif e.estado == "espere" then
+        return "Espere: " .. nome, "o Leilão está abaixo do normal hoje"
+    end
+    return "Medindo " .. nome, "o robô ainda conta quantos vendem por dia"
+end
+
+
+function V.FilaDe(e)
+    if e.estado == "medindo" then return "cinza", "medindo" end
+    local f = e.fila
+    if not f then return "cinza", nil end
+    if f <= 1 then return "fazer", "vende rápido" end
+    if f <= 3 then return "atencao", "fila média" end
+    return "ruim", "fila longa"
+end
+
+local function irAte(e)
+    if e and ns.Recordes and ns.Recordes.IrALoja then pcall(ns.Recordes.IrALoja, { id = e.id, nome = nomeDe(e.id), loja = e.loja }) end
+end
+
+------------------------------------------------------------------------
+-- As tres abas de ganhar dinheiro, cada uma com a organizacao que ja tem hoje: as mesmas listas e as mesmas colunas.
+-- tipo: "ouro" (moedas), "ouro+" (com sinal), "pct", "num", "fila", "mapa". fixa = nao desliga.
+------------------------------------------------------------------------
+local function moedaOu(v, sinal) return v and V.Ouro(v, sinal) or "" end
+local ABAS = {
+    {   chave = "revenda", nome = "Revenda", icone = "Interface\\Icons\\INV_Misc_Coin_02",
+        colunas = {
+            { k = "sobra", nome = "Sobra", w = 76, tipo = "ouro+", fixa = true, dica = "Quanto sobra em cada um, já sem as taxas." },
+            { k = "lucro", nome = "Lucro", w = 54, tipo = "pct", dica = "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
+            { k = "saida", nome = "Saem/dia", w = 66, tipo = "num", dica = "Quantos vendem por dia no Leilão (certas mais prováveis)." },
+            { k = "anunciados", nome = "À venda", w = 62, tipo = "num", dica = "Quantos estão anunciados no Leilão perto do preço normal." },
+            { k = "fila", nome = "Fila", w = 116, tipo = "fila", dica = "À venda dividido por Saem/dia. Abaixo de 1 vende rápido; acima de 3 a fila é longa." },
+            { k = "mapa", nome = "Mapa", w = 40, tipo = "mapa", dica = "Marca o vendedor no mapa, com o caminho até ele. Clique de novo para apagar." },
+        },
+        padrao = { lucro = true, saida = true, anunciados = true, fila = true, mapa = true },
+        lista = function() local ok, t = pcall(function() return ns.Dinheiro.Revendas() end); return ok and type(t) == "table" and t or {} end,
+        frase = function(e) return V.FraseRevenda(e) end,
+        cartao = function(l)
+            for _, e in ipairs(l) do
+                if e.estado == "compre" and e.sobra and (e.ate or 0) >= 1 then   -- o primeiro verde que cabe no bolso
+                    return e, (V.FraseRevenda(e)) .. hex(V.cor.apoio) .. "  ·  " .. (e.loja or "Comerciante") .. "|r", "sobra em cada", V.Ouro(e.sobra, true)
+                end
+            end
+            return nil, "Nada dá lucro agora. Volte depois que o comerciante reabastecer."
+        end,
+        vazio = "Nenhum item do comerciante para revender ainda.\nVisite um comerciante: o Guia aprende o que ele vende.",
+        clique = irAte, rodape = "clique para ir até o vendedor",
+    },
+    {   chave = "acoes", nome = "Ações", icone = "Interface\\Icons\\INV_Ingot_03",
+        colunas = {
+            { k = "sobraCada", nome = "Sobra", w = 80, tipo = "ouro+", fixa = true, dica = "Quanto sobra em cada um, já sem as taxas, se vender pelo preço dito." },
+            { k = "lucro", nome = "Lucro", w = 54, tipo = "pct", dica = "Quanto sobra para cada 100 que você gasta." },
+            { k = "pague", nome = "Pague até", w = 76, tipo = "ouro", dica = "O preço mais alto que ainda vale pagar em cada um. Mais caro no Leilão: não compre." },
+            { k = "venda", nome = "Anuncie por", w = 80, tipo = "ouro", dica = "O preço para anunciar cada um depois." },
+            { k = "saida", nome = "Saem/dia", w = 66, tipo = "num", dica = "Quantos vendem por dia no Leilão." },
+            { k = "frente", nome = "Na frente", w = 66, tipo = "num", dica = "Quantos estão mais baratos que o seu preço e vendem antes." },
+        },
+        padrao = { lucro = true, pague = true, venda = true, saida = true, frente = true },
+        lista = function()
+            local R = ns.Recordes
+            local ok, t = pcall(function() return R.ListaAcoes() end)
+            return ok and type(t) == "table" and t or {}
+        end,
+        frase = function(e)
+            local nome = nomeDe(e.id)
+            if e.vender then return "Anuncie " .. e.qtd .. " " .. nome, "você comprou para isso  ·  por " .. V.Ouro(e.venda) .. " cada" end
+            return "Compre " .. nome, "no Leilão, até " .. V.Ouro(e.pague) .. " cada  ·  anuncie por " .. V.Ouro(e.venda)
+        end,
+        cartao = function(l)
+            local e = l[1]
+            if not e then return nil, "Nenhuma compra boa no Leilão agora: só mostro lucro de 30% ou mais." end
+            local a = (e.vender and ("Anuncie " .. e.qtd .. " ") or "Compre ") .. nomeDe(e.id)
+            return e, a, e.vender and "você recebe" or "sobra em cada", e.vender and V.Ouro(e.recebe) or V.Ouro(e.sobraCada or e.sobra or 0, true)
+        end,
+        -- Sem compra boa: o mesmo recado da janela antiga das Acoes (desligado, juntando precos, faltam precos).
+        vazio = function()
+            if ns.Ligado and not ns.Ligado("acoes") then
+                return "O Mercado de Ações está desligado.\nClique na engrenagem da caixinha e ligue no grupo Avisos."
+            end
+            local Din, dias, pronto = ns.Dinheiro, 0, false
+            for _, g in pairs((Din and Din.Giros and Din.Giros()) or {}) do
+                if (g.dias or 0) > dias then dias = g.dias end
+                if g.menorDia then pronto = true end
+            end
+            if dias < 5 then return "Ainda estou juntando preços: já tenho " .. dias .. " de 5 dias de Leilão.\nDepois eu digo o que comprar e por quanto vender." end
+            if not pronto then return "Faltam os preços novos.\nEles chegam de hora em hora. Dê /reload daqui a pouco." end
+            return "Nada vale a pena comprar agora: só mostro lucro de 30% ou mais.\nOs preços mudam de hora em hora: eu aviso quando aparecer algo bom."
+        end,
+        rodape = "no Leilão mais caro que o Pague até? não compre",
+    },
+    {   chave = "alta", nome = "Em alta", icone = "Interface\\Icons\\Spell_ChargePositive",
+        colunas = {
+            { k = "recebe", nome = "Recebe", w = 84, tipo = "ouro+", fixa = true, dica = "O que você recebe vendendo tudo o que tem, já sem a taxa de 5%." },
+            { k = "preco", nome = "Agora", w = 70, tipo = "ouro", dica = "O preço de cada um no Leilão agora." },
+            { k = "base", nome = "Normal", w = 70, tipo = "ouro", dica = "O preço normal da semana." },
+            { k = "subiu", nome = "Subiu", w = 54, tipo = "pct", dica = "Quanto o preço está acima do normal." },
+            { k = "tem", nome = "Você tem", w = 66, tipo = "num", dica = "Quantos você tem, somando bolsa e banco de todos os personagens." },
+            { k = "n", nome = "À venda", w = 62, tipo = "num", dica = "Quantos anúncios estão no Leilão." },
+        },
+        padrao = { preco = true, base = true, subiu = true, tem = true, n = true },
+        lista = function()
+            local R = ns.Recordes
+            local ok, t = pcall(function() return R.Lista() end)
+            t = ok and type(t) == "table" and t or {}
+            for _, e in ipairs(t) do
+                e.recebe = math.floor((e.preco or 0) * (e.tem or 0) * 0.95)
+                e.subiu = (e.base and e.base > 0) and math.floor((e.preco / e.base - 1) * 100 + 0.5) or nil
+            end
+            return t
+        end,
+        frase = function(e)
+            return "Venda " .. (e.tem or 0) .. " " .. nomeDe(e.id), "subiu " .. (e.subiu or 0) .. "%  ·  normal " .. V.Ouro(e.base or 0) .. ", agora " .. V.Ouro(e.preco or 0)
+        end,
+        cartao = function(l)
+            if #l == 0 then return nil, "Nada em alta agora. Eu aviso quando algum material seu subir." end
+            local total = 0
+            for _, e in ipairs(l) do total = total + (e.recebe or 0) end
+            return l[1], "Boa hora para vender" .. (#l > 1 and (": " .. #l .. " materiais seus subiram") or (": " .. nomeDe(l[1].id))), "vendendo tudo", V.Ouro(total, true)
+        end,
+        vazio = "Nada seu está em alta agora.\nEu aviso quando algum material seu subir.",
+        rodape = "materiais que você já tem, com preço acima do normal",
+    },
+}
+local ESPACO = 16          -- entre colunas (o guia pede 12 no minimo)
+local TEXTO = 300          -- largura da parte do item (icone + duas linhas)
+local function aba() return ABAS[abaAtual] end
+
+local function ligadas(a)
+    MagoGuiaCharDB = MagoGuiaCharDB or {}
+    if type(MagoGuiaCharDB.colunasVisual) ~= "table" then MagoGuiaCharDB.colunasVisual = {} end
+    local c = MagoGuiaCharDB.colunasVisual[a.chave]
+    if type(c) ~= "table" then
+        c = {}
+        for k, v in pairs(a.padrao) do c[k] = v end
+        MagoGuiaCharDB.colunasVisual[a.chave] = c
+    end
+    return c
+end
+local function colunasLigadas(a)
+    local c, r = ligadas(a), {}
+    for _, col in ipairs(a.colunas) do if col.fixa or c[col.k] then r[#r + 1] = col end end
+    return r
+end
+function V.Largura(a)
+    local w = 12 + TEXTO
+    for _, col in ipairs(colunasLigadas(a or aba())) do w = w + ESPACO + col.w end
+    return math.max(LARGURA, w + 12 + 4)
+end
+
+local function textoCelula(col, e)
+    local v = e[col.k]
+    if col.tipo == "ouro+" then return v and V.Ouro(v, true) or "" end
+    if col.tipo == "ouro" then return moedaOu(v) end
+    if col.tipo == "pct" then return v and (hex(V.cor.fazer) .. v .. "%|r") or "" end
+    if col.tipo == "num" then return v and tostring(v) or (e.estado == "medindo" and col.k == "saida" and (hex(V.cor.legenda) .. "medindo|r") or "") end
+    return ""
+end
+
+-- Dica: o item do jogo, depois cada numero da aba em pares (rotulo e valor), mesmo os das colunas desligadas.
+local function dica(linha)
+    local e, a = linha.e, aba()
+    if not e then return end
+    GameTooltip:SetOwner(linha, "ANCHOR_RIGHT")
+    pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Guia Forever", V.cor.rotulo[1], V.cor.rotulo[2], V.cor.rotulo[3])
+    for _, col in ipairs(a.colunas) do
+        local t
+        if col.tipo == "fila" then local _, p = V.FilaDe(e); t = p and ((e.fila and (tostring(e.fila):gsub("%.", ",") .. "  ") or "") .. p)
+        elseif col.tipo ~= "mapa" then t = textoCelula(col, e) end
+        if t and t ~= "" then GameTooltip:AddDoubleLine(col.nome, t, V.cor.apoio[1], V.cor.apoio[2], V.cor.apoio[3], 1, 1, 1) end
+    end
+    if a.clique then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Clique: caminho até o vendedor", V.cor.caminho[1], V.cor.caminho[2], V.cor.caminho[3])
+    end
+    GameTooltip:Show()
+end
+
+-- Celula criada so quando a aba precisa dela (chave = aba + coluna).
+local function celula(b, a, col)
+    local id = a.chave .. "." .. col.k
+    if b.cel[id] then return b.cel[id] end
+    local c
+    if col.tipo == "fila" then c = V.Estado(b)
+    elseif col.tipo == "mapa" then
+        c = CreateFrame("Button", nil, b)
+        c:SetSize(18, 18)
+        c.t = c:CreateTexture(nil, "ARTWORK"); c.t:SetAllPoints(); c.t:SetTexture("Interface\\Minimap\\Tracking\\None")
+        c:SetScript("OnClick", function() irAte(b.e) end)
+        c:SetScript("OnEnter", function() GameTooltip:SetOwner(c, "ANCHOR_RIGHT"); GameTooltip:SetText("Marcar o vendedor no mapa"); GameTooltip:Show() end)
+        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    else c = V.Texto(b, "Numero", V.cor.texto, "RIGHT") end
+    b.cel[id] = c
+    return c
+end
+local function mostrarCel(c, sim)
+    if type(c) == "table" and rawget(c, "ehEstado") then c.palavra:SetShown(sim); c.bola:SetShown(sim) else c:SetShown(sim) end
+end
+
+local function criarLinha(pai, i)
+    local b = CreateFrame("Button", nil, pai)
+    b:SetHeight(ALT_LINHA)
+    b:SetPoint("TOPLEFT", pai, "TOPLEFT", 12, -(164 + (i - 1) * ALT_LINHA))
+    b:SetPoint("RIGHT", pai, "RIGHT", -12, 0)
+    local zebra = b:CreateTexture(nil, "BACKGROUND"); zebra:SetAllPoints(); textura(zebra, i % 2 == 0 and V.cor.zebra or { 0, 0, 0, 0 })
+    local luz = b:CreateTexture(nil, "HIGHLIGHT"); luz:SetAllPoints(); textura(luz, { 0.82, 0.66, 0.33, 0.10 })
+    b.icone = V.Icone(b, 30)
+    b.icone.aro:SetPoint("LEFT", 4, 0)
+    b.l1 = V.Texto(b, "Corpo", V.cor.texto)
+    b.l1:SetPoint("TOPLEFT", b.icone.aro, "TOPRIGHT", 8, -2); b.l1:SetWidth(TEXTO - 46)
+    b.l2 = V.Texto(b, "Apoio", V.cor.apoio)
+    b.l2:SetPoint("BOTTOMLEFT", b.icone.aro, "BOTTOMRIGHT", 8, 2); b.l2:SetWidth(TEXTO - 46)
+    b.cel = {}
+    b:SetScript("OnEnter", dica)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnClick", function(self) local a = aba(); if a.clique then a.clique(self.e) end end)
+    return b
+end
+
+-- Poe cada coluna ligada da aba no seu lugar; esconde as outras (desta e das outras abas).
+local function arrumarLinha(b)
+    local a = aba()
+    for _, c in pairs(b.cel) do mostrarCel(c, false) end
+    local x = TEXTO
+    for _, col in ipairs(colunasLigadas(a)) do
+        local c = celula(b, a, col)
+        if col.tipo == "fila" then
+            c.palavra:ClearAllPoints(); c.palavra:SetPoint("LEFT", b, "LEFT", x + ESPACO + 14, 0); c.palavra:SetJustifyH("LEFT")
+        elseif col.tipo == "mapa" then
+            c:ClearAllPoints(); c:SetPoint("CENTER", b, "LEFT", x + ESPACO + col.w / 2, 0)
+        else
+            c:ClearAllPoints(); c:SetPoint("RIGHT", b, "LEFT", x + ESPACO + col.w, 0)
+        end
+        mostrarCel(c, true)
+        x = x + ESPACO + col.w
+    end
+end
+
+local function pintarLinha(b, e)
+    b.e = e
+    if not e then b:Hide() return end
+    b:Show()
+    local a = aba()
+    b.icone:Item(e.id)
+    local l1, l2 = a.frase(e)
+    b.l1:SetText(l1); b.l2:SetText(l2)
+    for _, col in ipairs(colunasLigadas(a)) do
+        local cel = celula(b, a, col)
+        if col.tipo == "fila" then
+            local tipo, palavra = V.FilaDe(e)
+            if palavra and e.fila and e.estado ~= "medindo" then palavra = (e.fila >= 999 and "parado" or tostring(e.fila):gsub("%.", ",")) .. "  " .. palavra end
+            cel:Mostrar(tipo, palavra)
+        elseif col.tipo == "mapa" then
+            local marcado = ns.Caminho and ns.Caminho.LojaMarcada and ns.Caminho.LojaMarcada() == e.id
+            cel.t:SetTexture(marcado and "Interface\\Minimap\\Tracking\\Target" or "Interface\\Minimap\\Tracking\\None")
+        else cel:SetText(textoCelula(col, e)) end
+    end
+end
+
+local function pintarCartao(f)
+    local cart, a = f.cartao, aba()
+    local e, acao, rot, valor = a.cartao(lista)
+    if e then
+        textura(cart.barra, V.cor.fazer)
+        cart.rot:SetText("FAÇA ISTO AGORA")
+        cart.icone:Item(e.id); cart.icone.ic:Show(); cart.icone.aro:Show()
+    else
+        textura(cart.barra, V.cor.cinza)
+        cart.rot:SetText("AGORA")
+        cart.icone.ic:Hide(); cart.icone.aro:Hide()
+    end
+    cart.acao:SetText(acao or "")
+    cart.valorRot:SetText(rot or ""); cart.valor:SetText(valor or "")
+    cart.e = e
+end
+
+local function pintar()
+    local f = janela
+    if not f then return end
+    local a = aba()
+    faltouNome = false
+    lista = a.lista()
+    -- Clicou num cabecalho: vale so essa coluna (sem valor vai para o fim).
+    local o = ordem[a.chave]
+    if o then
+        local k, menor = o.k, o.menor
+        table.sort(lista, function(x1, y1)
+            local x, y = x1[k], y1[k]
+            if x == nil and y == nil then return x1.id < y1.id end
+            if x == nil then return false end
+            if y == nil then return true end
+            if x == y then return x1.id < y1.id end
+            if menor then return x < y end
+            return x > y
+        end)
+    end
+    f:SetWidth(V.Largura(a))
+    f.icone:SetTexture(a.icone)
+    f.titulo:SetText(a.nome)
+    if f.botaoAvisos then f.botaoAvisos:SetShown(a.chave == "acoes") end
+    pintarCartao(f)
+    inicio = math.max(0, math.min(inicio, #lista - LINHAS))
+    for _, b in ipairs(f.linhas) do arrumarLinha(b) end
+    for i, b in ipairs(f.linhas) do pintarLinha(b, lista[inicio + i]) end
+    f.arrumarCab()
+    f.arrumarMenu()
+    f.vazio:SetShown(#lista == 0)
+    f.vazio:SetText(type(a.vazio) == "function" and a.vazio() or a.vazio)
+    -- Faltou algum nome: tenta de novo em 1 segundo (ate 10 vezes seguidas).
+    if faltouNome and C_Timer and tentativas < 10 then
+        tentativas = tentativas + 1
+        C_Timer.After(1, function() if f:IsShown() then pintar() end end)
+    elseif not faltouNome then tentativas = 0 end
+    f.rodape:SetText(#lista .. " itens  ·  " .. a.rodape .. "  ·  passe o mouse para ver a conta")
+end
+V.PintarExemplo = pintar
+
+function V.AbrirExemplo(qual)
+    if not janela then
+        local alturaJ = 164 + LINHAS * ALT_LINHA + 32
+        local f = V.Janela("GuiaForeverGanhar", LARGURA, alturaJ, "Revenda")
+        local nomes = {}
+        for i, a in ipairs(ABAS) do nomes[i] = a.nome end
+        f.abas = V.Abas(f, nomes, function(i) abaAtual = i; inicio = 0; f.menu:Hide(); pintar() end)
+        -- O icone do cabecalho muda com a aba.
+        -- Cartao "Faca isto agora": barra de 3 px, fundo superficie, uma acao, um valor.
+        local c = CreateFrame("Button", nil, f)
+        c:SetHeight(56); c:SetPoint("TOPLEFT", 12, -76); c:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+        local fundo = c:CreateTexture(nil, "BACKGROUND"); fundo:SetAllPoints(); textura(fundo, V.cor.superficie)
+        c.barra = c:CreateTexture(nil, "ARTWORK"); c.barra:SetPoint("TOPLEFT"); c.barra:SetPoint("BOTTOMLEFT"); c.barra:SetWidth(3)
+        c.icone = V.Icone(c, 36); c.icone.aro:SetPoint("LEFT", 12, 0)
+        c.rot = V.Texto(c, "Legenda", V.cor.rotulo); c.rot:SetPoint("TOPLEFT", 58, -10)
+        c.acao = V.Texto(c, "Corpo", V.cor.texto); c.acao:SetPoint("BOTTOMLEFT", 58, 12); c.acao:SetPoint("RIGHT", -130, 0)
+        c.valorRot = V.Texto(c, "Legenda", V.cor.legenda, "RIGHT"); c.valorRot:SetPoint("TOPRIGHT", -12, -10)
+        c.valor = V.Texto(c, "Destaque", V.cor.texto, "RIGHT"); c.valor:SetPoint("BOTTOMRIGHT", -12, 10)
+        c:SetScript("OnEnter", function(self) if self.e then dica(self) end end)
+        c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        c:SetScript("OnClick", function(self) local a = aba(); if a.clique then a.clique(self.e) end end)
+        f.cartao = c
+        local h1 = V.Texto(f, "Legenda", V.cor.rotulo); h1:SetPoint("TOPLEFT", 16, -147); h1:SetText("O QUE FAZER")
+        -- Cabecalhos: clique ordena (de novo inverte); a coluna ordenada fica dourada, com seta.
+        f.cabs = {}
+        local function cabecalho(a, col)
+            local id = a.chave .. "." .. col.k
+            if f.cabs[id] then return f.cabs[id] end
+            local h = CreateFrame("Button", nil, f)
+            h:SetSize(col.w, 16)
+            h.t = V.Texto(h, "Legenda", V.cor.rotulo, col.tipo == "mapa" and "CENTER" or col.tipo == "fila" and "LEFT" or "RIGHT")
+            h.t:SetPoint("RIGHT", h, "RIGHT", 0, 0); h.t:SetPoint("LEFT", h, "LEFT", col.tipo == "fila" and 14 or 0, 0)
+            h.t:SetText(string.upper(col.nome))
+            h.seta = h:CreateTexture(nil, "ARTWORK"); h.seta:SetSize(9, 9)
+            h.seta:SetTexture("Interface\\Buttons\\Arrow-Down-Up"); h.seta:SetVertexColor(1, 0.82, 0); h.seta:Hide()
+            h:SetScript("OnClick", function()
+                if col.tipo == "mapa" then return end
+                local o = ordem[a.chave]
+                if o and o.k == col.k then o.menor = not o.menor else ordem[a.chave] = { k = col.k, menor = col.tipo == "fila" } end
+                inicio = 0; pintar()
+            end)
+            h:SetScript("OnEnter", function()
+                GameTooltip:SetOwner(h, "ANCHOR_TOP"); GameTooltip:SetText(col.nome)
+                GameTooltip:AddLine(col.dica, 1, 1, 1, true)
+                if col.tipo ~= "mapa" then GameTooltip:AddLine("Clique para ordenar; de novo inverte.", V.cor.legenda[1], V.cor.legenda[2], V.cor.legenda[3]) end
+                GameTooltip:Show()
+            end)
+            h:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            f.cabs[id] = h
+            return h
+        end
+        function f.arrumarCab()
+            local a = aba()
+            for _, h in pairs(f.cabs) do h:Hide() end
+            local o = ordem[a.chave]
+            local x = 12 + TEXTO
+            for i, col in ipairs(colunasLigadas(a)) do
+                local h = cabecalho(a, col)
+                h:ClearAllPoints(); h:SetPoint("TOPLEFT", f, "TOPLEFT", x + ESPACO, -144); h:Show()
+                x = x + ESPACO + col.w
+                local ativa = (o and o.k == col.k) or (not o and i == 1)
+                local cc = ativa and V.cor.titulo or V.cor.rotulo
+                h.t:SetTextColor(cc[1], cc[2], cc[3])
+                local seta = ativa and col.tipo ~= "mapa"
+                h.seta:SetShown(seta)
+                if seta then
+                    local menor = o and o.menor
+                    h.seta:SetTexCoord(0, 1, menor and 1 or 0, menor and 0 or 1)
+                    h.seta:ClearAllPoints()
+                    local sw = h.t:GetStringWidth()
+                    sw = type(sw) == "number" and sw or 40
+                    if col.tipo == "fila" then h.seta:SetPoint("LEFT", h, "LEFT", 14 + sw + 3, 0) else h.seta:SetPoint("RIGHT", h, "RIGHT", -sw - 3, 0) end
+                end
+            end
+        end
+        -- Botao Colunas: liga e desliga as colunas da aba aberta, sem perder nenhuma.
+        local bc = CreateFrame("Button", nil, f)
+        bc:SetSize(76, 24); bc:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -40)
+        local bf = bc:CreateTexture(nil, "BACKGROUND"); bf:SetAllPoints(); textura(bf, V.cor.superficie)
+        bc.t = V.Texto(bc, "Apoio", V.cor.apoio, "CENTER"); bc.t:SetPoint("CENTER"); bc.t:SetText("Colunas")
+        local menu = CreateFrame("Frame", nil, f)
+        menu:SetPoint("TOPRIGHT", bc, "BOTTOMRIGHT", 0, -4)
+        menu:SetFrameStrata("DIALOG"); menu:EnableMouse(true); menu:Hide()
+        local mf = menu:CreateTexture(nil, "BACKGROUND"); mf:SetAllPoints(); textura(mf, { 0.06, 0.065, 0.09, 0.98 })
+        local E = ns.Janela and ns.Janela.estilo
+        if E and E.moldura then local m = V.cor.moldura; E.moldura(menu, m[1], m[2], m[3], m[4]) end
+        menu.itens = {}
+        function f.arrumarMenu()
+            local a = aba()
+            for _, it in ipairs(menu.itens) do it.cb:Hide(); it.t:Hide() end
+            local n = 0
+            for _, col in ipairs(a.colunas) do
+                if not col.fixa then
+                    n = n + 1
+                    local it = menu.itens[n]
+                    if not it then
+                        it = { cb = CreateFrame("CheckButton", nil, menu, "UICheckButtonTemplate") }
+                        it.cb:SetSize(22, 22); it.cb:SetPoint("TOPLEFT", 8, -8 - (n - 1) * 22)
+                        it.t = V.Texto(menu, "Apoio", V.cor.texto); it.t:SetPoint("LEFT", it.cb, "RIGHT", 2, 0)
+                        menu.itens[n] = it
+                    end
+                    it.t:SetText(col.nome); it.cb:Show(); it.t:Show()
+                    it.cb:SetChecked(ligadas(a)[col.k] == true)
+                    it.cb:SetScript("OnClick", function(self) ligadas(aba())[col.k] = self:GetChecked() and true or nil; pintar() end)
+                end
+            end
+            menu:SetSize(170, 16 + n * 22)
+        end
+        f.menu = menu
+        -- Acoes: os ultimos avisos de preco (a janela antiga mostrava embaixo da lista). Passe o mouse para ler.
+        local ba = CreateFrame("Button", nil, f)
+        ba:SetSize(76, 24); ba:SetPoint("RIGHT", bc, "LEFT", -6, 0)
+        local baf = ba:CreateTexture(nil, "BACKGROUND"); baf:SetAllPoints(); textura(baf, V.cor.superficie)
+        ba.t = V.Texto(ba, "Apoio", V.cor.apoio, "CENTER"); ba.t:SetPoint("CENTER"); ba.t:SetText("Avisos")
+        ba:SetScript("OnEnter", function()
+            ba.t:SetTextColor(V.cor.texto[1], V.cor.texto[2], V.cor.texto[3])
+            local R = ns.Recordes
+            local ok, txt = pcall(function() return R.TextoAvisos() end)
+            GameTooltip:SetOwner(ba, "ANCHOR_BOTTOM")
+            local primeira = true
+            for l in tostring(ok and txt or "Nenhum aviso de preço ainda."):gmatch("[^\n]+") do
+                if primeira then GameTooltip:SetText(l) primeira = false else GameTooltip:AddLine(l, 1, 1, 1, true) end
+            end
+            GameTooltip:Show()
+        end)
+        ba:SetScript("OnLeave", function() ba.t:SetTextColor(V.cor.apoio[1], V.cor.apoio[2], V.cor.apoio[3]); GameTooltip:Hide() end)
+        f.botaoAvisos = ba
+        bc:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+        bc:SetScript("OnEnter", function() bc.t:SetTextColor(V.cor.texto[1], V.cor.texto[2], V.cor.texto[3]) end)
+        bc:SetScript("OnLeave", function() bc.t:SetTextColor(V.cor.apoio[1], V.cor.apoio[2], V.cor.apoio[3]) end)
+        f.linhas = {}
+        for i = 1, LINHAS do f.linhas[i] = criarLinha(f, i) end
+        f.vazio = V.Texto(f, "Corpo", V.cor.apoio, "CENTER")
+        f.vazio:SetPoint("CENTER", 0, -40)
+        if f.vazio.SetWordWrap then f.vazio:SetWordWrap(true) end
+        -- Nome do item chega do servidor depois: repinta (no maximo 2 vezes por segundo).
+        local ev, pendente = CreateFrame("Frame"), false
+        pcall(ev.RegisterEvent, ev, "GET_ITEM_INFO_RECEIVED")
+        pcall(ev.RegisterEvent, ev, "ITEM_DATA_LOAD_RESULT")
+        ev:SetScript("OnEvent", function()
+            if pendente or not f:IsShown() or not C_Timer then return end
+            pendente = true
+            C_Timer.After(0.5, function() pendente = false; if f:IsShown() then pintar() end end)
+        end)
+        f:EnableMouseWheel(true)
+        f:SetScript("OnMouseWheel", function(_, d) inicio = inicio - d; pintar() end)
+        janela = f
+    end
+    if qual then
+        for i, a in ipairs(ABAS) do if a.chave == qual then abaAtual = i; for j, b in ipairs(janela.abas) do b:Ativa(j == i) end end end
+    end
+    janela:Show()
+    pintar()
+end
+
+function V.AlternarExemplo()
+    if janela and janela:IsShown() then janela:Hide() else V.AbrirExemplo() end
+end
+
+-- As janelas de verdade (2.0): Revenda, Acoes e Em alta sao as tres abas desta janela.
+-- Alternar: clicar no mesmo botao de novo fecha; botao de outra aba so troca de aba.
+V.Abrir = V.AbrirExemplo
+function V.Alternar(qual)
+    local a = ABAS[abaAtual]
+    if janela and janela:IsShown() and (not qual or (a and a.chave == qual)) then janela:Hide(); return end
+    V.AbrirExemplo(qual)
+end

@@ -143,9 +143,6 @@ local MAPA = {
     GET_ITEM_INFO_RECEIVED = "bolsas",
     AUCTION_HOUSE_SHOW = "bolsas",
     AUCTION_HOUSE_CLOSED = "bolsas",
-    TRADE_SKILL_SHOW = false,
-    TRADE_SKILL_LIST_UPDATE = false,
-    TRADE_SKILL_CLOSE = false,
     PLAYER_REGEN_ENABLED = false,
     SKILL_LINES_CHANGED = "profissoes",
     ACTIONBAR_SLOT_CHANGED = "barra",
@@ -168,7 +165,6 @@ local function iniciar()
     -- Funcoes de mercado valem para qualquer classe.
     -- A dica fica sempre instalada; ela mesma confere a opcao a cada item (liga e desliga na hora).
     if ns.Itens then pcall(ns.Itens.InstalarDica); pcall(ns.Itens.InstalarFicha); pcall(ns.Itens.InstalarLixo); pcall(ns.Itens.InstalarDisputa); pcall(ns.Itens.InstalarVigia); pcall(ns.Itens.InstalarEscolhas); pcall(ns.Itens.InstalarUsos) end
-    registrar("MERCHANT_SHOW")
     ns.ehMago = Det.Classe() == "MAGE"
     if not ns.Ligado("guia") then
         ativo = false
@@ -210,14 +206,6 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         end
         return
     end
-    if evento == "MERCHANT_SHOW" and not ativo then
-        if ns.Itens and ns.Itens.MarcarNPC then ns.Itens.MarcarNPC(true) end
-        if ns.Itens and not Det.EmCombate() then
-            if ns.Ligado("vender") then pcall(ns.Itens.MostrarBotao) end
-            if ns.Ligado("venda_auto") and C_Timer then C_Timer.After(0.3, function() pcall(ns.Itens.VenderSozinho) end) end
-        end
-        return
-    end
     if not ativo then return end
 
     if evento == "PLAYER_REGEN_DISABLED" then
@@ -247,33 +235,6 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
         return
     elseif evento == "TRAINER_CLOSED" then
         fecharInstrutor()
-    elseif evento == "AUCTION_HOUSE_SHOW" then
-        ns.leilaoAberto = true
-    elseif evento == "AUCTION_HOUSE_CLOSED" then
-        ns.leilaoAberto = false
-    elseif evento == "PLAYER_EQUIPMENT_CHANGED" then
-        -- Trocou de equipamento com a profissao aberta: a lista da Fabricacao de Itens muda.
-        local q = _G.GuiaForeverFabricar
-        if q and q:IsShown() and ns.Dinheiro and C_Timer then
-            C_Timer.After(0.5, function() pcall(ns.Dinheiro.LerProfissaoAberta) end)
-        end
-    elseif evento == "TRADE_SKILL_CLOSE" then
-        if ns.Itens and ns.Itens.EsconderFabricar then pcall(ns.Itens.EsconderFabricar) end
-        return
-    elseif evento == "TRADE_SKILL_SHOW" or evento == "TRADE_SKILL_LIST_UPDATE" then
-        if ns.Dinheiro and not Det.EmCombate() then
-            if C_Timer then C_Timer.After(0.5, function() pcall(ns.Dinheiro.LerProfissaoAberta) end) end
-        end
-        return
-    elseif evento == "MERCHANT_SHOW" then
-        if ns.Itens and ns.Itens.MarcarNPC then ns.Itens.MarcarNPC(true) end
-        if ns.Dinheiro and ns.Dinheiro.AprenderLoja and C_Timer then
-            C_Timer.After(0.5, function() pcall(ns.Dinheiro.AprenderLoja) end)
-        end
-        if ns.Itens and not Det.EmCombate() then
-            if ns.Ligado("vender") then pcall(ns.Itens.MostrarBotao) end
-            if ns.Ligado("venda_auto") and C_Timer then C_Timer.After(0.3, function() pcall(ns.Itens.VenderSozinho) end) end
-        end
     elseif evento == "GET_ITEM_INFO_RECEIVED" then
         -- So relê se alguma analise ficou esperando dados de item.
         if not (ns.Itens and ns.Itens.carregando) then return end
@@ -288,6 +249,46 @@ quadroEventos:SetScript("OnEvent", function(_, evento, arg1)
 end)
 
 pcall(quadroEventos.RegisterEvent, quadroEventos, "PLAYER_LOGIN")
+
+------------------------------------------------------------------------
+-- Comercio: profissao, vendedor, Leilao e troca de equipamento. Vale para qualquer classe, com o guia
+-- da classe ligado ou nao (antes so o Mago com o guia ligado recebia). Cada funcao confere a propria opcao.
+------------------------------------------------------------------------
+local quadroComercio = CreateFrame("Frame")
+local function lerProfissao()
+    if ns.Dinheiro and ns.Dinheiro.LerProfissaoAberta and C_Timer and not (Det and Det.EmCombate()) then
+        C_Timer.After(0.5, function() pcall(ns.Dinheiro.LerProfissaoAberta) end)
+    end
+end
+local COMERCIO = {
+    TRADE_SKILL_SHOW = lerProfissao,
+    TRADE_SKILL_LIST_UPDATE = lerProfissao,
+    TRADE_SKILL_CLOSE = function()
+        if ns.Itens and ns.Itens.EsconderFabricar then pcall(ns.Itens.EsconderFabricar) end
+    end,
+    -- Trocou de equipamento com a profissao aberta: a lista da Fabricacao de Itens muda.
+    PLAYER_EQUIPMENT_CHANGED = function()
+        local q = _G.GuiaForeverFabricar
+        if q and q:IsShown() then lerProfissao() end
+    end,
+    MERCHANT_SHOW = function()
+        if ns.Itens and ns.Itens.MarcarNPC then ns.Itens.MarcarNPC(true) end
+        if ns.Dinheiro and ns.Dinheiro.AprenderLoja and C_Timer then
+            C_Timer.After(0.5, function() pcall(ns.Dinheiro.AprenderLoja) end)
+        end
+        if ns.Itens and not Det.EmCombate() then
+            if ns.Ligado("vender") then pcall(ns.Itens.MostrarBotao) end
+            if ns.Ligado("venda_auto") and C_Timer then C_Timer.After(0.3, function() pcall(ns.Itens.VenderSozinho) end) end
+        end
+    end,
+    AUCTION_HOUSE_SHOW = function() ns.leilaoAberto = true end,
+    AUCTION_HOUSE_CLOSED = function() ns.leilaoAberto = false end,
+}
+for evento in pairs(COMERCIO) do pcall(quadroComercio.RegisterEvent, quadroComercio, evento) end
+quadroComercio:SetScript("OnEvent", function(_, evento)
+    local f = COMERCIO[evento]
+    if f then pcall(f) end
+end)
 
 ------------------------------------------------------------------------
 -- Diagnostico
@@ -632,7 +633,16 @@ local function ajuda()
     dizer("/guia acoes  abre ou fecha o Mercado de Ações, com os últimos avisos de preço")
     dizer("/guia precos  pesquisa o preço de qualquer item do Leilão (também na moeda da janela do Guia)")
     dizer("/guia revenda  mostra o que comprar no comerciante para vender no Leilão (também no pergaminho)")
+    dizer("/guia receitas  mostra as receitas que você ainda não tem, com o nível de cada uma")
     dizer("/guia fiscal  mostra se as vendas no NPC compensaram, comparando com o Leilão")
+    dizer("/guia bolsa  mostra o que vale menos na bolsa, para apagar com um clique")
+    dizer("/guia habilidades  as habilidades da sua classe, com nível e custo")
+    dizer("/guia compras  lista do que comprar no Leilão para subir as profissões")
+    dizer("/guia equipamento  onde pegar um item melhor para cada espaço do corpo")
+    dizer("/guia masmorras  entrada, chefes, saque e missões de cada masmorra")
+    dizer("/guia cinzas  mostra as missões cinzas, para abandonar com um clique")
+    dizer("/guia aviso  repete o aviso de item melhor que está na sua bolsa")
+    dizer("/guia canal  mostra se os preços estão chegando dos outros jogadores com o Guia")
     dizer("/guia debug  mostra tudo o que foi detectado, para copiar")
     dizer("/guia reset  devolve as janelas ao lugar e traz de volta as dicas escondidas")
 end
@@ -660,8 +670,41 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         if ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos("pesquisa") end
         return
     end
+    if msg == "bolsa" or msg == "bolsa cheia" then
+        if ns.Facil then ns.Facil.AlternarBolsa() end
+        return
+    end
+    if msg == "habilidades" or msg == "magias" or msg == "grimorio" or msg == "grimório" then
+        if ns.Facil then ns.Facil.AlternarGrimorio() end
+        return
+    end
+    if msg == "equipamento" or msg == "equip" or msg == "itens" then
+        if ns.Masmorras then ns.Masmorras.AlternarEquip() end
+        return
+    end
+    if msg == "masmorras" or msg == "masmorra" or msg == "diario" or msg == "diário" then
+        if ns.Masmorras then ns.Masmorras.AlternarMasmorras() end
+        return
+    end
+    if msg == "compras" or msg == "lista" then
+        if ns.Facil then ns.Facil.AlternarCompras() end
+        return
+    end
+    if msg == "cinzas" or msg == "cinza" then
+        if ns.Facil then ns.Facil.AlternarCinzas() end
+        return
+    end
+    if msg == "alta" or msg == "em alta" then
+        if ns.Visual and ns.Visual.Alternar then ns.Visual.Alternar("alta") end
+        return
+    end
+    if msg == "exemplo" or msg == "visual" then
+        if ns.Visual and ns.Visual.AlternarExemplo then ns.Visual.AlternarExemplo() end
+        return
+    end
     if msg == "revenda" or msg == "revender" then
-        if ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos("revenda") end
+        if ns.Visual and ns.Visual.Abrir then ns.Visual.Abrir("revenda")
+        elseif ns.Recordes and ns.Recordes.AbrirPrecos then ns.Recordes.AbrirPrecos("revenda") end
         return
     end
     if msg == "receitas" then
@@ -669,7 +712,8 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         return
     end
     if msg == "acoes" or msg == "ações" or msg == "acao" or msg == "ação" then
-        if ns.Recordes and ns.Recordes.AlternarAcao then ns.Recordes.AlternarAcao() end
+        if ns.Visual and ns.Visual.Alternar then ns.Visual.Alternar("acoes")
+        elseif ns.Recordes and ns.Recordes.AlternarAcao then ns.Recordes.AlternarAcao() end
         return
     end
     if msg == "recordes" or msg == "recorde" then

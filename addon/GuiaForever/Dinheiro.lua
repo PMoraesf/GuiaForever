@@ -147,8 +147,27 @@ function Din.Giro(id)
                 giroTab[tonumber(i)] = e
             end
         end
+        -- Saem por dia em UNIDADES, prontas do robo (conferencia de 20/12): "item:saemDia:certasDia[:aVenda]".
+        -- aVenda = anunciadas ate 1,25x o normal. Robo antigo sem essa tabela: Din.SaemDia faz a conta velha.
+        local ts = (c and type(P.saidas) == "table" and P.saidas[c]) or P.saida
+        if type(ts) == "string" then
+            for i, s, ce, av in string.gmatch(ts, "(%d+):(%d+):(%d+):?(%d*)") do
+                local e = giroTab[tonumber(i)]
+                if e then
+                    e.saemDia, e.certasDia = tonumber(s), tonumber(ce)
+                    if av ~= "" then e.anunciados = tonumber(av) end
+                end
+            end
+        end
     end
     return giroTab[id]
+end
+
+-- Quantas unidades saem por dia (estimativa) e quantas com certeza. nil enquanto o robo mede.
+function Din.SaemDia(g)
+    if not g or not g.giro then return nil, nil end
+    if g.saemDia then return g.saemDia, g.certasDia or 0 end
+    return math.floor((g.emMinimo or 0) * (g.giro or 0) / 100), math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100)
 end
 
 -- Arma e armadura: quantas vendem por dia na sua casa, medido pelo robo (ideia do Davi). E venda provavel: anuncio que
@@ -624,6 +643,7 @@ function Din.LerProfissaoAberta()
     for _, r in ipairs(proprias and proprias.recipes or {}) do porSpell[r.spell] = r end
 
     local lucro, subir, fazer, paraSubir = {}, {}, {}, {}
+    Din.lucroReceita = {}      -- receita -> quanto sobra (so as que o Guia confia), para a lista da janela da profissao
     local fabricar = ns.Ligado and ns.Ligado("fabricacao") and ns.Itens and ns.Itens.FabricarParaMim
     for _, id in ipairs(ids) do
         local okR, info = chamar(tsu.GetRecipeInfo, id)
@@ -661,6 +681,7 @@ function Din.LerProfissaoAberta()
                 if leilao and confiavel and (not custo or custo <= 0 or entrada.lucro >= custo * MARGEM_MINIMA) then
                     entrada.venda = leilao
                     lucro[#lucro + 1] = entrada
+                    Din.lucroReceita[id] = entrada.lucro
                 end
             end
             if entrada.dif == 0 or entrada.dif == 1 then subir[#subir + 1] = entrada end
@@ -1047,11 +1068,11 @@ function Din.Revendas(por, menor)
             local minimo = math.max(1, custo * Din.REVENDA_SOBRA)
             local boaAgora, boaNormal = sobraAgora >= minimo, sobraNormal >= minimo
             -- Metade das vendas certas de um dia: as outras pessoas tambem anunciam.
-            local porDia = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100 / 2)
+            local saem, certas = Din.SaemDia(g)
+            local porDia = math.floor((certas or 0) / 2)
             local e = { id = id, custo = math.ceil(custo), agora = agora, normal = g.normal, tem = Din.Quantos(id),
                 -- Davi (17/12): Saem/dia mostra a estimativa (certas + provaveis); a dica diz quanto disso e certo.
-                saida = g.giro and math.floor((g.emMinimo or 0) * (g.giro or 0) / 100) or nil,
-                saidaCerta = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil, anunciados = g.anunciados }
+                saida = saem, saidaCerta = certas, anunciados = g.anunciados }
             -- Fila (Davi, 18/12): a venda dividido por saem por dia. Abaixo de 1, sai mais do que tem anunciado (procura alta);
             -- acima de 1, o anuncio vai competir com muitos outros. Anunciado e nada saindo: 999 (parado).
             -- O que voce viu no Leilao aberto vale mais que a foto do robo: a ordem usa o mesmo numero da tela
@@ -1082,24 +1103,18 @@ function Din.Revendas(por, menor)
                     end
                 end
             end
-            -- Lucro por dia (Davi, 19/12): a sobra vezes o que VOCE vende num dia, nao o Leilao inteiro.
-            -- Comprando: o que a linha manda comprar (ja conta a concorrencia e o seu dinheiro).
-            -- Anunciando o que tem: o que tem, ate o que sai para voce num dia. Esperando ou medindo: nada.
-            local un = nil
-            if e.sobra and e.estado == "compre" and e.ate and e.ate >= 1 then un = e.pacote and e.ate * e.pacote or e.ate
-            elseif e.sobra and e.estado == "anuncie" and e.tem > 0 and e.vendeDia then un = math.min(e.tem, e.vendeDia) end
-            if un and un > 0 then e.lucroDia = e.sobra * un end
+            -- O Lucro/dia saiu (Pablo, 20/12): era a sobra vezes uma quantidade escondida, e o Guia nao diz quanto comprar.
             if e.estado then e.loja = Din.TipoLoja(id); lista[#lista + 1] = e end
         end
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
     local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
-    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucro" or por == "lucroDia") and por or "lucroDia"
-    local outra = col == "lucroDia" and "lucro" or "lucroDia"
+    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucro") and por or "sobra"
+    local outra = col == "sobra" and "lucro" or "sobra"
     table.sort(lista, function(a, b)
-        -- Verde em cima so na ordem do Lucro/dia (a de abrir). Clicou em outra coluna: vale so ela, em toda a lista
+        -- Verde em cima so na ordem da Sobra (a de abrir). Clicou em outra coluna: vale so ela, em toda a lista
         -- (Davi, 19/12: "cliquei na Fila e o 0,9 nao foi pro topo").
-        if col == "lucroDia" and a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
+        if col == "sobra" and a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
         if por == "loja" and (a.loja or "~") ~= (b.loja or "~") then      -- junta o que se compra no mesmo lugar
             if menor then return (a.loja or "~") > (b.loja or "~") end
             return (a.loja or "~") < (b.loja or "~")
@@ -1132,12 +1147,13 @@ function Din.Acao(id, ouro)
     local sobra = math.floor(Din.Liquido(venda) - Din.Deposito(id, Din.PrecoNPC(id) or 0) - g.agora)
     if sobra < math.max(1, g.agora * Din.ACAO_SOBRA) then return nil end
     -- Metade das vendas certas de um dia (as outras pessoas tambem anunciam), o que existe a esse preco e o bolso.
-    local saida = math.floor((g.emMinimo or 0) * (g.giro or g.giroCerto or 0) / 100)
-    local saidaCerta = math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100)
+    local saida, saidaCerta = Din.SaemDia(g)
+    saida, saidaCerta = saida or 0, saidaCerta or 0
     local porDia = math.floor(saidaCerta / 2)   -- quanto comprar segue so as vendas certas (sem arriscar)
     local qtd = math.min(porDia, g.baratas or 0, Din.REVENDA_MAX, math.floor((ouro or 0) * Din.ACAO_OURO / g.agora))
     if qtd < 1 or sobra * qtd < Din.ACAO_TOTAL then return nil end
-    return { id = id, qtd = qtd, pague = g.agora, venda = venda, gasta = qtd * g.agora, sobra = sobra * qtd,
+    -- qtd fica so por dentro (a conta de quantos estao na frente e o minimo de lucro); a tela mostra a sobra de cada um.
+    return { id = id, qtd = qtd, pague = g.agora, venda = venda, gasta = qtd * g.agora, sobra = sobra * qtd, sobraCada = sobra,
         lucro = math.floor(sobra / g.agora * 100 + 0.5), saida = saida, saidaCerta = saidaCerta,
         frente = g.frente and math.max(0, g.frente - qtd) or nil }      -- os que a pessoa compra saem da frente dela
 end

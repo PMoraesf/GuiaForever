@@ -529,7 +529,7 @@ do
             local m = { id = tonumber(p[1]), nivel = tonumber(p[2]) or 0, minimo = tonumber(p[3]) or 0, lado = tonumber(p[4]) or 0,
                 classes = tonumber(p[5]) or 0, racas = tonumber(p[6]) or 0, repete = (tonumber(p[7]) or 0) % 2 == 1,
                 grupo = (tonumber(p[7]) or 0) >= 4 and "raide" or (tonumber(p[7]) or 0) >= 2 and "masmorra" or nil,
-                recebe = lista(p[9]), antes = lista(p[10]), basta = (p[10] or ""):sub(1, 1) == "!" }
+                da = lista(p[8]), recebe = lista(p[9]), antes = lista(p[10]), basta = (p[10] or ""):sub(1, 1) == "!" }
             local oc, ox, oy = (p[11] or ""):match("^(%d+)%.(%-?%d+)%.(%-?%d+)$")
             if oc then m.alvo = { cont = tonumber(oc), x = tonumber(ox), y = tonumber(oy) } end
             missoes[m.id] = m
@@ -663,7 +663,7 @@ do
     -- Onde nascem os objetos da missao (Pablo, 18/12: "a area eu ja enxergo, preciso saber do item").
     -- Vem do fim do Dados.lua (ns.OBJETOS); o quente e frio mira o ponto mais perto e o mapa mostra todos.
     local objetos
-    function C.Objetos(id)
+    local function polestar(id)
         if not objetos then
             objetos = {}
             for q, m, l in (ns.OBJETOS or ""):gmatch("(%d+):(%d+),([^;]+)") do
@@ -675,30 +675,70 @@ do
         end
         return id and objetos[id]
     end
+    -- Pablo, 20/12: o quente e frio e para achar o colar enterrado, nao o meio da area.
+    -- Do Questie (fim do Dados.lua, ns.PONTOS_MISSAO): "o" = objeto no chao ou lugar, "b" = bicho que a missao pede.
+    -- Os pontos vem em decimos de % do mapa da zona; viram mundo so quando a missao e seguida.
+    local brutos, prontos, juntos = nil, {}, {}
+    -- Esquece o que ja leu (depois de trocar ns.PONTOS_MISSAO ou ns.OBJETOS).
+    function C.EsquecerPontos() brutos, prontos, juntos, objetos = nil, {}, {}, nil end
+    local function questie(id, k)
+        if not brutos then
+            brutos = {}
+            for q, tipo, m, l in (ns.PONTOS_MISSAO or ""):gmatch("(%d+):([ob]):(%d+),([^;]+)") do
+                local n = tonumber(q)
+                brutos[n] = brutos[n] or {}
+                local lst = brutos[n][tipo] or {}
+                lst[#lst + 1] = { tonumber(m), l }
+                brutos[n][tipo] = lst
+            end
+        end
+        local chave = id .. k
+        if prontos[chave] == nil then
+            local t = {}
+            for _, par in ipairs(brutos[id] and brutos[id][k] or {}) do
+                for x, y in par[2]:gmatch("(%d+),(%d+)") do
+                    local o = noMundo(par[1], tonumber(x) / 1000, tonumber(y) / 1000)
+                    if o then t[#t + 1] = o end
+                end
+            end
+            prontos[chave] = t
+        end
+        return prontos[chave]
+    end
+    -- Objetos da missao: o que ja tinhamos (Polestar) mais o Questie. O mapa e o minimapa mostram estes.
+    function C.Objetos(id)
+        if not id then return nil end
+        if juntos[id] == nil then
+            local t = {}
+            for _, p in ipairs(polestar(id) or {}) do t[#t + 1] = p end
+            for _, p in ipairs(questie(id, "o")) do t[#t + 1] = p end
+            juntos[id] = #t > 0 and t or false
+        end
+        return juntos[id] or nil
+    end
+    function C.Bichos(id)
+        local t = id and questie(id, "b")
+        return t and #t > 0 and t or nil
+    end
+    local function maisPerto(lst, cont, x, y)
+        local melhor
+        for _, p in ipairs(lst or {}) do
+            if p.cont == cont then local d = dist(x, y, p.x, p.y) if not melhor or d < melhor then melhor = d end end
+        end
+        return melhor
+    end
+    -- Quente e frio: jardas ate o objeto da missao seguida; sem objeto, ate o bicho que ela pede.
+    -- Sem ponto exato a luz fica apagada (nunca mira o meio da area). Segundo valor "area": esta dentro dela.
     function C.Calor()
         local x, y, _, cont = chama(UnitPosition, "player")
         if not (x and y and cont) then return nil end
         local id = chama(C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID)
         if not id or id == 0 then return nil end
         if chama(C_QuestLog.ReadyForTurnIn, id) == true or chama(C_QuestLog.IsComplete, id) == true then return nil end
-        local melhor
-        for _, p in ipairs(C.Objetos(id) or {}) do
-            if p.cont == cont then local d = dist(x, y, p.x, p.y) if not melhor or d < melhor then melhor = d end end
-        end
-        if melhor then return melhor end
-        local o
-        local aqui = chama(C_Map and C_Map.GetBestMapForUnit, "player")
-        local l = aqui and chama(C_QuestLog.GetQuestsOnMap, aqui)
-        for _, p in ipairs(type(l) == "table" and l or {}) do
-            if limpo(p.questID) == id then o = noMundo(aqui, limpo(p.x), limpo(p.y)) if o then break end end
-        end
-        if not o then
-            local mapa, px, py = chama(C_QuestLog.GetNextWaypoint, id)
-            o = noMundo(mapa, px, py)
-        end
-        if not o then local m = C.Missao(id) o = m and m.alvo end
-        if not (o and o.cont == cont) then return nil end
-        return dist(x, y, o.x, o.y)
+        local d = maisPerto(C.Objetos(id), cont, x, y) or maisPerto(C.Bichos(id), cont, x, y)
+        if d then return d end
+        if chama(C_Minimap and C_Minimap.IsInsideQuestBlob, id) == true then return nil, "area" end
+        return nil
     end
 
     -- A rota de agora: refeita quando o alvo muda ou a pessoa sai do caminho; andando nela, so encurta.
@@ -879,7 +919,8 @@ do
         GameTooltip:AddLine(#o.missoes == 1 and "Missão que você ainda não pegou" or (#o.missoes .. " missões que você ainda não pegou"), 0.8, 0.55, 1)
         for i, m in ipairs(o.missoes) do
             if i > 8 then GameTooltip:AddLine("e mais " .. (#o.missoes - 8), 0.7, 0.7, 0.7) break end
-            GameTooltip:AddLine(tituloDe(m) .. (m.nivel > 0 and "  |cff9d9d9dnível " .. m.nivel .. "|r" or "") .. (m.grupo and "  |cfff24d82" .. m.grupo .. "|r" or ""), 1, 1, 1)
+            local nova = ns.Facil and ns.Facil.Nova and ns.Facil.Nova(m.id)
+            GameTooltip:AddLine(tituloDe(m) .. (m.nivel > 0 and "  |cff9d9d9dnível " .. m.nivel .. "|r" or "") .. (m.grupo and "  |cfff24d82" .. m.grupo .. "|r" or "") .. (nova and ("  " .. ns.Facil.SELO) or ""), 1, 1, 1)
         end
         local onde = C.Onde(o)
         if onde then GameTooltip:AddLine(onde, 0.8, 0.8, 0.8) end
@@ -1000,6 +1041,42 @@ do
         return { n = melhor.n, cont = o.cont, x = o.x, y = o.y, npc = o.npc, rua = o.rua, andar = o.andar, loja = id }, floor(d * 0.9144 + 0.5)
     end
     -- Devolve quem vende e a distancia em metros. Clicar de novo no mesmo item apaga (terceiro valor).
+    -- Quem da a missao (o mais perto, se tiver mais de um). Serve para o Guia levar a pessoa ate ele.
+    function C.QuemDa(id)
+        local m = C.Missao(id)
+        local x, y, _, cont = chama(UnitPosition, "player")
+        local perto, d
+        for _, n in ipairs(m and m.da or {}) do
+            local o = quem[n]
+            if o then
+                local e = (o.cont == cont and x) and dist(x, y, o.x, o.y) or 1e9
+                if not d or e < d then perto, d = o, e end
+                o.n = o.n or ("quem:" .. n)
+            end
+        end
+        return perto
+    end
+    -- Levar a um ponto do mapa (entrada de masmorra, por exemplo): a linha do Guia e o alfinete do proprio jogo.
+    function C.IrPara(mapa, x, y, nome)
+        local o = noMundo(mapa, x, y)
+        if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+            pcall(C_Map.SetUserWaypoint, UiMapPoint.CreateFromCoordinates(mapa, x, y))
+            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) end
+        end
+        if not o then return false end
+        o.n, o.nome = "ir:" .. tostring(nome), nome
+        escolhido = nil
+        C.Escolher(o)
+        sujo = true
+        return true
+    end
+    function C.IrAte(o)
+        if not o then return false end
+        escolhido = nil
+        C.Escolher(o)
+        sujo = true
+        return true
+    end
     function C.IrALoja(id)
         local x, y, _, cont = chama(UnitPosition, "player")
         if escolhido and escolhido.loja == id then C.Escolher(escolhido) sujo = true return nil, nil, true end
@@ -1652,8 +1729,8 @@ do
             pcall(C.PinoMini, q, pino)
             pcall(C.ItensMini, q, itensMini)
             if ns.Janela and ns.Janela.PintarCalor then
-                local okC, d = pcall(C.Calor)
-                pcall(ns.Janela.PintarCalor, okC and d or nil)
+                local okC, d, onde = pcall(C.Calor)
+                pcall(ns.Janela.PintarCalor, okC and d or nil, okC and onde or nil)
             end
             if C.livroMini then C.livroMini:SetShown(ns.Ligado("npcs_mapa") and true or false) end
         end)
@@ -1846,7 +1923,7 @@ do
         local x, y, c = posicao("player")
         local a, b, d = posicao(u)
         if not x or not a or c ~= d then return nil end
-        return math.floor(math.sqrt((a - x) ^ 2 + (b - y) ^ 2) + 0.5)
+        local j = math.sqrt((a - x) ^ 2 + (b - y) ^ 2); return ns.EmMetros and ns.EmMetros(j) or math.floor(j + 0.5)
     end
     -- { { nome, metros } } de quem esta no grupo ou na raide.
     function G.Todos()
@@ -1972,7 +2049,8 @@ do
         local giro = le(C_CVar and C_CVar.GetCVar or GetCVar, "rotateMinimap") == "1" and le(GetPlayerFacing) or nil
         q.texto:ClearAllPoints()
         q.texto:SetPoint("CENTER", q, "CENTER", K.Lugar(norte, oeste, Minimap:GetWidth() / 2, raio, giro))
-        q.texto:SetText(K.perto and (m .. " m, já pode reviver") or (m .. " m"))
+        local mt = ns.EmMetros and ns.EmMetros(m) or m
+        q.texto:SetText(K.perto and (mt .. " m, já pode reviver") or (mt .. " m"))
         if K.perto then q.texto:SetTextColor(0.35, 1, 0.45) else q.texto:SetTextColor(1, 0.82, 0) end
         q.texto:Show()
     end

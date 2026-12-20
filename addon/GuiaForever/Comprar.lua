@@ -220,15 +220,10 @@ function C.Revenda(id)
     return nil
 end
 
--- Quantidade que ja vem escrita, em pacotes (ou unidades, se o item e avulso):
--- a sugerida pela Revenda quando o item e verde; senao, uma pilha do jogo.
+-- Quantidade que ja vem escrita, em pacotes (ou unidades, se o item e avulso): uma pilha do jogo.
+-- O Guia diz o que comprar, nao quanto (Pablo, 20/12): a pessoa troca o numero se quiser.
 function C.Sugestao(x)
     local e = C.Revenda(x.id)
-    if e and e.estado == "compre" and (e.ate or 0) >= 1 then
-        -- e.ate vem em pacotes quando a Revenda sabe do pacote; senao em unidades.
-        local unidades = e.pacote and (e.ate * e.pacote) or e.ate
-        return math.max(1, math.floor(unidades / x.pacote)), e
-    end
     return math.max(1, math.floor(x.maxima / x.pacote)), e
 end
 

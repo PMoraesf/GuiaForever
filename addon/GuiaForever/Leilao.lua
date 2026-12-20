@@ -171,9 +171,11 @@ L.Piso = pisoDe
 function L.PrecoPorTempo(item, v, horas)
     local Din = ns.Dinheiro
     local g = Din and Din.Giro and item and item.id and Din.Giro(item.id)
-    if not (g and g.giro and g.giroCerto and g.giroCerto > 0 and g.emMinimo and g.normal and g.normal > 0) then return nil end
+    local certas
+    if Din and Din.SaemDia then certas = select(2, Din.SaemDia(g)) end
+    if not (g and certas and certas > 0 and g.normal and g.normal > 0) then return nil end
     if not (v and type(v.faixas) == "table" and #v.faixas > 0 and horas) then return nil end
-    local vendas = g.emMinimo * g.giroCerto / 100 / 2 * horas / 24
+    local vendas = certas / 2 * horas / 24
     local nossa, antes, alvo = math.max(1, item.qtd or 1), 0, nil
     for _, f in ipairs(v.faixas) do
         if antes + nossa <= vendas then alvo = f[1] else break end
@@ -2523,7 +2525,8 @@ function L.LucroGarantido()
     for _, id in ipairs(L.CandidatosLucro()) do
         local v = vivo[id]
         local npc = MagoGuiaDB and MagoGuiaDB.npc and MagoGuiaDB.npc[id]
-        if v and v.respondeu and GetTime() - (v.quando or 0) <= 3600 and npc then
+        -- 15 min no maximo: "garantido" com preco de uma hora atras ja pode ter sido comprado por outro.
+        if v and v.respondeu and GetTime() - (v.quando or 0) <= 900 and npc then
             local qtd, total, ate = 0, 0, nil
             if v.faixas and #v.faixas > 0 then
                 for _, f in ipairs(v.faixas) do
@@ -2671,11 +2674,17 @@ local function abaProf()
         -- O caminho inteiro ate o limite: quanto custa e quantas vezes fabricar.
         local vezes = 0
         for _, v in ipairs(compras.receitas or {}) do vezes = vezes + (v.n or 0) end
-        local valorTopo = compras.total > 0 and moedas(compras.total) or "De graça"
-        destaque("Para chegar ao " .. compras.alvo .. ", gaste cerca de", valorTopo,
-            vezes == 1 and "é só fabricar\n1 vez" or ("fabricando umas\n" .. vezes .. " vezes"), 1, 0.82, 0.35)
+        -- O mesmo "Faca isto agora" da Revenda (Pablo, 20/12): o passo de agora em cima, o caminho inteiro de apoio.
+        local custoTopo = compras.total > 0 and ("cerca de " .. moedas(compras.total)) or "de graça"
+        if primeira then
+            destaque("FAÇA ISTO AGORA", "Faça " .. primeira.nome, "até o " .. compras.alvo .. ": " .. custoTopo
+                .. (vezes == 1 and "\nfabricando 1 vez" or ("\nfabricando umas " .. vezes .. " vezes")), 0.4, 1, 0.45)
+        else
+            destaque("Para chegar ao " .. compras.alvo .. ", gaste", compras.total > 0 and moedas(compras.total) or "De graça",
+                vezes == 1 and "é só fabricar\n1 vez" or ("fabricando umas\n" .. vezes .. " vezes"), 1, 0.82, 0.35)
+        end
     elseif primeira then
-        destaque("O próximo passo é fazer", primeira.nome, nil, 0.4, 1, 0.45)
+        destaque("FAÇA ISTO AGORA", "Faça " .. primeira.nome, nil, 0.4, 1, 0.45)
     end
 
     if g and nivel >= g.skill and nivel < max then
@@ -2707,7 +2716,7 @@ local function abaProf()
             local gratis = x.porPonto <= 0
             linha({
                 icone = iconeItem(x.r.item), itemID = x.r.item,
-                nome = (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
+                nome = "Faça " .. (CORES_RECEITA[x.cor] or "") .. x.nome .. "|r",
                 -- Em palavras, na cor da receita: a chance de ganhar 1 ponto cada vez que fabrica.
                 sub = (CORES_RECEITA[x.cor] or "") .. (CHANCE_PONTO[x.cor] or "") .. "|r"
                     .. (((x.pode or 0) > 0) and (CINZA .. ", |r" .. VERDE .. "e você já pode fazer " .. x.pode .. "|r") or ""),
@@ -2757,7 +2766,7 @@ local function abaProf()
                     end
                     linha({
                         icone = iconeItem(m.id), itemID = m.id, clique = clique,
-                        nome = (nomeMat or "?") .. CINZA .. "  (" .. m.comprar .. ")|r",
+                        nome = "Compre " .. (nomeMat or "?") .. CINZA .. "  (" .. m.comprar .. ")|r",
                         sub = (loja and (VERDE_LOJA .. "No vendedor de materiais|r") or (DOURADO .. "No Leilão|r"))
                             .. (m.tem > 0 and (CINZA .. ", e você tem " .. m.tem .. "|r") or ""),
                         valor = moedas(agora or m.custo),
@@ -2792,7 +2801,7 @@ local function abaProf()
             linha({
                 icone = iconeItem(x.r.item), itemID = x.r.item,
                 clique = L.CliqueNoLeilao(ns.Dinheiro.NomeItem(x.r.item) or x.nome, x.r.item, nil, dica),
-                nome = x.nome,
+                nome = "Faça " .. x.nome,
                 sub = (parado and (VERDE .. "Aproveita: " .. (ns.Dinheiro.NomeItem(x.parados[1]) or "material seu") .. "|r"))
                     or (not x.sabe and (AMARELO .. "Aprenda antes no instrutor|r"))
                     or (((x.pode or 0) > 0) and (VERDE .. "Você já pode fazer " .. x.pode .. "|r"))
@@ -2845,17 +2854,23 @@ local function abaMat()
         local prof = ns.Itens and ns.Itens.ProfissaoQueUsa and ns.Itens.ProfissaoQueUsa({ id = m.id, classe = 7, sub = m.sub })
         local d = { icone = iconeItem(m.id), itemID = m.id, nome = nome .. (m.qtd > 1 and (CINZA .. "  (" .. m.qtd .. ")|r") or ""), tem = m.qtd }
         if prof then
-            d.sub = "Serve para " .. prof
+            -- Verbo na frente (Pablo, 20/12); "no Leilao" saiu da linha e foi para a dica.
+            d.nome = "Guarde " .. d.nome
+            d.sub = prof .. " usa"
             d.valor = liq and moedas(liq * m.qtd) or ""
-            d.valor2 = liq and "no Leilão" or ""
+            d.dica = { "Guarde: " .. prof .. " usa este material.",
+                liq and ("Vale " .. moedas(liq * m.qtd) .. " no Leilão" .. (m.qtd > 1 and (", " .. moedas(liq) .. " cada") or "") .. ".") or "Não tem no Leilão agora.",
+                "O comerciante paga " .. moedas(loja * m.qtd) .. "." }
             d.preco = (liq or loja) * m.qtd
             guardar[#guardar + 1] = d
         elseif liq and confiavel and liq > loja then
+            d.nome = "Venda " .. d.nome
             d.sub = DOURADO .. "No Leilão.|r O comerciante paga só " .. moedas(loja * m.qtd)
             d.valor = VERDE .. moedas(liq * m.qtd) .. "|r"
             d.preco = liq * m.qtd
             vender[#vender + 1] = d
         else
+            d.nome = "Venda " .. d.nome
             d.sub = "Ao comerciante. " .. (liq and "No Leilão vale menos" or "Não tem no Leilão")
             d.valor = VERDE_LOJA .. moedas(loja * m.qtd) .. "|r"
             d.preco = loja * m.qtd
@@ -2998,9 +3013,10 @@ do
         fila[#fila + 1] = { t = GetTime(), m = dinheiro, v = math.max(0, dinheiro - (tonumber(deposito) or 0)), nome = nome or "?" }
     end
     local function guardar(x)
-        if type(MagoGuiaDB) ~= "table" then return end
-        if type(MagoGuiaDB.salario) ~= "table" then MagoGuiaDB.salario = {} end
-        local db, k = MagoGuiaDB.salario, dia(hoje())
+        -- Por personagem (cada um ve o que ele mesmo vendeu).
+        if type(MagoGuiaCharDB) ~= "table" then MagoGuiaCharDB = {} end
+        if type(MagoGuiaCharDB.salario) ~= "table" then MagoGuiaCharDB.salario = {} end
+        local db, k = MagoGuiaCharDB.salario, dia(hoje())
         if not db[k] then
             db[k] = { total = 0, itens = {} }
             local velho = dia(hoje() - S.GUARDA * 86400)
@@ -3032,7 +3048,7 @@ do
     end
     -- Total de hoje, os itens que mais renderam e os ultimos 7 dias com venda.
     function S.Resumo()
-        local db = type(MagoGuiaDB) == "table" and type(MagoGuiaDB.salario) == "table" and MagoGuiaDB.salario or {}
+        local db = type(MagoGuiaCharDB) == "table" and type(MagoGuiaCharDB.salario) == "table" and MagoGuiaCharDB.salario or {}
         local r = { hoje = 0, itens = {}, dias = {}, semana = 0 }
         for k = 0, 6 do
             local t = hoje() - k * 86400
