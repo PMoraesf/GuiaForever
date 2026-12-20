@@ -1177,7 +1177,8 @@ local function receitasQueFaltam()
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
-R.REV_LARGO = 454      -- quanto a janela cresce na Revenda, para caber as colunas
+R.REV_LARGO = 380      -- quanto a janela cresce na Revenda, para caber as colunas (Pablo, 19/12: sem buraco no meio)
+R.revPor = "lucroDia"  -- a Revenda abre pelo que rende mais por dia: o melhor fica no topo (Pablo, 19/12)
 -- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
 function R.ListaRevenda()
     local Din, lista = ns.Dinheiro, {}
@@ -1234,7 +1235,7 @@ function R.ListaRevenda()
             l.fonte = "Ainda medindo as vendas"
             l.dica = "O Guia precisa de 3 dias de vendas medidas para dizer se vale comprar."
         end
-        if l.preco and l.saida then l.lucroDia = l.preco * l.saida end      -- Davi (19/12): saem/dia x sobra
+        l.lucroDia = e.lucroDia      -- Davi (19/12): sobra x o que voce vende num dia (conta em Din.Revendas)
         -- De quando e o preco: bolinha verde = visto por voce; na dica, quem viu e ha quanto tempo.
         local _, deQuando, tipo = R.PrecoComFonte(e.id)
         if tipo == "voce" then l.fonte = VERDE_BOLA .. " " .. l.fonte end
@@ -1254,7 +1255,7 @@ end
 
 -- Clique no topo da Revenda: ordena por sobra, saida ou lucro, do maior para o menor; de novo, inverte.
 function R.ClicarRevenda(col)
-    if (R.revPor or "lucro") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, col == "fila" end
+    if (R.revPor or "lucroDia") == col then R.revMenor = not R.revMenor else R.revPor, R.revMenor = col, col == "fila" end
     jpRolagem = 0
     if R.PintarPrecos then R.PintarPrecos() end
 end
@@ -1488,7 +1489,7 @@ local function pintar()
     for col, h in pairs(R.revCab or {}) do
         h:SetShown(temRevenda)
         h.txt:SetText(h.rotulo)
-        if col == (R.revPor or "lucro") then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
+        if col == (R.revPor or "lucroDia") then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
     end
     jpBusca:SetShown(jpAba == "pesquisa")
     local receitas = jpAba == "receitas"
@@ -1624,7 +1625,7 @@ local function criarJanelaPrecos()
     for _, c in ipairs({ { "sobra", "Sobra", -250, 60, "Quanto sobra em cada um, já sem as taxas." },
         { "anunciados", "À venda", -192, 54, "Quantos estão anunciados no Leilão. Com a bolinha verde, é o que você viu no Leilão aberto nos últimos 30 minutos; sem ela, a última olhada do robô (até 1 hora). Com +, tem mais que isso." },
         { "fila", "Fila", -86, 50, "À venda dividido por Saem/dia. Verde, abaixo de 1: sai mais do que tem anunciado, a procura está alta. Laranja, de 1 para cima: seu anúncio vai competir com muitos outros. Parado: tem anunciado e nada saindo." },
-        { "lucroDia", "Lucro/dia", -138, 64, "Quanto rende por dia: Saem/dia vezes a Sobra de cada um, já sem as taxas. Mostra qual item dá mais dinheiro no total, não só qual vende mais (ideia do Davi)." },
+        { "lucroDia", "Lucro/dia", -138, 64, "Quanto você ganha por dia seguindo a linha: a Sobra vezes o que você vende num dia (não o Leilão inteiro), já sem as taxas. A lista abre por aqui: o melhor fica no topo (ideia do Davi)." },
         { "saida", "Saem/dia", -138, 54, "Quantos vendem por dia no Leilão: as vendas certas mais as prováveis. Anúncio que sumiu e pode só ter expirado não conta. A dica de cada item diz quanto é certo." },
         { "lucro", "Lucro", -36, 46, "Quanto sobra para cada 100 que você gasta, já sem as taxas." },
         { "mapa", "Mapa", -6, 32, "O item marcado tem o vendedor marcado no mapa e o caminho até ele. Só um por vez: marque outro e a marca muda; desmarque para apagar." } }) do

@@ -7,7 +7,7 @@ ns.D = D
 
 -- Versao escrita aqui (e nao lida do .toc): o jogo so le o .toc ao abrir, e depois de um /reload
 -- o .toc antigo continuaria dizendo a versao velha. Os testes conferem que e igual ao .toc.
-D.versao = "1.9.93"
+D.versao = "1.9.94"
 
 -- Atalho para montar a lista de graus: g(id, nivel). id pode ser nil quando nao confirmado.
 local function g(id, nivel) return { id = id, nivel = nivel } end

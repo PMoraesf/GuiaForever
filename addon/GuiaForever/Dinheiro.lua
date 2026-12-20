@@ -1073,18 +1073,24 @@ function Din.Revendas(por, menor)
                             e.ate = math.min(math.max(1, math.floor(max / pac)), math.floor(ouro * Din.REVENDA_OURO / e.precoPacote))
                         end
                         e.estado = boaAgora and boaNormal and "compre" or boaAgora and "anuncie" or "espere"
+                        e.vendeDia = max      -- quantos voce vende por dia (metade das vendas certas, ate o teto)
                     end
                 end
             end
-            -- Lucro por dia (Davi, 19/12): saem por dia vezes a sobra de cada um. Mostra qual rende mais no total.
-            if e.sobra and e.saida then e.lucroDia = e.sobra * e.saida end
+            -- Lucro por dia (Davi, 19/12): a sobra vezes o que VOCE vende num dia, nao o Leilao inteiro.
+            -- Comprando: o que a linha manda comprar (ja conta a concorrencia e o seu dinheiro).
+            -- Anunciando o que tem: o que tem, ate o que sai para voce num dia. Esperando ou medindo: nada.
+            local un = nil
+            if e.sobra and e.estado == "compre" and e.ate and e.ate >= 1 then un = e.pacote and e.ate * e.pacote or e.ate
+            elseif e.sobra and e.estado == "anuncie" and e.tem > 0 and e.vendeDia then un = math.min(e.tem, e.vendeDia) end
+            if un and un > 0 then e.lucroDia = e.sobra * un end
             if e.estado then e.loja = Din.TipoLoja(id); lista[#lista + 1] = e end
         end
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
     local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
-    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucroDia") and por or "lucro"
-    local outra = col == "saida" and "lucro" or "saida"
+    local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucro" or por == "lucroDia") and por or "lucroDia"
+    local outra = col == "lucroDia" and "lucro" or "lucroDia"
     table.sort(lista, function(a, b)
         if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
         if por == "loja" and (a.loja or "~") ~= (b.loja or "~") then      -- junta o que se compra no mesmo lugar
