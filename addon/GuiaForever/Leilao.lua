@@ -1652,6 +1652,8 @@ local function criarLinha(E)
         local d = self.dados
         if not d or not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        -- A linha ja traz a dica dela: o bloco do Guia dos itens da bolsa nao entra por cima (ficava repetido).
+        GameTooltip.guiaSemDica = d.dica and true or nil
         if d.bolsa then
             pcall(GameTooltip.SetBagItem, GameTooltip, d.bolsa, d.espaco)
         elseif d.itemID then
@@ -1659,9 +1661,11 @@ local function criarLinha(E)
         else
             GameTooltip:AddLine(d.titulo or "", 1, 0.82, 0.35)
         end
+        GameTooltip.guiaSemDica = nil
         if d.dica then
             GameTooltip:AddLine(" ")
-            for _, l in ipairs(d.dica) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+            GameTooltip:AddLine("Guia Forever", 0.79, 0.65, 0.35)
+            L.EscreverDica(GameTooltip, d.dica)
         end
         GameTooltip:Show()
     end)
@@ -2198,29 +2202,45 @@ end
 local CHANCE_PONTO = { laranja = "sempre dá 1 ponto", amarela = "quase sempre dá 1 ponto", verde = "às vezes dá 1 ponto" }
 local CHANCE_TEXTO = { laranja = "ganha ponto sempre", amarela = "quase sempre ganha ponto", verde = "às vezes ganha ponto" }
 
+-- Dica da receita em pares (rotulo a esquerda, numero a direita), como a dica da Revenda (Pablo, 20/12: "essas janelas
+-- estao baguncadas"). Uma entrada { a, b } vira linha dupla; texto solto vira frase.
+local CHANCE_CURTA = { laranja = "sempre", amarela = "quase sempre", verde = "às vezes" }
 local function dicaReceita(x)
     local Din = ns.Dinheiro
     local t = {}
     for _, m in ipairs(x.mats or {}) do
-        t[#t + 1] = m.n .. "x " .. (Din.NomeItem(m.id) or "?") .. "  " .. CINZA .. (m.onde == "loja" and "no vendedor, " or "no Leilão, ")
-            .. moedas((m.cada or 0) * m.n) .. "|r" .. (m.tem > 0 and (VERDE .. "  você tem " .. m.tem .. "|r") or "")
+        t[#t + 1] = { m.n .. "×  " .. (Din.NomeItem(m.id) or "?") .. (m.tem > 0 and (VERDE .. "  tem " .. m.tem .. "|r") or ""),
+            moedas((m.cada or 0) * m.n) .. CINZA .. (m.onde == "loja" and "  vendedor" or "  Leilão") .. "|r" }
     end
     t[#t + 1] = " "
-    if x.cor and CHANCE_TEXTO[x.cor] then t[#t + 1] = (CORES_RECEITA[x.cor] or "") .. "Hoje esta receita " .. CHANCE_TEXTO[x.cor] .. ".|r" end
-    t[#t + 1] = "Custo dos materiais: " .. moedas(x.custo)
+    t[#t + 1] = { "Custo dos materiais", moedas(x.custo) }
+    local duvida = x.revenda > 0 and x.vendeLeilao and not x.vendaCerta
     if x.revenda > 0 then
-        local duvida = x.vendeLeilao and not x.vendaCerta
-        t[#t + 1] = (duvida and "Se vender, você recupera " or "Você recupera ") .. moedas(x.revenda) .. " vendendo o que fizer " .. (x.vendeLeilao and "no Leilão." or "ao comerciante.")
-        if duvida then
-            t[#t + 1] = AMARELO .. (Din.BoaSaida(x.r.item) and "Ainda não sei se esta peça vende rápido. Faça uma ou duas e veja se sai antes de fazer mais.|r"
-                or "Esta peça quase não vende. Faça só para subir a profissão.|r")
-        elseif x.revenda >= x.custo then t[#t + 1] = VERDE .. "A venda paga todo o material, então subir assim sai de graça.|r" end
+        t[#t + 1] = { duvida and "Se vender, volta" or "Volta na venda", moedas(x.revenda) .. CINZA .. (x.vendeLeilao and "  Leilão" or "  comerciante") .. "|r" }
     end
     local e = x.vendeLeilao and x.vendaCerta and x.r and Din.SaidaEquip(x.r.item)
-    if e then t[#t + 1] = CINZA .. "Vendem uns " .. math.floor(e.porDia + 0.5) .. " por dia no Leilão.|r" end
-    if x.aprender > 0 then t[#t + 1] = AMARELO .. "Aprenda no instrutor: " .. moedas(x.aprender) .. "|r" end
-    if x.pode and x.pode > 0 then t[#t + 1] = VERDE .. "Dá para fazer " .. x.pode .. " agora.|r" end
+    if e then t[#t + 1] = { "Saem/dia no Leilão", tostring(math.floor(e.porDia + 0.5)) } end
+    if x.cor and CHANCE_CURTA[x.cor] then t[#t + 1] = { "Ponto na profissão", (CORES_RECEITA[x.cor] or "") .. CHANCE_CURTA[x.cor] .. "|r" } end
+    if x.aprender > 0 then t[#t + 1] = { "Aprender no instrutor", AMARELO .. moedas(x.aprender) .. "|r" } end
+    if x.pode and x.pode > 0 then t[#t + 1] = { "Dá para fazer agora", VERDE .. x.pode .. "|r" } end
+    if duvida then
+        t[#t + 1] = " "
+        t[#t + 1] = AMARELO .. (Din.BoaSaida(x.r.item) and "Ainda não sei se esta peça vende rápido. Faça uma ou duas e veja se sai antes de fazer mais.|r"
+            or "Esta peça quase não vende. Faça só para subir a profissão.|r")
+    elseif x.revenda > 0 and x.revenda >= x.custo then
+        t[#t + 1] = " "
+        t[#t + 1] = VERDE .. "A venda paga todo o material, então subir assim sai de graça.|r"
+    end
     return t
+end
+
+-- Escreve uma lista de dica na GameTooltip: pares alinhados e frases.
+function L.EscreverDica(tt, dica)
+    for _, l in ipairs(dica or {}) do
+        if type(l) == "table" then
+            if tt.AddDoubleLine then tt:AddDoubleLine(l[1], l[2], 0.66, 0.64, 0.60, 1, 1, 1) else tt:AddLine(l[1] .. "  " .. l[2], 1, 1, 1) end
+        else tt:AddLine(l, 1, 1, 1, true) end
+    end
 end
 
 -- Materiais em poucas palavras: "4 Peça de Magitrama + 2".
@@ -2990,7 +3010,7 @@ function L.MostrarACair()
         end)
     end
     local r = L.ACair()
-    f.texto:SetText(r.n > 0 and ("Vai cair: " .. moedas(r.total)) or "")
+    f.texto:SetText(r.n > 0 and ("Ainda a caminho: " .. moedas(r.total)) or "")   -- vendido, sem chegar ao correio (Pablo, 20/12: o "Vai cair" parecia brigar com o "Hoje voce ganhou")
 end
 
 -- Salario do dia (ideia do Davi): o dinheiro das vendas do Leilao, contado quando entra na bolsa vindo do correio.
@@ -3075,8 +3095,13 @@ do
             dica[#dica + 1] = "|cffd4aa55Em 7 dias:|r " .. moedas(r.semana)
         end
         dica[#dica + 1] = "|cff9d9d9dÉ o que entrou das vendas do Leilão, contado quando você pega no correio. O que você gastou comprando não é descontado.|r"
-        return { icone = "Interface\\Icons\\INV_Misc_Coin_02", nome = "Hoje você ganhou", sub = "7 dias: " .. moedas(r.semana),
-            valor = "|cff73d973" .. moedas(r.hoje) .. "|r", valor2 = "em vendas", dica = dica }
+        -- "Ja entrou" (pegou no correio) e "a caminho" (vendido, ainda nao chegou) lado a lado, para nao parecerem a mesma conta.
+        local okC, ac = pcall(L.ACair)
+        local caminho = okC and ac and ac.n > 0 and ac.total or 0
+        if caminho > 0 then dica[#dica + 1] = "|cffd4aa55Ainda a caminho:|r " .. moedas(caminho) .. " |cff9d9d9d(já vendido, ainda não chegou ao correio)|r" end
+        return { icone = "Interface\\Icons\\INV_Misc_Coin_02", nome = "Já entrou hoje",
+            sub = caminho > 0 and ("+ " .. moedas(caminho) .. " a caminho") or ("7 dias: " .. moedas(r.semana)),
+            valor = "|cff73d973" .. moedas(r.hoje) .. "|r", valor2 = "pego no correio", dica = dica }
     end
     function S.Engatar()
         if S.engatado or type(hooksecurefunc) ~= "function" then return end
@@ -3147,7 +3172,7 @@ local function abaAnuncios()
         for _, x in ipairs(lista) do if x.vendidos > 0 and x.chega and (not chegaMax or x.chega > chegaMax) then chegaMax = x.chega end end
         local r = L.ACair()
         if r.n > 0 then
-            destaque("Vai cair na sua conta", moedas(r.total), r.n .. (r.n == 1 and " venda" or " vendas") .. ", a última\nem " .. r.daqui(r.ultima), 0.4, 1, 0.45)
+            destaque("Ainda a caminho do correio", moedas(r.total), r.n .. (r.n == 1 and " venda" or " vendas") .. ", a última\nem " .. r.daqui(r.ultima), 0.4, 1, 0.45)
         else destaque("Boa notícia", #vendidos .. (#vendidos == 1 and " item vendido" or " itens vendidos"),
             (textoChega(chegaMax):gsub("^o dinheiro ", ""):gsub(" em ", "\nem ", 1)), 0.4, 1, 0.45) end
     elseif nAnunciados > 0 then

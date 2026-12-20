@@ -141,7 +141,22 @@ function H.Chat(msg)
         padraoVendido = "^" .. ERR_AUCTION_SOLD_S:gsub("([%%%(%)%.%[%]%*%+%-%?%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
     end
     local nome = string.match(msg, padraoVendido)
-    if nome then H.Anotar(nome, agora(), CHAT) end
+    if nome then H.Anotar(nome, agora(), CHAT); pcall(H.SomVenda) end
+end
+
+-- Som de moedas a cada venda no Leilao (Pablo, 20/12). Varias vendas juntas tocam uma vez so.
+local ultimoSom = 0
+function H.SomVenda()
+    if not PlaySound or (ns.Ligado and not ns.Ligado("venda_som")) then return end
+    local t = GetTime and GetTime() or 0
+    if t - ultimoSom < 1.5 then return end
+    ultimoSom = t
+    local moeda = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120
+    pcall(PlaySound, moeda, "Master")
+    if C_Timer then
+        C_Timer.After(0.14, function() pcall(PlaySound, moeda, "Master") end)
+        C_Timer.After(0.30, function() pcall(PlaySound, (SOUNDKIT and SOUNDKIT.UI_BONUS_LOOT_ROLL_END) or 31581, "Master") end)
+    end
 end
 
 -- Cartas de venda: o jogo diz o prazo com fracao de dia; a venda foi 1 hora antes de a carta chegar.

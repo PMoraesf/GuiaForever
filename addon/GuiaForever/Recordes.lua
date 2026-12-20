@@ -9,8 +9,8 @@ ns.Recordes = R
 
 local CLASSE_MATERIAL = 7      -- materiais de profissao (tecido, minerio, couro, erva, po...)
 local MAX_LINHAS = 8
-local LARGURA = 300
-local ALT_LINHA = 34
+local LARGURA = 380
+local ALT_LINHA = 40
 
 local function moedas(c) return ns.Dinheiro and ns.Dinheiro.Moedas(c) or tostring(c) end
 
@@ -192,49 +192,25 @@ end
 ------------------------------------------------------------------------
 local janela, linhas
 
+-- Desenho igual ao da Revenda (Pablo, 20/12: "design feio e nada parecido com os outros"): moldura do Visual,
+-- linhas com icone de aro, numeros a direita e o historico em colunas.
+local HIST_MAX = 10
 local function criar()
-    local E = ns.Janela and ns.Janela.estilo
-    if not E then return end
-    janela = CreateFrame("Frame", "MagoGuiaRecordes", UIParent)
-    if ns.Janela and ns.Janela.FecharNoEsc then ns.Janela.FecharNoEsc("MagoGuiaRecordes") end
-    janela:SetWidth(LARGURA)
-    janela:SetPoint("LEFT", UIParent, "LEFT", 24, 60)
-    janela:SetFrameStrata("HIGH")
-    janela:SetClampedToScreen(true)
-    janela:SetMovable(true)
-    janela:EnableMouse(true)
+    local V = ns.Visual
+    if not (V and V.Janela) then return end
+    janela = V.Janela("MagoGuiaRecordes", LARGURA, 200, "Em alta no Leilão", "Interface\\Icons\\INV_Misc_Coin_17")
+    janela:Hide()
     janela:RegisterForDrag("LeftButton")
     janela:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    if janela.cab then janela.cab:EnableMouse(false) end   -- arrasta pela janela toda, guardando o lugar de dentro e de fora do Leilao
     ns.Janela.Arrastavel(janela, function()
         local ah = _G.AuctionHouseFrame
         return ah and ah:IsShown() and "alta_leilao" or "alta"
     end)
-    janela:Hide()
-    local fundo = janela:CreateTexture(nil, "BACKGROUND", nil, 1)
-    fundo:SetAllPoints()
-    E.degrade(fundo, E.FUNDO_CIMA, E.FUNDO_BAIXO)
-    E.moldura(janela, 1, 0.78, 0.25, 1)
-    local brilho = janela:CreateTexture(nil, "BACKGROUND", nil, 2)
-    brilho:SetPoint("TOPLEFT", 1, -1)
-    brilho:SetPoint("TOPRIGHT", -1, -1)
-    brilho:SetHeight(34)
-    E.cor(brilho, 1, 0.78, 0.25, 0.10)
-
-    local titulo = E.texto(janela, "GameFontNormal", nil, 1, 0.78, 0.25)
-    titulo:SetPoint("TOPLEFT", 12, -10)
-    titulo:SetText("Em alta no Leilão")
-    janela.idade = E.texto(janela, "GameFontDisableSmall", nil)
-    janela.idade:SetPoint("TOPRIGHT", -30, -12)
-    local fechar = CreateFrame("Button", nil, janela, "UIPanelCloseButton")
-    fechar:SetSize(22, 22)
-    fechar:SetPoint("TOPRIGHT", -3, -3)
-    fechar:SetScript("OnClick", function()
-        -- Fechou no X: fica fechada ate aparecer um item NOVO em alta (antes reabria a cada preco que chegava).
-        janela.fechadaCom = {}
-        for _, b in ipairs(linhas or {}) do if b.id then janela.fechadaCom[b.id] = true end end
-        janela.pedido = nil; janela:Hide()
-    end)
-    -- Aberto na tela: refaz a cada 30 s (o "min atrás" anda e os precos novos entram sem fechar e abrir).
+    janela:SetScript("OnHide", function() janela.pedido = nil end)
+    janela.idade = V.Texto(janela.cab or janela, "Legenda", V.cor.legenda, "RIGHT")
+    janela.idade:SetPoint("RIGHT", janela.cab or janela, "RIGHT", -34, 0)
+    -- Aberto na tela: refaz a cada 30 s (o "ha quanto" anda e os precos novos entram sem fechar e abrir).
     if C_Timer and C_Timer.NewTicker then
         C_Timer.NewTicker(30, function()
             if janela and janela:IsShown() then pcall(R.Mostrar, false) end
@@ -244,26 +220,21 @@ local function criar()
     linhas = {}
     for k = 1, MAX_LINHAS do
         local b = CreateFrame("Button", nil, janela)
-        b:SetSize(LARGURA - 20, ALT_LINHA)
-        b:SetPoint("TOPLEFT", 10, -36 - (k - 1) * ALT_LINHA)
-        local hl = b:CreateTexture(nil, "HIGHLIGHT")
-        hl:SetAllPoints()
-        E.cor(hl, 1, 0.85, 0.4, 0.08)
-        b.icone = b:CreateTexture(nil, "ARTWORK")
-        b.icone:SetSize(26, 26)
-        b.icone:SetPoint("LEFT", 2, 0)
-        b.icone:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        b.nome = E.texto(b, "GameFontHighlightSmall", 170)
-        b.nome:SetPoint("TOPLEFT", b.icone, "TOPRIGHT", 8, -1)
-        if b.nome.SetWordWrap then b.nome:SetWordWrap(false) end
-        b.sub = E.texto(b, "GameFontDisableSmall", 180)
-        b.sub:SetPoint("BOTTOMLEFT", b.icone, "BOTTOMRIGHT", 8, 1)
-        b.valor = E.texto(b, "GameFontHighlightSmall", 90)
-        b.valor:SetPoint("TOPRIGHT", -4, -4)
-        b.valor:SetJustifyH("RIGHT")
-        b.valor2 = E.texto(b, "GameFontDisableSmall", 90)
-        b.valor2:SetPoint("BOTTOMRIGHT", -4, 4)
-        b.valor2:SetJustifyH("RIGHT")
+        b:SetSize(LARGURA - 24, ALT_LINHA)
+        b:SetPoint("TOPLEFT", 12, -40 - (k - 1) * ALT_LINHA)
+        local z = b:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); V.Pintar(z, V.cor.zebra); z:SetShown(k % 2 == 0)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); V.Pintar(hl, { 1, 1, 1, 0.06 })
+        b.ic = V.Icone(b, 26)
+        b.ic.aro:SetPoint("LEFT", 6, 0)
+        b.nome = V.Texto(b, "Corpo")
+        b.nome:SetPoint("TOPLEFT", b.ic.aro, "TOPRIGHT", 8, 0)
+        b.nome:SetPoint("RIGHT", b, "RIGHT", -100, 0)
+        b.sub = V.Texto(b, "Apoio", V.cor.apoio)
+        b.sub:SetPoint("BOTTOMLEFT", b.ic.aro, "BOTTOMRIGHT", 8, 0)
+        b.valor = V.Texto(b, "Numero", V.cor.texto, "RIGHT")
+        b.valor:SetPoint("TOPRIGHT", -8, -5)
+        b.valor2 = V.Texto(b, "Apoio", V.cor.fazer, "RIGHT")
+        b.valor2:SetPoint("BOTTOMRIGHT", -8, 5)
         b:SetScript("OnEnter", function(self)
             if not self.id then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -274,7 +245,22 @@ local function criar()
         b:Hide()
         linhas[k] = b
     end
-    janela.rodape = E.texto(janela, "GameFontDisableSmall", LARGURA - 24)
+    janela.resumo = V.Texto(janela, "Apoio", V.cor.apoio)
+    if janela.resumo.SetWordWrap then janela.resumo:SetWordWrap(true) end
+    janela.resumo:SetWidth(LARGURA - 32)
+    janela.hTit = V.Texto(janela, "Legenda", V.cor.rotulo)
+    janela.hTit:SetText("ALTAS DAS ÚLTIMAS 24 H")
+    janela.hist = {}
+    for k = 1, HIST_MAX do
+        local h = {}
+        h.nome = V.Texto(janela, "Apoio", V.cor.texto)
+        h.nome:SetWidth(LARGURA - 200)
+        h.preco = V.Texto(janela, "Apoio", V.cor.texto, "RIGHT")
+        h.subiu = V.Texto(janela, "Apoio", V.cor.atencao, "RIGHT")
+        h.ha = V.Texto(janela, "Legenda", V.cor.legenda, "RIGHT")
+        janela.hist[k] = h
+    end
+    janela.rodape:SetText("Passe o mouse num item para ver a dica  ·  /guia recordes")
 end
 
 -- "Temperos Suaves subiram", "Couro Leve subiu": o verbo acompanha o nome do item.
@@ -423,6 +409,8 @@ function R.Mostrar(forcar)
     if ns.Ligado and ns.Ligado("acoes") then pcall(R.MostrarAcao, false) end
     if not ns.Ligado or ns.Ligado("alta_aviso") then pcall(R.AvisarAltas, lista) end
     if not forcar and ns.Ligado and not ns.Ligado("alta_painel") then janela:Hide() return end
+    -- Nao abre sozinha (Pablo, 20/12: "ta abrindo toda hora"). O aviso de alta continua; a janela so atualiza se ja estiver aberta.
+    if not forcar and not janela:IsShown() then return end
     if #lista == 0 and not forcar then janela:Hide() return end
     if janela.fechadaCom and not forcar then
         local novo = false
@@ -431,46 +419,62 @@ function R.Mostrar(forcar)
         janela.fechadaCom = nil
     end
     if forcar then janela.fechadaCom = nil end
-    local Din = ns.Dinheiro
+    local Din, V = ns.Dinheiro, ns.Visual
     local total = 0
     for k = 1, MAX_LINHAS do
         local b, x = linhas[k], lista[k]
         b.id = x and x.id
         if x then
-            local okI, icone = pcall(C_Item.GetItemIconByID, x.id)
-            b.icone:SetTexture(okI and icone or 134400)
-            b.nome:SetText((Din.NomeItem(x.id) or ("item " .. x.id)) .. (x.tem > 1 and ("|cff9a9aa2  (" .. x.tem .. ")|r") or ""))
+            pcall(b.ic.Item, b.ic, x.id)
+            b.nome:SetText((Din.NomeItem(x.id) or ("item " .. x.id)) .. (x.tem > 1 and (V.hex(V.cor.apoio) .. "  ×" .. x.tem .. "|r") or ""))
             local subiu = math.floor((x.preco / x.base - 1) * 100 + 0.5)
-            b.sub:SetText("|cffffc740Subiu " .. subiu .. "%|r, normal " .. moedas(x.base))
+            b.sub:SetText(V.hex(V.cor.atencao) .. "subiu " .. subiu .. "%|r  ·  normal " .. moedas(x.base))
             b.valor:SetText(moedas(x.preco))
             local recebe = math.floor(x.preco * x.tem * 0.95)
             total = total + recebe
-            b.valor2:SetText("|cff66ff66recebe " .. moedas(recebe) .. "|r")
+            b.valor2:SetText("recebe " .. moedas(recebe))
             b:Show()
         else
             b:Hide()
         end
     end
     local n = math.min(MAX_LINHAS, #lista)
-    local y = -36 - n * ALT_LINHA - 6
+    local y = -40 - n * ALT_LINHA - 10
     local rod
     if #lista == 0 then
         rod = "Nada em alta agora. Eu aviso quando algum material seu subir."
     else
-        rod = "É uma boa hora para vender." .. (#lista > 1 and (" Com tudo, você recebe |cff66ff66" .. moedas(total) .. "|r.") or "")
+        rod = "É uma boa hora para vender." .. (#lista > 1 and (" Com tudo, você recebe " .. V.hex(V.cor.fazer) .. moedas(total) .. "|r.") or "")
     end
+    janela.resumo:ClearAllPoints()
+    janela.resumo:SetPoint("TOPLEFT", 16, y)
+    janela.resumo:SetText(rod)
+    local okR, hr = pcall(janela.resumo.GetStringHeight, janela.resumo)
+    y = y - ((okR and type(hr) == "number" and hr > 0) and hr or 14) - 14
     local agoraEm = {}
     for _, x in ipairs(lista) do agoraEm[x.id] = true end
     local hist = R.Historico(agoraEm)
+    janela.hTit:SetShown(#hist > 0)
     if #hist > 0 then
-        rod = rod .. "\n\n|cffffc740Altas das últimas 24 h:|r"
-        for _, e in ipairs(hist) do
+        janela.hTit:ClearAllPoints(); janela.hTit:SetPoint("TOPLEFT", 16, y)
+        y = y - 18
+        rod = rod .. "\n\nAltas das últimas 24 h:"
+    end
+    for k = 1, HIST_MAX do
+        local h, e = janela.hist[k], hist[k]
+        local vis = e ~= nil
+        for _, fs in pairs(h) do fs:SetShown(vis) end
+        if e then
             local subiu = (e.base and e.base > 0) and math.floor((e.preco / e.base - 1) * 100 + 0.5) or nil
-            rod = rod .. "\n" .. (Din.NomeItem(e.id) or ("item " .. e.id)) .. "  " .. moedas(e.preco)
-                .. (subiu and ("  |cffffc740+" .. subiu .. "%|r") or "") .. "  |cff9a9aa2" .. haQuanto(e.t) .. "|r"
+            local nome = Din.NomeItem(e.id) or ("item " .. e.id)
+            h.nome:ClearAllPoints(); h.nome:SetPoint("TOPLEFT", 16, y); h.nome:SetText(nome)
+            h.ha:ClearAllPoints(); h.ha:SetPoint("TOPRIGHT", -16, y); h.ha:SetText(haQuanto(e.t))
+            h.subiu:ClearAllPoints(); h.subiu:SetPoint("TOPRIGHT", -76, y); h.subiu:SetText(subiu and ("+" .. subiu .. "%") or "")
+            h.preco:ClearAllPoints(); h.preco:SetPoint("TOPRIGHT", -126, y); h.preco:SetText(moedas(e.preco))
+            rod = rod .. "\n" .. nome .. "  " .. moedas(e.preco) .. (subiu and ("  +" .. subiu .. "%") or "") .. "  " .. haQuanto(e.t)
+            y = y - 18
         end
     end
-    janela.rodape:SetText(rod)
     -- Vazia (nada em alta e nada nas ultimas 24 h): mostra o recado e some sozinha, sem ficar parada na tela.
     if #lista == 0 and #hist == 0 and C_Timer then
         janela.vaziaDesde = janela.vaziaDesde or GetTime()
@@ -485,10 +489,7 @@ function R.Mostrar(forcar)
         janela.vaziaDesde = nil
     end
     R._ultimoRodape = rod
-    janela.rodape:ClearAllPoints()
-    janela.rodape:SetPoint("TOPLEFT", 12, y)
-    local okH, h = pcall(janela.rodape.GetStringHeight, janela.rodape)
-    janela:SetHeight(-y + ((okH and type(h) == "number" and h) or 24) + 12)
+    janela:SetHeight(-y + 30)
     -- Idade do preco mais novo: o arquivo do robo ou o que um amigo viu no Leilao (o que for mais novo).
     local P = _G.MagoGuiaPrecos
     local quando, quem = P and P.tempo, nil

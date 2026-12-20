@@ -52,6 +52,7 @@ O.GRUPOS = {
         { chave = "precos_grupo", nome = "Trocar preços com o grupo", dica = "Quando você ou um amigo do grupo com o Guia abre o Leilão, os preços vistos vão para todos. Cada um fica com o mais novo." },
         { chave = "precos_todos", nome = "Trocar preços com todos do Guia", dica = "Um canal escondido junta todo mundo do seu reino que tem o Guia, mesmo fora do grupo. Quem abre o Leilão manda os preços para todos. Quem entra no jogo recebe os mais novos." },
         { chave = "compra_aviso", nome = "Barato ou caro na compra", dica = "Na tela de compra do Leilão, diz se o preço está abaixo ou acima do normal dos últimos dias. Em receitas e equipamentos, mostra o menor e o maior preço já vistos." },
+        { chave = "venda_som", nome = "Som quando vender no Leilão", dica = "Toca um som de moedas cada vez que alguém compra um anúncio seu." },
         { chave = "anuncios", nome = "Meus anúncios", tambem = "mercado", dica = "Acompanha o que você anunciou e avisa quando alguém anuncia o mesmo item mais barato. Também anota o que voltou sem vender." },
         { chave = "banco", nome = "Guarde no banco", dica = "Diz para guardar quando o preço está baixo num item que vende bem." },
         { chave = "lista_compras", nome = "Lista de compras no Leilão", dica = "No Leilão, o botão Lista de compras, em cima da janela, mostra ao lado dela os materiais que faltam para subir as suas profissões até o limite de agora. Primeiro clique mostra o preço de agora; o segundo compra pelo total mostrado. Abre também com /guia compras." },

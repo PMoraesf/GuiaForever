@@ -3621,7 +3621,10 @@ function It.BarraCores(recipeInfo)
     if not guiaCores then
         local f = CreateFrame("Frame", nil, form)
         f:SetSize(260, 30)
-        f:SetPoint("TOPRIGHT", form, "TOPRIGHT", -14, -12)
+        -- Embaixo do nome da receita, no espaco livre antes de "Reagentes" (Pablo, 20/12: em cima, cobria o nome e a estrela).
+        local nomeR = form.OutputText
+        if nomeR and nomeR.GetObjectType then f:SetPoint("TOPLEFT", nomeR, "BOTTOMLEFT", 0, -6)
+        else f:SetPoint("TOPRIGHT", form, "TOPRIGHT", -14, -48) end
         f.partes, f.nums = {}, {}
         for i = 1, 4 do
             local t = f:CreateTexture(nil, "ARTWORK")
