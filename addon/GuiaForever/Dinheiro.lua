@@ -1082,11 +1082,12 @@ function Din.Revendas(por, menor)
             -- (Davi, 19/12: ordenou pela Fila e ficou fora de ordem, porque a tela mostrava o visto e a ordem usava o do robo).
             local LL = ns.Leilao
             local visto = LL and LL.AVendaAgora and LL.AVendaAgora(id)
+            -- O que vale, do mais novo para o mais velho: a lista do Leilao aberto (igual a coluna Disponiveis do jogo),
+            -- depois o que voce viu ao clicar no item, depois a foto do robo com todos os anuncios.
             local fila = e.perto
             local naLista = LL and LL.AVendaNaLista and LL.AVendaNaLista(id)
-            if naLista then e.anunciados = naLista end
-            if visto then e.anunciados, fila = math.max(visto, naLista or 0), visto
-            elseif g.anunciadosTodos then e.anunciados = math.max(g.anunciadosTodos, e.anunciados or 0) end
+            if visto then fila = visto end
+            e.anunciados = naLista or visto or g.anunciadosTodos or e.anunciados
             if e.saida and fila then e.fila = e.saida > 0 and math.floor(fila / e.saida * 10 + 0.5) / 10 or (fila > 0 and 999 or 0) end
             if boaAgora or boaNormal then
                 if not g.giro then
