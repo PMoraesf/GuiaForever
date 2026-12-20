@@ -1620,8 +1620,9 @@ do
     function F.EntradasMissoes(lista)
         local e, prontas, grupos, zonas, cinzas = {}, {}, {}, {}, {}
         for _, m in ipairs(lista) do
-            if m.estado == "cinza" then cinzas[#cinzas + 1] = m
-            elseif m.pronta then prontas[#prontas + 1] = m
+            -- Missao marcada aparece sempre no seu lugar, mesmo cinza (Pablo, 20/12: "Em busca de materiais" sumia
+            -- dentro da secao fechada de sem experiencia). A cinza so ganha a palavra "sem experiência" a direita.
+            if m.pronta then prontas[#prontas + 1] = m
             else
                 local z = m.zona or "Outras"
                 if not grupos[z] then grupos[z] = { nome = z, l = {} }; zonas[#zonas + 1] = grupos[z] end
@@ -1654,7 +1655,6 @@ do
         end
         if #prontas > 0 then grupo("Prontas para entregar", prontas, false) end
         for _, g in ipairs(zonas) do table.sort(g.l, porPerto); grupo(g.nome, g.l, g.aqui) end
-        if #cinzas > 0 then grupo(CINZA, cinzas, false, true) end
         return e
     end
 
@@ -1749,11 +1749,11 @@ do
         -- Missao ativa: destaque leve e parado (Pablo, 20/12: o pulso ficou feio).
         b.marca = b:CreateTexture(nil, "BACKGROUND"); b.marca:SetAllPoints(); b.marca:SetColorTexture(1, 1, 1, 1)
         if b.marca.SetGradient and CreateColor then
-            pcall(b.marca.SetGradient, b.marca, "HORIZONTAL", CreateColor(1, 0.8, 0.35, 0.16), CreateColor(1, 0.8, 0.35, 0))
+            pcall(b.marca.SetGradient, b.marca, "HORIZONTAL", CreateColor(1, 0.78, 0.3, 0.34), CreateColor(1, 0.78, 0.3, 0.06))
         else b.marca:SetColorTexture(1, 0.8, 0.35, 0.08) end
         b.pulso = { Play = function() end, Stop = function() end, IsPlaying = function() return true end }
-        b.traco = b:CreateTexture(nil, "ARTWORK"); b.traco:SetPoint("TOPLEFT"); b.traco:SetPoint("BOTTOMLEFT"); b.traco:SetWidth(2)
-        v.Pintar(b.traco, v.cor.moldura)
+        b.traco = b:CreateTexture(nil, "ARTWORK"); b.traco:SetPoint("TOPLEFT"); b.traco:SetPoint("BOTTOMLEFT"); b.traco:SetWidth(3)
+        v.Pintar(b.traco, { 1, 0.78, 0.3, 1 })
         b.linha = b:CreateTexture(nil, "ARTWORK"); b.linha:SetPoint("BOTTOMLEFT", 0, 0); b.linha:SetPoint("BOTTOMRIGHT", 0, 0); b.linha:SetHeight(1)
         v.Pintar(b.linha, { 0.82, 0.66, 0.33, 0.25 })
         b.esq = v.Texto(b, "Corpo")
@@ -1810,11 +1810,11 @@ do
             b.marca:SetShown(seg); b.traco:SetShown(seg)
             if seg then if not b.pulso:IsPlaying() then b.pulso:Play() end else b.pulso:Stop() end
             b.bola:SetTexture(m.pronta and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\IncompleteQuestIcon")
-            b.bola:SetDesaturated(m.estado == "cinza")
+            b.bola:SetDesaturated(m.estado == "cinza" and not m.pronta)
             b.bola:ClearAllPoints(); b.bola:SetPoint("TOPLEFT", 2, -3); b.bola:Show()
             -- Linha de cima: nome e, a direita, o nivel na cor da dificuldade (a palavra so quando pede cuidado).
             -- A direita so aparece aviso quando a missao pede cuidado (o nivel fica na dica do mouse).
-            local aviso = (m.palavra == "difícil" or m.palavra == "muito difícil") and m.palavra or ""
+            local aviso = (m.palavra == "difícil" or m.palavra == "muito difícil" or m.estado == "cinza") and m.palavra or ""
             local folga = m.item and -34 or -4
             fonte(b.dir, "Legenda", m.cor); b.dir:SetPoint("TOPRIGHT", folga, -5); b.dir:SetText(aviso)
             fonte(b.esq, "Corpo", seg and v.cor.titulo or (m.estado == "cinza" and v.cor.apoio or v.cor.texto))
