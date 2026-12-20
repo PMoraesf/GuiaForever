@@ -1177,7 +1177,9 @@ local function receitasQueFaltam()
 end
 R.ReceitasQueFaltam = receitasQueFaltam
 
-R.REV_LARGO = 380      -- quanto a janela cresce na Revenda, para caber as colunas (Pablo, 19/12: sem buraco no meio)
+R.REV_LARGO = 380      -- quanto a janela cresce na Revenda com todas as colunas (botao Ver colunas)
+R.REV_CURTA = 60       -- quanto cresce na Revenda enxuta (Pablo, 19/12: "o design ta horrivel": item, o que fazer, Lucro/dia)
+R.revColunas = false   -- as colunas do Davi (Sobra, A venda, Saem/dia, Fila, Lucro) ficam no botao e na dica do item
 R.revPor = "lucroDia"  -- a Revenda abre pelo que rende mais por dia: o melhor fica no topo (Pablo, 19/12)
 -- Lista Revenda: cada linha diz o que fazer. Sem aviso na tela: so aparece quando a pessoa abre.
 function R.ListaRevenda()
@@ -1236,9 +1238,17 @@ function R.ListaRevenda()
             l.dica = "O Guia precisa de 3 dias de vendas medidas para dizer se vale comprar."
         end
         l.lucroDia = e.lucroDia      -- Davi (19/12): sobra x o que voce vende num dia (conta em Din.Revendas)
+        l.sobra = l.preco
+        -- Lista enxuta: a mesma ordem da linha, mais curta (cabe sem as colunas).
+        if e.estado == "compre" and e.ate >= 1 then
+            l.curta = (e.pacote and (e.ate .. (e.ate == 1 and " pacote de " or " pacotes de ") .. e.pacote .. " a " .. moedas(e.precoPacote))
+                or ("Compre " .. e.ate .. " a " .. moedas(e.custo))) .. " · venda a " .. moedas(e.venda)
+            l.acao = (e.pacote and ("Compre até " .. e.ate .. (e.ate == 1 and " pacote" or " pacotes") .. " de " .. e.pacote .. " por " .. moedas(e.precoPacote))
+                or ("Compre até " .. e.ate .. " por " .. moedas(e.custo))) .. " no comerciante e anuncie no Leilão a " .. moedas(e.venda) .. " cada."
+        end
         -- De quando e o preco: bolinha verde = visto por voce; na dica, quem viu e ha quanto tempo.
         local _, deQuando, tipo = R.PrecoComFonte(e.id)
-        if tipo == "voce" then l.fonte = VERDE_BOLA .. " " .. l.fonte end
+        if tipo == "voce" then l.fonte = VERDE_BOLA .. " " .. l.fonte; if l.curta then l.curta = VERDE_BOLA .. " " .. l.curta end end
         if deQuando then l.dica = l.dica .. " Preço do Leilão: " .. deQuando .. "." end
         -- Quantos dias a fila leva para andar (Davi, 17/12): anunciados divididos pelos que saem por dia.
         if l.anunciados and l.saida and l.saida > 0 then
@@ -1431,7 +1441,7 @@ local function pintar()
             b.nome:SetTextColor(c[1], c[2], c[3])
             b.preco:SetText(l.preco and moedas(l.preco) or "")
             if b.preco.SetAlpha then b.preco:SetAlpha(l.apagado and 0.45 or 1) end
-            b.fonte:SetText(l.fonte or "")
+            b.fonte:SetText((l.revenda and not R.revColunas and l.curta) or l.fonte or "")
             b.saida:SetText(l.revenda and l.saida and tostring(l.saida) or "")
             b.dia:SetText(l.revenda and l.lucroDia and moedas(l.lucroDia) or "")
             b.anunc:SetText(l.revenda and l.anunciados and ((l.anuncVisto and (VERDE_BOLA .. " ") or "") .. l.anunciados .. (l.anuncMais and "+" or "")) or "")
@@ -1463,22 +1473,33 @@ local function pintar()
     local revenda = jpAba == "revenda"
     jpTitulo:SetText(revenda and "REVENDA" or "PREÇOS DO LEILÃO")
     jp.frase:SetShown(revenda)
-    local larg = JP_LARG + (revenda and R.REV_LARGO or 0)      -- a Revenda tem mais colunas
+    -- Revenda enxuta (padrao): item, o que fazer e Lucro/dia. Com "Ver colunas": a tabela do Davi.
+    local cheia = revenda and R.revColunas
+    local larg = JP_LARG + (cheia and R.REV_LARGO or revenda and R.REV_CURTA or 0)
     jp:SetWidth(larg)
     for k = 1, JP_LINHAS do
         local b = jpLinhas[k]
-        b.nome:SetWidth(revenda and 170 or 250)
+        b.nome:SetWidth(cheia and 170 or revenda and 150 or 250)
         b.fonte:ClearAllPoints()
-        b.fonte:SetPoint("LEFT", revenda and 202 or 282, 0)
+        b.fonte:SetPoint("LEFT", cheia and 202 or revenda and 180 or 282, 0)
         b:SetWidth(larg - 24)
-        b.fonte:SetWidth(larg - 24 - (revenda and (202 + 378) or (282 + 96)))
+        b.fonte:SetWidth(larg - 24 - (cheia and (202 + 378) or revenda and (180 + 104) or (282 + 96)))
         b.preco:ClearAllPoints()
-        b.preco:SetPoint("RIGHT", revenda and -310 or -2, 0)
-        b.preco:SetWidth(revenda and 60 or 90)
-        b.saida:SetShown(revenda); b.dia:SetShown(revenda); b.lucro:SetShown(revenda); b.anunc:SetShown(revenda); b.fila:SetShown(revenda)
+        b.preco:SetPoint("RIGHT", cheia and -310 or -2, 0)
+        b.preco:SetWidth(cheia and 60 or 90)
+        b.dia:ClearAllPoints()
+        b.dia:SetPoint("RIGHT", cheia and -128 or -26, 0)
+        b.dia:SetWidth(cheia and 64 or 76)
+        b.preco:SetShown(not revenda or cheia)
+        b.saida:SetShown(cheia); b.dia:SetShown(revenda); b.lucro:SetShown(cheia); b.anunc:SetShown(cheia); b.fila:SetShown(cheia)
         if not revenda then b.mapa:Hide() end
         local letra = _G[revenda and "GameFontHighlightSmall" or "GameFontDisableSmall"]
         if letra and b.fonte.SetFontObject then b.fonte:SetFontObject(letra) end
+    end
+    if jp.cartao then R.PintarCartao(revenda, larg) end
+    if jp.botaoColunas then
+        jp.botaoColunas:SetShown(revenda)
+        jp.botaoColunas:SetText(R.revColunas and "Menos colunas" or "Ver colunas")
     end
     for nome, b in pairs(jpAbas) do
         b:SetShown(not revenda)
@@ -1487,7 +1508,7 @@ local function pintar()
     local temRevenda = false
     if revenda then for _, l in ipairs(jpLista) do if l.lucro or l.saida then temRevenda = true; break end end end
     for col, h in pairs(R.revCab or {}) do
-        h:SetShown(temRevenda)
+        h:SetShown(temRevenda and (R.revColunas or col == "lucroDia" or col == "mapa"))
         h.txt:SetText(h.rotulo)
         if col == (R.revPor or "lucroDia") then h.txt:SetTextColor(1, 1, 1) else h.txt:SetTextColor(1, 0.82, 0.25) end
     end
@@ -1508,6 +1529,35 @@ local function pintar()
     end
 end
 R.PintarPrecos = pintar
+
+-- O melhor da Revenda agora: o verde que mais rende por dia, numa frase (Pablo, 19/12: "eu faco o que?").
+function R.MelhorRevenda(lista)
+    local melhor
+    for _, l in ipairs(lista or {}) do
+        if l.revenda == "compre" and l.acao and l.lucroDia and (not melhor or l.lucroDia > melhor.lucroDia) then melhor = l end
+    end
+    return melhor
+end
+
+function R.TextoCartao(l)
+    if not l then return "Faça isto agora", "Nada do comerciante dá lucro agora. Volte mais tarde ou veja os amarelos abaixo." end
+    return "Faça isto agora: " .. l.nome, l.acao .. " Rende uns " .. moedas(l.lucroDia) .. " por dia."
+end
+
+function R.PintarCartao(revenda, larg)
+    local c = jp and jp.cartao
+    if not c then return end
+    c:SetShown(revenda)
+    jp.frase:Hide()
+    if not revenda then return end
+    local l = R.MelhorRevenda(jpLista)
+    c.dado = l
+    local t, x = R.TextoCartao(l)
+    c.titulo:SetText(t); c.texto:SetText(x)
+    c.ic:SetShown(l and l.icone ~= nil or false)
+    if l and l.icone then c.ic:SetTexture(l.icone) end
+    c:SetWidth((larg or JP_LARG) - 24 - 104)
+end
 
 -- Clicar num item abre a tela de compra dele. So com o Leilao aberto; arrematar continua sendo o clique da pessoa la.
 function R.CompraNoClique(l)
@@ -1585,6 +1635,46 @@ local function criarJanelaPrecos()
     f.frase:SetWidth(JP_LARG + R.REV_LARGO - 24); f.frase:SetJustifyH("LEFT")
     f.frase:SetText("Compre no comerciante e venda no Leilão. |cff59e666Verde|r: pode comprar. |cffffd140Amarelo|r: venda o que já tem.\nClique no item: eu mostro o caminho até o vendedor. Clique no topo da coluna para ordenar.")
     f.frase:Hide()
+
+    -- Cartao "Faca isto agora" no topo da Revenda: o melhor do momento numa frase; clique leva ao vendedor.
+    local c = CreateFrame("Button", nil, f)
+    c:SetPoint("TOPLEFT", 12, -30); c:SetHeight(52); c:SetWidth(JP_LARG - 24 - 104)
+    c.fundo = c:CreateTexture(nil, "BACKGROUND"); c.fundo:SetAllPoints(c); c.fundo:SetColorTexture(0.12, 0.35, 0.15, 0.45)
+    c.borda = c:CreateTexture(nil, "BORDER"); c.borda:SetPoint("TOPLEFT"); c.borda:SetPoint("BOTTOMLEFT"); c.borda:SetWidth(3)
+    c.borda:SetColorTexture(0.35, 0.9, 0.4, 0.9)
+    local hlc = c:CreateTexture(nil, "HIGHLIGHT"); hlc:SetAllPoints(c); hlc:SetColorTexture(1, 0.82, 0.3, 0.08)
+    c.ic = c:CreateTexture(nil, "ARTWORK"); c.ic:SetSize(34, 34); c.ic:SetPoint("LEFT", 10, 0)
+    c.titulo = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    c.titulo:SetPoint("TOPLEFT", 52, -6); c.titulo:SetPoint("RIGHT", -8, 0); c.titulo:SetJustifyH("LEFT")
+    c.texto = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    c.texto:SetPoint("TOPLEFT", c.titulo, "BOTTOMLEFT", 0, -3); c.texto:SetPoint("RIGHT", -8, 0); c.texto:SetJustifyH("LEFT")
+    c:SetScript("OnClick", function(self) if self.dado then R.IrALoja(self.dado) pintar() end end)
+    c:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("O que mais rende por dia agora")
+        GameTooltip:AddLine(self.dado and "Clique para ver o caminho até o vendedor." or "Quando algo der lucro, aparece aqui.", 0.3, 1, 0.3, true)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    c:Hide()
+    f.cartao = c
+
+    -- Botao das colunas do Davi: a tabela inteira para quem quer comparar.
+    local bc = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    bc:SetSize(98, 22); bc:SetPoint("TOPRIGHT", -12, -45)
+    bc:SetText("Ver colunas")
+    bc:SetScript("OnClick", function() R.revColunas = not R.revColunas; pintar() end)
+    bc:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(R.revColunas and "Menos colunas" or "Ver colunas")
+        GameTooltip:AddLine("Sobra, À venda, Saem/dia, Fila e Lucro em %. Os mesmos números aparecem ao passar o mouse no item.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    bc:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    bc:Hide()
+    f.botaoColunas = bc
 
     jpBusca = CreateFrame("EditBox", "GuiaForeverPrecosBusca", f, "InputBoxTemplate")
     jpBusca:SetSize(JP_LARG - 40, 20)
@@ -1716,6 +1806,15 @@ local function criarJanelaPrecos()
                 if l.revenda then
                     GameTooltip:AddLine("|cffd4aa55Guia Forever:|r " .. l.fonte, 1, 1, 1, true)
                     GameTooltip:AddLine(l.dica, 0.7, 0.7, 0.7, true)
+                    -- Os numeros das colunas do Davi, para quem esta na Revenda enxuta.
+                    local d = {}
+                    if l.sobra then d[#d + 1] = "Sobra " .. moedas(l.sobra) end
+                    if l.lucro then d[#d + 1] = "Lucro " .. l.lucro .. "%" end
+                    if l.anunciados then d[#d + 1] = "À venda " .. l.anunciados end
+                    if l.saida then d[#d + 1] = "Saem/dia " .. l.saida end
+                    if l.fila then d[#d + 1] = "Fila " .. (l.fila >= 999 and "parado" or (string.gsub(tostring(l.fila), "%.", ","))) end
+                    if l.lucroDia then d[#d + 1] = "Lucro/dia " .. moedas(l.lucroDia) end
+                    if #d > 0 then GameTooltip:AddLine(table.concat(d, "  ·  "), 1, 0.82, 0.25, true) end
                 else
                     GameTooltip:AddLine("Preço: " .. (l.preco and moedas(l.preco) or "?") .. "  (" .. (l.fonte or "") .. ")", 1, 1, 1)
                 end

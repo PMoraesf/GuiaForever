@@ -1054,6 +1054,11 @@ function Din.Revendas(por, menor)
                 saidaCerta = g.giro and math.floor((g.emMinimo or 0) * (g.giroCerto or 0) / 100) or nil, anunciados = g.anunciados }
             -- Fila (Davi, 18/12): a venda dividido por saem por dia. Abaixo de 1, sai mais do que tem anunciado (procura alta);
             -- acima de 1, o anuncio vai competir com muitos outros. Anunciado e nada saindo: 999 (parado).
+            -- O que voce viu no Leilao aberto vale mais que a foto do robo: a ordem usa o mesmo numero da tela
+            -- (Davi, 19/12: ordenou pela Fila e ficou fora de ordem, porque a tela mostrava o visto e a ordem usava o do robo).
+            local LL = ns.Leilao
+            local visto = LL and LL.AVendaAgora and LL.AVendaAgora(id)
+            if visto then e.anunciados = visto end
             if e.saida and e.anunciados then e.fila = e.saida > 0 and math.floor(e.anunciados / e.saida * 10 + 0.5) / 10 or (e.anunciados > 0 and 999 or 0) end
             if boaAgora or boaNormal then
                 if not g.giro then
@@ -1092,7 +1097,9 @@ function Din.Revendas(por, menor)
     local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucro" or por == "lucroDia") and por or "lucroDia"
     local outra = col == "lucroDia" and "lucro" or "lucroDia"
     table.sort(lista, function(a, b)
-        if a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
+        -- Verde em cima so na ordem do Lucro/dia (a de abrir). Clicou em outra coluna: vale so ela, em toda a lista
+        -- (Davi, 19/12: "cliquei na Fila e o 0,9 nao foi pro topo").
+        if col == "lucroDia" and a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end
         if por == "loja" and (a.loja or "~") ~= (b.loja or "~") then      -- junta o que se compra no mesmo lugar
             if menor then return (a.loja or "~") > (b.loja or "~") end
             return (a.loja or "~") < (b.loja or "~")
