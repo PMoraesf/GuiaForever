@@ -1503,6 +1503,12 @@ do
     -- So as missoes marcadas para acompanhar no diario/mapa (a caixinha do jogo), como a lista do proprio jogo faz
     -- (Pablo, 20/12: "tiro a selecao no mapa e ela nao some"). Se o jogo nao disser, mostra todas.
     function F.MissaoSeguidaNoJogo(id, indice)
+        -- A missao ativa (a selecionada no mapa, ou a que voce seguiu na nossa lista) aparece mesmo sem a caixinha.
+        if F.seguindo == id then return true end
+        if C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then
+            local ok, ativa = pcall(C_SuperTrack.GetSuperTrackedQuestID)
+            if ok and ativa == id then return true end
+        end
         local QL = Q()
         if QL and QL.GetQuestWatchType then
             local ok, tipo = pcall(QL.GetQuestWatchType, id)
@@ -1529,6 +1535,7 @@ do
         local aqui = {}
         for _, q in ipairs((mapa and pc(QL.GetQuestsOnMap, mapa)) or {}) do if q.questID then aqui[q.questID] = true end end
         local zonaAqui = pc(GetZoneText) or ""
+        F._zonaAqui = zonaAqui
         local r, zona = {}, nil
         local n = pc(QL.GetNumQuestLogEntries) or 0
         for i = 1, n do
@@ -1560,10 +1567,15 @@ do
                         m.texto = texto
                     end
                     if m.pronta and C and C.QuemRecebe then
-                        local o, metros = C.QuemRecebe(id)
-                        m.recebe = o
-                        m.quem = o and C.NomeNPC and C.NomeNPC(o)
-                        m.metros = metros
+                        local okQ, o, metros = pcall(C.QuemRecebe, id)
+                        if okQ then
+                            m.recebe = o
+                            m.quem = o and C.NomeNPC and C.NomeNPC(o)
+                            m.metros = metros
+                        end
+                        -- Dentro de masmorra o jogo nao da a posicao e o Guia nao acha o NPC: vale o ultimo nome visto.
+                        F._quem = F._quem or {}
+                        if m.quem then F._quem[id] = { m.quem, o } elseif F._quem[id] then m.quem, m.recebe = F._quem[id][1], F._quem[id][2] end
                     end
                     r[#r + 1] = m
                 end
@@ -1615,7 +1627,7 @@ do
                 if not grupos[z] then grupos[z] = { nome = z, l = {} }; zonas[#zonas + 1] = grupos[z] end
                 local g = grupos[z]
                 g.l[#g.l + 1] = m
-                if m.aqui then g.aqui = true end
+                if F._zonaAqui and z == F._zonaAqui then g.aqui = true end
                 if m.dist and (not g.dist or m.dist < g.dist) then g.dist = m.dist end
             end
         end
@@ -1734,7 +1746,12 @@ do
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); v.Pintar(hl, { 1, 1, 1, 0.05 })
         b.bola = b:CreateTexture(nil, "ARTWORK"); b.bola:SetSize(16, 16)   -- "?" pronta, "..." em andamento (como na lista antiga)
-        b.marca = b:CreateTexture(nil, "BACKGROUND"); b.marca:SetAllPoints(); v.Pintar(b.marca, { 0.82, 0.66, 0.33, 0.16 })
+        -- Missao ativa: destaque leve e parado (Pablo, 20/12: o pulso ficou feio).
+        b.marca = b:CreateTexture(nil, "BACKGROUND"); b.marca:SetAllPoints(); b.marca:SetColorTexture(1, 1, 1, 1)
+        if b.marca.SetGradient and CreateColor then
+            pcall(b.marca.SetGradient, b.marca, "HORIZONTAL", CreateColor(1, 0.8, 0.35, 0.16), CreateColor(1, 0.8, 0.35, 0))
+        else b.marca:SetColorTexture(1, 0.8, 0.35, 0.08) end
+        b.pulso = { Play = function() end, Stop = function() end, IsPlaying = function() return true end }
         b.traco = b:CreateTexture(nil, "ARTWORK"); b.traco:SetPoint("TOPLEFT"); b.traco:SetPoint("BOTTOMLEFT"); b.traco:SetWidth(2)
         v.Pintar(b.traco, v.cor.moldura)
         b.linha = b:CreateTexture(nil, "ARTWORK"); b.linha:SetPoint("BOTTOMLEFT", 0, 0); b.linha:SetPoint("BOTTOMRIGHT", 0, 0); b.linha:SetHeight(1)
@@ -1761,7 +1778,7 @@ do
         local v = V()
         b.e = e
         b:SetHeight(ALT[e.tipo])
-        b.bola:Hide(); b.marca:Hide(); b.traco:Hide(); b.linha:Hide(); b.sub:Hide(); b.dir2:Hide()
+        b.bola:Hide(); b.marca:Hide(); b.traco:Hide(); b.linha:Hide(); b.pulso:Stop(); b.sub:Hide(); b.dir2:Hide()
         b.esq:ClearAllPoints(); b.dir:ClearAllPoints()
         -- Sem caixa atras, o texto precisa se virar sozinho em qualquer chao: contorno fino, sombra e cinzas mais claros.
         local function fonte(fs, nome, c)
@@ -1788,8 +1805,10 @@ do
             b.linha:Show()
         elseif e.tipo == "missao" then
             local m = e.m
-            local seg = F.seguindo == m.id
+            local ativa = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and select(2, pcall(C_SuperTrack.GetSuperTrackedQuestID))
+            local seg = F.seguindo == m.id or ativa == m.id
             b.marca:SetShown(seg); b.traco:SetShown(seg)
+            if seg then if not b.pulso:IsPlaying() then b.pulso:Play() end else b.pulso:Stop() end
             b.bola:SetTexture(m.pronta and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\IncompleteQuestIcon")
             b.bola:SetDesaturated(m.estado == "cinza")
             b.bola:ClearAllPoints(); b.bola:SetPoint("TOPLEFT", 2, -3); b.bola:Show()
@@ -1798,7 +1817,7 @@ do
             local aviso = (m.palavra == "difícil" or m.palavra == "muito difícil") and m.palavra or ""
             local folga = m.item and -34 or -4
             fonte(b.dir, "Legenda", m.cor); b.dir:SetPoint("TOPRIGHT", folga, -5); b.dir:SetText(aviso)
-            fonte(b.esq, "Corpo", m.estado == "cinza" and v.cor.apoio or v.cor.texto)
+            fonte(b.esq, "Corpo", seg and v.cor.titulo or (m.estado == "cinza" and v.cor.apoio or v.cor.texto))
             b.esq:SetPoint("TOPLEFT", 22, -4); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
             b.esq:SetText(m.nome .. (m.tag and (v.hex(v.cor.legenda) .. "  " .. m.tag .. "|r") or ""))
             -- Linha de baixo: o que fazer e o numero.
@@ -1814,6 +1833,11 @@ do
             fonte(b.esq, "Apoio", v.cor.apoio)
             b.esq:SetPoint("LEFT", 22, 0); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
             b.esq:SetText(e.nome)
+            -- Os objetivos de baixo da missao ativa ficam na mesma faixa dourada.
+            local ativaO = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and select(2, pcall(C_SuperTrack.GetSuperTrackedQuestID))
+            local segO = e.m and (F.seguindo == e.m.id or ativaO == e.m.id)
+            b.marca:SetShown(segO); b.traco:SetShown(segO)
+            if segO then b.pulso:Play() end
         end
         b:Show()
     end
@@ -2019,7 +2043,7 @@ do
 
     local ev = CreateFrame("Frame")
     for _, nome in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
-        "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED" }) do
+        "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "SUPER_TRACKING_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED" }) do
         pcall(ev.RegisterEvent, ev, nome)
     end
     local pendente = false

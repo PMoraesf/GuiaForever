@@ -886,11 +886,20 @@ do
     local nomes = {}
     local function nomeDe(npc)
         if not npc then return nil end
+        -- Os nomes ficam guardados entre sessoes: dentro de masmorra (ou logo depois de um /reload) o jogo nem sempre
+        -- responde o nome de um NPC de fora, e a lista de missoes perdia "Entregar a Fulano".
+        if type(MagoGuiaDB) == "table" then
+            MagoGuiaDB.nomesNPC = MagoGuiaDB.nomesNPC or {}
+            if not nomes[npc] and MagoGuiaDB.nomesNPC[npc] then nomes[npc] = MagoGuiaDB.nomesNPC[npc] end
+        end
         if not nomes[npc] then
             local d = chama(C_TooltipInfo and C_TooltipInfo.GetHyperlink, "unit:Creature-0-0-0-0-" .. npc .. "-0000000000")
             local l = type(d) == "table" and type(d.lines) == "table" and d.lines[1]
             local s = type(l) == "table" and limpo(l.leftText)
-            if type(s) == "string" and s ~= "" then nomes[npc] = s end
+            if type(s) == "string" and s ~= "" then
+                nomes[npc] = s
+                if type(MagoGuiaDB) == "table" and MagoGuiaDB.nomesNPC then MagoGuiaDB.nomesNPC[npc] = s end
+            end
         end
         return nomes[npc]
     end
