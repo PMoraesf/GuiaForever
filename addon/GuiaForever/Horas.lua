@@ -146,16 +146,56 @@ end
 
 -- Som de moedas a cada venda no Leilao (Pablo, 20/12). Varias vendas juntas tocam uma vez so.
 local ultimoSom = 0
-function H.SomVenda()
-    if not PlaySound or (ns.Ligado and not ns.Ligado("venda_som")) then return end
+-- Sons para escolher (Pablo, 20/12: o primeiro "nao empolga"). Cada um tem um nome em portugues para o chat.
+-- So entram os que existem neste jogo. /guia somvenda toca todos com o numero; /guia somvenda 3 escolhe o 3.
+local SONS_VENDA = {
+    { "LEVELUPSOUND", "subir de nível" }, { "UI_LEGENDARY_LOOT_TOAST", "item lendário" }, { "UI_EPICLOOT_TOAST", "item épico" },
+    { "UI_70_CHALLENGE_MODE_NEW_RECORD", "recorde novo" }, { "UI_WORLDQUEST_COMPLETE", "missão do mundo completa" },
+    { "UI_GARRISON_TOAST_MISSION_COMPLETE", "missão da guarnição completa" }, { "UI_RAID_BOSS_DEFEATED", "chefe de raide derrotado" },
+    { "IG_QUEST_LIST_COMPLETE", "missão completa" }, { "UI_IG_STORE_PURCHASE_DELIVERED_TOAST_01", "compra entregue" },
+    { "READY_CHECK", "verificação de prontidão" }, { "UI_BONUS_LOOT_ROLL_END", "sorteio de saque" },
+}
+local function sonsQueExistem()
+    local l = {}
+    for _, s in ipairs(SONS_VENDA) do
+        local id = SOUNDKIT and SOUNDKIT[s[1]]
+        if id then l[#l + 1] = { id = id, nome = s[2], chave = s[1] } end
+    end
+    return l
+end
+local function avisar(t) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffd1a85aGuia Forever:|r " .. t) end end
+function H.SomVenda(teste)
+    if not PlaySound or (not teste and ns.Ligado and not ns.Ligado("venda_som")) then return end
     local t = GetTime and GetTime() or 0
-    if t - ultimoSom < 1.5 then return end
+    if not teste and t - ultimoSom < 1.5 then return end
     ultimoSom = t
-    local moeda = (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120
-    pcall(PlaySound, moeda, "Master")
-    if C_Timer then
-        C_Timer.After(0.14, function() pcall(PlaySound, moeda, "Master") end)
-        C_Timer.After(0.30, function() pcall(PlaySound, (SOUNDKIT and SOUNDKIT.UI_BONUS_LOOT_ROLL_END) or 31581, "Master") end)
+    local escolhido = type(MagoGuiaDB) == "table" and MagoGuiaDB.somVenda
+    local l = sonsQueExistem()
+    local s
+    for _, x in ipairs(l) do if x.chave == escolhido then s = x end end
+    s = s or l[1]
+    if s then pcall(PlaySound, s.id, "Master") else pcall(PlaySound, (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120, "Master") end
+    if teste then avisar("som de venda: " .. (s and s.nome or "moedas")) end
+end
+
+-- /guia somvenda: toca cada som com o numero, um a cada 3 s. /guia somvenda N: escolhe e toca.
+function H.EscolherSom(n)
+    local l = sonsQueExistem()
+    if #l == 0 then avisar("este jogo não tem os sons da lista.") return end
+    n = tonumber(n)
+    if n then
+        local s = l[n]
+        if not s then avisar("escolha um número de 1 a " .. #l .. ".") return end
+        MagoGuiaDB = MagoGuiaDB or {}
+        MagoGuiaDB.somVenda = s.chave
+        pcall(PlaySound, s.id, "Master")
+        avisar("pronto: o som de venda agora é |cffffd100" .. s.nome .. "|r.")
+        return
+    end
+    avisar("vou tocar " .. #l .. " sons, um a cada 3 segundos. Depois digite /guia somvenda e o número do que gostou.")
+    for k, s in ipairs(l) do
+        local function tocar() avisar("|cffffd100" .. k .. "|r  " .. s.nome); pcall(PlaySound, s.id, "Master") end
+        if C_Timer then C_Timer.After((k - 1) * 3 + 0.5, tocar) else tocar() end
     end
 end
 

@@ -1106,7 +1106,11 @@ function Din.Revendas(por, menor)
                             e.pacote, e.precoPacote = pac, math.floor(custo * pac + 0.5)
                             e.ate = math.min(math.max(1, math.floor(max / pac)), math.floor(ouro * Din.REVENDA_OURO / e.precoPacote))
                         end
-                        e.estado = boaAgora and boaNormal and "compre" or boaAgora and "anuncie" or "espere"
+                        -- "Anuncie" so para quem tem o item na bolsa (Davi, 20/12: aparecia "Anuncie ... voce ja tem 0").
+                        -- Sem o item, o pico de hoje deve cair antes de voce comprar e vender: espere.
+                        e.tem = tonumber(e.tem) or 0
+                        e.estado = boaAgora and boaNormal and "compre" or (boaAgora and e.tem > 0) and "anuncie" or "espere"
+                        e.picoHoje = boaAgora and not boaNormal and e.tem == 0 or nil
                         e.vendeDia = max      -- quantos voce vende por dia (metade das vendas certas, ate o teto)
                     end
                 end

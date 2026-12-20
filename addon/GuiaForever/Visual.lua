@@ -229,18 +229,20 @@ local function nomeDe(id)
     return n
 end
 
--- O que a linha diz: verbo + alvo na primeira; onde e por que na segunda; um numero a direita e o estado embaixo.
+-- O que a linha diz: o item na primeira; onde comprar e por quanto vender na segunda. Sem "Compre", "Anuncie" ou
+-- "Espere" (Pablo, 20/12: a Revenda e so para vender; quem decide comprar ou esperar e o jogador).
 function V.FraseRevenda(e)
     local nome = nomeDe(e.id)
     local loja = e.loja or "Comerciante"
     if e.estado == "compre" then
-        return "Compre " .. nome, loja .. "  ·  anuncie por " .. V.Ouro(e.venda) .. " cada"
+        return nome, loja .. "  ·  vende por " .. V.Ouro(e.venda) .. " cada"
     elseif e.estado == "anuncie" then
-        return "Anuncie " .. nome, "você já tem " .. (e.tem or 0) .. ", o Leilão paga bem agora"
+        return nome, "você tem " .. (e.tem or 0) .. "  ·  vende por " .. V.Ouro(e.venda) .. " cada"
     elseif e.estado == "espere" then
-        return "Espere: " .. nome, "o Leilão está abaixo do normal hoje"
+        if e.picoHoje then return nome, loja .. "  ·  preço do Leilão subiu hoje" end
+        return nome, loja .. "  ·  Leilão abaixo do normal hoje"
     end
-    return "Medindo " .. nome, "o robô ainda conta quantos vendem por dia"
+    return nome, "o robô ainda conta quantos vendem por dia"
 end
 
 
@@ -278,7 +280,7 @@ local ABAS = {
         cartao = function(l)
             for _, e in ipairs(l) do
                 if e.estado == "compre" and e.sobra and (e.ate or 0) >= 1 then   -- o primeiro verde que cabe no bolso
-                    return e, (V.FraseRevenda(e)) .. hex(V.cor.apoio) .. "  ·  " .. (e.loja or "Comerciante") .. "|r", "sobra em cada", V.Ouro(e.sobra, true)
+                    return e, (V.FraseRevenda(e)) .. hex(V.cor.apoio) .. "  ·  " .. (e.loja or "Comerciante") .. "|r", "sobra em cada", V.Ouro(e.sobra, true), "MELHOR PARA REVENDER"
                 end
             end
             return nil, "Nada dá lucro agora. Volte depois que o comerciante reabastecer."
@@ -502,10 +504,10 @@ end
 
 local function pintarCartao(f)
     local cart, a = f.cartao, aba()
-    local e, acao, rot, valor = a.cartao(lista)
+    local e, acao, rot, valor, titulo = a.cartao(lista)
     if e then
         textura(cart.barra, V.cor.fazer)
-        cart.rot:SetText("FAÇA ISTO AGORA")
+        cart.rot:SetText(titulo or "FAÇA ISTO AGORA")
         cart.icone:Item(e.id); cart.icone.ic:Show(); cart.icone.aro:Show()
     else
         textura(cart.barra, V.cor.cinza)

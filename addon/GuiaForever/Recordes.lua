@@ -1232,6 +1232,10 @@ function R.ListaRevenda()
             l.dica = e.tem > 0 and "O preço subiu e deve cair. Venda o que você já tem, sem comprar mais."
                 or "O preço subiu e deve cair antes de você vender."
             if e.tem > 0 then l.preco, l.lucro = e.sobra, e.lucro end
+        elseif e.estado == "espere" and e.picoHoje then
+            l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
+            l.fonte = "Preço em alta. Não compre agora"
+            l.dica = "O preço subiu e deve cair antes de você vender."
         elseif e.estado == "espere" then
             l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
             l.fonte = "Espere. Costuma vender a " .. moedas(e.normal)

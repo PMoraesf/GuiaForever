@@ -1453,3 +1453,590 @@ ev:SetScript("OnEvent", function(_, evento, a1, a2, ...)
         end
     end
 end)
+
+------------------------------------------------------------------------
+-- 18. Lista de missoes do Guia (Pablo, 20/12: "essa ai era pra ser nossa tambem"). Fica no lugar da lista do jogo e da
+-- do Questie, no desenho das outras janelas. Tres blocos: prontas para entregar, nesta zona (da mais perto para a mais
+-- longe) e outras zonas fechadas. Cada missao: bolinha e palavra da dificuldade, nivel pequeno, objetivos com o numero
+-- a direita (o que ja foi feito some). Clique leva ate o objetivo ou ate quem recebe; botao direito abre no diario.
+------------------------------------------------------------------------
+do
+    local LARG = 330
+    local janela, pool, entradas, inicio = nil, {}, {}, 0
+    local BOLA = { fazer = "Interface\\COMMON\\Indicator-Green", atencao = "Interface\\COMMON\\Indicator-Yellow",
+        ruim = "Interface\\COMMON\\Indicator-Red", cinza = "Interface\\COMMON\\Indicator-Gray" }
+
+    local function Q() return C_QuestLog end
+    local function pc(f, ...) if type(f) ~= "function" then return nil end local ok, a, b = pcall(f, ...) if ok then return a, b end end
+
+    -- Dificuldade em palavras: a cor da missao vira bolinha e palavra, nunca o nome todo pintado.
+    function F.DificuldadeMissao(nivelM, nivel)
+        nivel = nivel or UnitLevel("player") or 1
+        local faixa = tonumber((pc(UnitQuestTrivialLevelRange, "player"))) or 5
+        local d = (nivelM or nivel) - nivel
+        if nivelM and nivelM > 0 and nivelM < nivel - faixa then return "cinza", "sem experiência", { 0.6, 0.6, 0.6 } end
+        if d >= 5 then return "ruim", "muito difícil", { 1, 0.38, 0.38 } end
+        if d >= 3 then return "atencao", "difícil", { 1, 0.6, 0.25 } end
+        if d >= -2 then return "atencao", "normal", { 1, 0.82, 0.25 } end
+        return "fazer", "fácil", { 0.35, 0.88, 0.48 }
+    end
+
+    -- "Pata de Mordente: 0/1" ou "0/1 Pata de Mordente" -> "Pata de Mordente", "0/1".
+    function F.PartesObjetivo(o)
+        local t = tostring(o.text or "")
+        local nome = t:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
+        local conta
+        if (o.numRequired or 0) > 1 or o.type == "monster" or o.type == "item" then
+            conta = (o.numFulfilled or 0) .. "/" .. (o.numRequired or 0)
+        end
+        if nome == "" then nome = t end
+        return nome, conta
+    end
+
+    local function curto(t, n)
+        t = tostring(t or ""):gsub("%s+", " "):gsub("^%s+", "")
+        if #t <= n then return t end
+        local c = t:sub(1, n):gsub("%s+%S*$", "")
+        return c .. "…"
+    end
+
+    -- So as missoes marcadas para acompanhar no diario/mapa (a caixinha do jogo), como a lista do proprio jogo faz
+    -- (Pablo, 20/12: "tiro a selecao no mapa e ela nao some"). Se o jogo nao disser, mostra todas.
+    function F.MissaoSeguidaNoJogo(id, indice)
+        local QL = Q()
+        if QL and QL.GetQuestWatchType then
+            local ok, tipo = pcall(QL.GetQuestWatchType, id)
+            if ok then return tipo ~= nil end
+        end
+        if QL and QL.IsQuestWatched then
+            local ok, sim = pcall(QL.IsQuestWatched, id)
+            if ok and sim ~= nil then return sim and true or false end
+        end
+        if IsQuestWatched and indice then
+            local ok, sim = pcall(IsQuestWatched, indice)
+            if ok and sim ~= nil then return sim and true or false end
+        end
+        return true
+    end
+
+    -- As missoes do diario, ja com tudo o que a lista mostra.
+    function F.MissoesAgora()
+        local QL = Q()
+        if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return {} end
+        local nivel = UnitLevel("player") or 1
+        local C = ns.Caminho
+        local mapa = C_Map and pc(C_Map.GetBestMapForUnit, "player")
+        local aqui = {}
+        for _, q in ipairs((mapa and pc(QL.GetQuestsOnMap, mapa)) or {}) do if q.questID then aqui[q.questID] = true end end
+        local zonaAqui = pc(GetZoneText) or ""
+        local r, zona = {}, nil
+        local n = pc(QL.GetNumQuestLogEntries) or 0
+        for i = 1, n do
+            local info = pc(QL.GetInfo, i)
+            if type(info) == "table" then
+                if info.isHeader then zona = info.title
+                elseif not info.isHidden and info.questID and info.questID > 0 and F.MissaoSeguidaNoJogo(info.questID, i) then
+                    local id = info.questID
+                    local m = { id = id, nome = info.title or ("missão " .. id), nivel = info.level or 0, zona = zona or "Outras", indice = i }
+                    m.pronta = pc(QL.ReadyForTurnIn, id) == true or pc(QL.IsComplete, id) == true
+                    m.estado, m.palavra, m.cor = F.DificuldadeMissao(m.nivel, nivel)
+                    local d2 = pc(QL.GetDistanceSqToQuest, id)
+                    m.dist = type(d2) == "number" and d2 >= 0 and math.sqrt(d2) or nil
+                    m.aqui = aqui[id] or m.zona == zonaAqui
+                    local dados = C and C.Missao and C.Missao(id)
+                    m.tag = (dados and dados.grupo == "masmorra" and "Masmorra") or (dados and dados.grupo == "raide" and "Raide")
+                        or ((info.suggestedGroup or 0) > 1 and ("Grupo de " .. info.suggestedGroup)) or nil
+                    m.objs = {}
+                    local link, tex = pc(GetQuestLogSpecialItemInfo, i)
+                    if link then m.item, m.itemIc = link, tex end
+                    for _, o in ipairs(pc(QL.GetQuestObjectives, id) or {}) do
+                        if not o.finished then
+                            local nome, conta = F.PartesObjetivo(o)
+                            m.objs[#m.objs + 1] = { nome = nome, conta = conta, feito = o.numFulfilled, total = o.numRequired }
+                        end
+                    end
+                    if not m.pronta and #m.objs == 0 then
+                        local _, texto = pc(GetQuestLogQuestText, i)
+                        m.texto = texto
+                    end
+                    if m.pronta and C and C.QuemRecebe then
+                        local o, metros = C.QuemRecebe(id)
+                        m.recebe = o
+                        m.quem = o and C.NomeNPC and C.NomeNPC(o)
+                        m.metros = metros
+                    end
+                    r[#r + 1] = m
+                end
+            end
+        end
+        return r
+    end
+
+    -- Monta as linhas na ordem: prontas, nesta zona, outras zonas (fechadas).
+    local function km(metros)
+        if not metros then return nil end
+        if metros >= 1000 then return (string.format("%.1f", metros / 1000):gsub("%.", ",")) .. " km" end
+        return metros .. " m"
+    end
+    -- O que fazer, numa linha: a primeira coisa que falta (ou a quem entregar) e o numero.
+    local function oQueFazer(m)
+        if m.pronta then
+            return m.quem and ("Entregar a " .. m.quem) or ("Entregar em " .. (m.zona or "?")), km(m.metros), true
+        end
+        local o = m.objs[1]
+        if o then return o.nome, o.conta end
+        if m.texto then return curto(m.texto, 40) end
+        return "Abra no diário para ver o que fazer"
+    end
+    F.OQueFazerMissao = oQueFazer
+
+    -- Zonas fechadas pelo jogador (todas comecam abertas; a de "sem experiencia" comeca fechada).
+    local CINZA = "Sem experiência (já ficaram fáceis)"
+    local function fechada(z)
+        local f = MagoGuiaDB and MagoGuiaDB.missoesFechadas
+        if f and f[z] ~= nil then return f[z] end
+        return z == CINZA
+    end
+    function F.AlternarZonaMissoes(z)
+        MagoGuiaDB = MagoGuiaDB or {}
+        MagoGuiaDB.missoesFechadas = MagoGuiaDB.missoesFechadas or {}
+        MagoGuiaDB.missoesFechadas[z] = not fechada(z)
+    end
+
+    -- Monta a lista: prontas para entregar; depois uma secao por zona (a zona onde voce esta primeiro, as outras da
+    -- mais perto para a mais longe), todas abertas; no fim, fechadas, as que ja nao dao experiencia.
+    function F.EntradasMissoes(lista)
+        local e, prontas, grupos, zonas, cinzas = {}, {}, {}, {}, {}
+        for _, m in ipairs(lista) do
+            if m.estado == "cinza" then cinzas[#cinzas + 1] = m
+            elseif m.pronta then prontas[#prontas + 1] = m
+            else
+                local z = m.zona or "Outras"
+                if not grupos[z] then grupos[z] = { nome = z, l = {} }; zonas[#zonas + 1] = grupos[z] end
+                local g = grupos[z]
+                g.l[#g.l + 1] = m
+                if m.aqui then g.aqui = true end
+                if m.dist and (not g.dist or m.dist < g.dist) then g.dist = m.dist end
+            end
+        end
+        local function porPerto(a, b)
+            if (a.dist or 1e9) ~= (b.dist or 1e9) then return (a.dist or 1e9) < (b.dist or 1e9) end
+            return (a.nivel or 0) < (b.nivel or 0)
+        end
+        table.sort(prontas, porPerto); table.sort(cinzas, porPerto)
+        table.sort(zonas, function(a, b)
+            if (a.aqui and 1 or 0) ~= (b.aqui and 1 or 0) then return a.aqui == true end
+            if (a.dist or 1e9) ~= (b.dist or 1e9) then return (a.dist or 1e9) < (b.dist or 1e9) end
+            return a.nome < b.nome
+        end)
+        local function missao(m)
+            e[#e + 1] = { tipo = "missao", m = m }
+            if not m.pronta then
+                for k = 2, #m.objs do local o = m.objs[k]; e[#e + 1] = { tipo = "obj", nome = o.nome, conta = o.conta, feito = o.feito, total = o.total, m = m } end
+            end
+        end
+        local function grupo(nome, l, aqui, cinza)
+            local f = fechada(nome)
+            e[#e + 1] = { tipo = "zona", nome = nome, n = #l, aberta = not f, aqui = aqui, cinza = cinza }
+            if not f then for _, m in ipairs(l) do missao(m) end end
+        end
+        if #prontas > 0 then grupo("Prontas para entregar", prontas, false) end
+        for _, g in ipairs(zonas) do table.sort(g.l, porPerto); grupo(g.nome, g.l, g.aqui) end
+        if #cinzas > 0 then grupo(CINZA, cinzas, false, true) end
+        return e
+    end
+
+    local ALT = { secao = 24, zona = 26, missao = 36, obj = 16 }
+    -- Numero do objetivo: branco no comeco, dourado andando, verde quase pronto.
+    local function corConta(feito, total)
+        local v = V()
+        if not (feito and total and total > 0) then return v.cor.texto end
+        local p = feito / total
+        if p >= 0.75 then return v.cor.fazer elseif p > 0 then return v.cor.rotulo end
+        return v.cor.texto
+    end
+    -- Botao de usar o item da missao (como o Kaliel's Tracker faz): fica solto no UIParent, posto ao lado da missao
+    -- fora de combate, porque botao seguro nao pode ser mexido em combate.
+    local botoesItem = {}
+    local function botaoItem(k)
+        if botoesItem[k] then return botoesItem[k] end
+        local bt = CreateFrame("Button", "GuiaForeverItemMissao" .. k, UIParent, "SecureActionButtonTemplate")
+        bt:SetSize(26, 26); bt:SetFrameStrata("HIGH")
+        bt:RegisterForClicks("AnyUp", "AnyDown")
+        bt.ic = bt:CreateTexture(nil, "ARTWORK"); bt.ic:SetAllPoints(); bt.ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local aro = bt:CreateTexture(nil, "OVERLAY"); aro:SetPoint("TOPLEFT", -1, 1); aro:SetPoint("BOTTOMRIGHT", 1, -1)
+        V().Pintar(aro, { 0.82, 0.66, 0.33, 0.9 }); aro:SetDrawLayer("BACKGROUND")
+        local hl = bt:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); V().Pintar(hl, { 1, 1, 1, 0.15 })
+        bt:SetScript("OnEnter", function(self)
+            if not self.indice then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            if GameTooltip.SetQuestLogSpecialItem then pcall(GameTooltip.SetQuestLogSpecialItem, GameTooltip, self.indice)
+            elseif self.link then GameTooltip:SetHyperlink(self.link) end
+            GameTooltip:AddLine("Clique para usar", 0.35, 0.88, 0.48)
+            GameTooltip:Show()
+        end)
+        bt:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        bt:Hide()
+        botoesItem[k] = bt
+        return bt
+    end
+
+    local function irPara(m)
+        -- Clicar de novo na missao seguida tira a selecao (Pablo, 20/12).
+        if F.seguindo == m.id then
+            F.seguindo = nil
+            if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, 0) end
+            if ns.Caminho and ns.Caminho.Soltar then pcall(ns.Caminho.Soltar) end
+            pcall(F.PintarMissoes, true)
+            return
+        end
+        F.seguindo = m.id
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, m.id) end
+        pcall(F.PintarMissoes, true)
+        local C = ns.Caminho
+        if not C then return end
+        if m.pronta and m.recebe and C.IrAte then C.IrAte(m.recebe) return end
+        local d = C.Missao and C.Missao(m.id)
+        if d and d.alvo and C.IrAte then
+            C.IrAte({ n = "missao:" .. m.id, cont = d.alvo.cont, x = d.alvo.x, y = d.alvo.y, nome = m.nome })
+            return
+        end
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then pcall(C_SuperTrack.SetSuperTrackedQuestID, m.id) end
+    end
+    local function abrirNoDiario(m)
+        if QuestMapFrame_OpenToQuestDetails then pcall(QuestMapFrame_OpenToQuestDetails, m.id)
+        elseif ToggleQuestLog then pcall(ToggleQuestLog) end
+    end
+
+    local function dica(b)
+        local m = b.e and b.e.m
+        if not m then return end
+        local v = V()
+        GameTooltip:SetOwner(b, "ANCHOR_LEFT")
+        GameTooltip:SetText(m.nome, 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("Nível", tostring(m.nivel), v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], 1, 1, 1)
+        GameTooltip:AddDoubleLine("Dificuldade", m.palavra, v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], m.cor[1], m.cor[2], m.cor[3])
+        if m.tag then GameTooltip:AddDoubleLine("Tipo", m.tag, v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], 1, 1, 1) end
+        if m.estado == "cinza" then GameTooltip:AddLine("Esta missão já não dá experiência. Vale entregar só se a recompensa servir.", 0.7, 0.7, 0.7, true) end
+        if m.texto then GameTooltip:AddLine(" "); GameTooltip:AddLine(m.texto, 0.85, 0.83, 0.78, true) end
+        GameTooltip:AddLine(" ")
+        if F.seguindo == m.id then GameTooltip:AddLine("Você está seguindo esta missão. Clique de novo para parar.", 0.82, 0.66, 0.33)
+        else GameTooltip:AddLine("Clique: seguir esta missão (caminho até " .. (m.pronta and "quem recebe" or "o objetivo") .. ")", v.cor.caminho[1], v.cor.caminho[2], v.cor.caminho[3]) end
+        GameTooltip:AddLine("Botão direito: abrir no diário", v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3])
+        GameTooltip:Show()
+    end
+
+    local function linha(k)
+        if pool[k] then return pool[k] end
+        local v = V()
+        local b = CreateFrame("Button", nil, janela)
+        b:SetWidth(LARG - 20)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); v.Pintar(hl, { 1, 1, 1, 0.05 })
+        b.bola = b:CreateTexture(nil, "ARTWORK"); b.bola:SetSize(16, 16)   -- "?" pronta, "..." em andamento (como na lista antiga)
+        b.marca = b:CreateTexture(nil, "BACKGROUND"); b.marca:SetAllPoints(); v.Pintar(b.marca, { 0.82, 0.66, 0.33, 0.16 })
+        b.traco = b:CreateTexture(nil, "ARTWORK"); b.traco:SetPoint("TOPLEFT"); b.traco:SetPoint("BOTTOMLEFT"); b.traco:SetWidth(2)
+        v.Pintar(b.traco, v.cor.moldura)
+        b.linha = b:CreateTexture(nil, "ARTWORK"); b.linha:SetPoint("BOTTOMLEFT", 0, 0); b.linha:SetPoint("BOTTOMRIGHT", 0, 0); b.linha:SetHeight(1)
+        v.Pintar(b.linha, { 0.82, 0.66, 0.33, 0.25 })
+        b.esq = v.Texto(b, "Corpo")
+        b.dir = v.Texto(b, "Apoio", v.cor.apoio, "RIGHT")
+        b.sub = v.Texto(b, "Apoio", v.cor.apoio)
+        b.dir2 = v.Texto(b, "Apoio", v.cor.texto, "RIGHT")
+        for _, fs in ipairs({ b.esq, b.dir, b.sub, b.dir2 }) do fs:SetShadowColor(0, 0, 0, 1); fs:SetShadowOffset(1, -1) end
+        b:SetScript("OnClick", function(self, botaoM)
+            local e = self.e
+            if not e then return end
+            if e.tipo == "zona" then F.AlternarZonaMissoes(e.nome); F.PintarMissoes() return end
+            if not e.m then return end
+            if botaoM == "RightButton" then abrirNoDiario(e.m) else irPara(e.m) end
+        end)
+        b:SetScript("OnEnter", function(self) if self.e and self.e.m then dica(self) end end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        pool[k] = b
+        return b
+    end
+
+    local function pintarLinha(b, e)
+        local v = V()
+        b.e = e
+        b:SetHeight(ALT[e.tipo])
+        b.bola:Hide(); b.marca:Hide(); b.traco:Hide(); b.linha:Hide(); b.sub:Hide(); b.dir2:Hide()
+        b.esq:ClearAllPoints(); b.dir:ClearAllPoints()
+        -- Sem caixa atras, o texto precisa se virar sozinho em qualquer chao: contorno fino, sombra e cinzas mais claros.
+        local function fonte(fs, nome, c)
+            -- O tamanho vem sempre do modelo da fonte, nunca do texto ja pintado (senao cresce a cada repintura).
+            local modelo = v.Fonte(nome)
+            fs:SetFontObject(modelo)
+            local arq, tam = modelo:GetFont()
+            if arq then fs:SetFont(arq, tam or 12, "OUTLINE") end
+            fs:SetShadowColor(0, 0, 0, 0.9); fs:SetShadowOffset(1, -1)
+            local r, g, b = c[1], c[2], c[3]
+            if c == v.cor.apoio or c == v.cor.legenda then r, g, b = 0.86, 0.84, 0.80 end
+            fs:SetTextColor(r, g, b)
+        end
+        if e.tipo == "secao" then
+            fonte(b.esq, "Legenda", v.cor.rotulo); b.esq:SetPoint("BOTTOMLEFT", 2, 4); b.esq:SetText(e.nome)
+            fonte(b.dir, "Legenda", v.cor.legenda); b.dir:SetPoint("BOTTOMRIGHT", -4, 4); b.dir:SetText(e.n and tostring(e.n) or "")
+        elseif e.tipo == "zona" then
+            -- Cabecalho da zona: nome em dourado, "voce esta aqui" quando for a zona atual, contagem a direita.
+            fonte(b.dir, "Legenda", v.cor.legenda); b.dir:SetPoint("BOTTOMRIGHT", -4, 4)
+            b.dir:SetText((e.aberta and "" or "mostrar  ") .. e.n)
+            fonte(b.esq, "Legenda", e.cinza and v.cor.apoio or v.cor.rotulo)
+            b.esq:SetPoint("BOTTOMLEFT", 2, 4); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
+            b.esq:SetText((e.aberta and "–  " or "+  ") .. string.upper(e.nome) .. (e.aqui and (v.hex(v.cor.fazer) .. "   VOCÊ ESTÁ AQUI|r") or ""))
+            b.linha:Show()
+        elseif e.tipo == "missao" then
+            local m = e.m
+            local seg = F.seguindo == m.id
+            b.marca:SetShown(seg); b.traco:SetShown(seg)
+            b.bola:SetTexture(m.pronta and "Interface\\GossipFrame\\ActiveQuestIcon" or "Interface\\GossipFrame\\IncompleteQuestIcon")
+            b.bola:SetDesaturated(m.estado == "cinza")
+            b.bola:ClearAllPoints(); b.bola:SetPoint("TOPLEFT", 2, -3); b.bola:Show()
+            -- Linha de cima: nome e, a direita, o nivel na cor da dificuldade (a palavra so quando pede cuidado).
+            -- A direita so aparece aviso quando a missao pede cuidado (o nivel fica na dica do mouse).
+            local aviso = (m.palavra == "difícil" or m.palavra == "muito difícil") and m.palavra or ""
+            local folga = m.item and -34 or -4
+            fonte(b.dir, "Legenda", m.cor); b.dir:SetPoint("TOPRIGHT", folga, -5); b.dir:SetText(aviso)
+            fonte(b.esq, "Corpo", m.estado == "cinza" and v.cor.apoio or v.cor.texto)
+            b.esq:SetPoint("TOPLEFT", 22, -4); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
+            b.esq:SetText(m.nome .. (m.tag and (v.hex(v.cor.legenda) .. "  " .. m.tag .. "|r") or ""))
+            -- Linha de baixo: o que fazer e o numero.
+            local fazer, num, entrega = oQueFazer(m)
+            local o1 = m.objs[1]
+            fonte(b.dir2, "Apoio", entrega and v.cor.fazer or corConta(o1 and o1.feito, o1 and o1.total))
+            b.dir2:ClearAllPoints(); b.dir2:SetPoint("BOTTOMRIGHT", folga, 4); b.dir2:SetText(num or ""); b.dir2:Show()
+            fonte(b.sub, "Apoio", entrega and v.cor.fazer or v.cor.apoio)
+            b.sub:ClearAllPoints(); b.sub:SetPoint("BOTTOMLEFT", 22, 4); b.sub:SetPoint("RIGHT", b.dir2, "LEFT", -8, 0)
+            b.sub:SetText(fazer); b.sub:Show()
+        else
+            fonte(b.dir, "Apoio", corConta(e.feito, e.total)); b.dir:SetPoint("RIGHT", (e.m and e.m.item) and -34 or -4, 0); b.dir:SetText(e.conta or "")
+            fonte(b.esq, "Apoio", v.cor.apoio)
+            b.esq:SetPoint("LEFT", 22, 0); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
+            b.esq:SetText(e.nome)
+        end
+        b:Show()
+    end
+
+    local function criar()
+        local v = V()
+        if not (v and v.Janela) then return end
+        janela = v.Janela("GuiaForeverMissoes", LARG, 120, "Missões", "Interface\\Icons\\INV_Misc_Book_08")
+        if not (ns.Janela and ns.Janela.LugarGuardado and ns.Janela.LugarGuardado(janela, "GuiaForeverMissoes")) then
+            janela:ClearAllPoints()
+            janela:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -230)
+        end
+        janela:SetFrameStrata("MEDIUM")
+        -- Transparente como a lista do proprio jogo (Pablo, 20/12: "sem aquela caixa com fundo preto"). A caixa so
+        -- aparece, de leve, com o mouse em cima, para arrastar e achar os botoes; o texto ganha sombra para ler no mapa.
+        local caixa = {}
+        for _, r in ipairs({ janela:GetRegions() }) do
+            if r.GetObjectType and r:GetObjectType() == "Texture" then caixa[#caixa + 1] = r end
+        end
+        -- A lista fica sempre na tela, como a do jogo: sem X e sem fechar no Esc (Pablo, 20/12). Para recolher, o "-".
+        for k = #(UISpecialFrames or {}), 1, -1 do if UISpecialFrames[k] == "GuiaForeverMissoes" then table.remove(UISpecialFrames, k) end end
+        for _, c in ipairs({ janela.cab:GetChildren() }) do if c.GetObjectType and c:GetObjectType() == "Button" then c:Hide() end end
+        local botoesCab = {}
+        local alvo, agora = 0, 0
+        local function pintarCaixa(a)
+            a = math.max(0, math.min(1, a))
+            for _, r in ipairs(caixa) do r:SetAlpha(a); r:SetShown(a > 0.02) end
+            for _, c in ipairs(botoesCab) do c:SetAlpha(math.min(1, a * 1.4)) end
+            if janela.rodape then janela.rodape:SetAlpha(a) end
+        end
+        pintarCaixa(0)
+        local passo = 0
+        janela:HookScript("OnUpdate", function(_, dt)
+            passo = passo + dt
+            if passo < 0.05 then return end
+            passo = 0
+            -- Sem caixa nem com o mouse em cima (Pablo, 20/12); ela so aparece enquanto voce arrasta a lista.
+            alvo = janela.arrastando and 0.6 or 0
+            if math.abs(agora - alvo) < 0.01 then return end
+            agora = agora + (alvo - agora) * 0.35
+            if math.abs(agora - alvo) < 0.02 then agora = alvo end
+            pintarCaixa(agora)
+        end)
+        janela.cab:HookScript("OnDragStart", function() janela.arrastando = true end)
+        janela.cab:HookScript("OnDragStop", function() janela.arrastando = nil end)
+        janela.titulo:SetShadowColor(0, 0, 0, 1); janela.titulo:SetShadowOffset(1, -1)
+        do local arq, tam = janela.titulo:GetFont(); if arq then janela.titulo:SetFont(arq, tam or 14, "OUTLINE") end end
+        janela.vazio = v.Texto(janela, "Apoio", v.cor.apoio)
+        janela.vazio:SetPoint("TOPLEFT", 14, -44)
+        janela.vazio:SetText("Nenhuma missão marcada. No diário ou no mapa, marque a caixinha da missão para ela aparecer aqui.")
+        janela.vazio:SetWidth(LARG - 28); janela.vazio:SetJustifyH("LEFT")
+        janela:EnableMouseWheel(true)
+        janela:SetScript("OnMouseWheel", function(_, d)
+            inicio = math.max(0, inicio - d * 3)
+            F.PintarMissoes(true)
+        end)
+        janela.rodape:SetText("Clique numa missão para seguir  ·  botão direito: diário")
+        -- Recolher: fica so o cabecalho, com a contagem.
+        local rc = CreateFrame("Button", nil, janela.cab)
+        rc:SetSize(20, 20); rc:SetPoint("RIGHT", -30, 0)
+        rc.t = v.Texto(rc, "Destaque", v.cor.rotulo, "CENTER"); rc.t:SetPoint("CENTER", 0, 1)
+        rc:SetScript("OnClick", function()
+            MagoGuiaDB = MagoGuiaDB or {}
+            MagoGuiaDB.missoesRecolhida = not MagoGuiaDB.missoesRecolhida or nil
+            F.PintarMissoes()
+        end)
+        rc:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(MagoGuiaDB and MagoGuiaDB.missoesRecolhida and "Abrir a lista" or "Recolher a lista")
+            GameTooltip:Show()
+        end)
+        rc:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        janela.recolher = rc
+        janela:HookScript("OnHide", function() if F._EsconderItensMissao then F._EsconderItensMissao() end end)
+        janela.cab:HookScript("OnDragStop", function() if not InCombatLockdown() then F.PintarMissoes(true) end end)
+    end
+
+    function F.PintarMissoes(soRolar)
+        if not ligado("missoes_lista") then if janela then janela:Hide() end return end
+        if not janela then criar() end
+        if not janela then return end
+        if not soRolar then entradas = F.EntradasMissoes(F.MissoesAgora()) end
+        local recolhida = MagoGuiaDB and MagoGuiaDB.missoesRecolhida
+        janela.recolher.t:SetText(recolhida and "+" or "–")
+        local nMissoes = 0
+        for _, e in ipairs(entradas) do if e.tipo == "missao" or e.tipo == "zona" then nMissoes = nMissoes + (e.tipo == "zona" and (e.aberta and 0 or e.n) or 1) end end
+        janela.titulo:SetText(recolhida and ("Missões  " .. V().hex(V().cor.legenda) .. nMissoes .. "|r") or "Missões")
+        -- Altura: vai ate perto das barras de acao, conforme o lugar da janela na tela.
+        -- Se a janela estiver baixa e a lista nao couber, ela sobe (o lado e o canto continuam onde voce deixou).
+        local topo = janela:GetTop() or (UIParent:GetHeight() - 230)
+        local telaH = UIParent:GetHeight()
+        local precisa = 70
+        for _, e in ipairs(entradas) do precisa = precisa + ALT[e.tipo] end
+        -- Teto: logo abaixo do minimapa quando a janela fica do lado dele (o minimapa medido na hora, nao chutado).
+        local teto = telaH - 30
+        local mm = MinimapCluster or Minimap
+        local esqJ, dirJ = janela:GetLeft(), janela:GetRight()
+        if mm and mm.GetBottom and mm:GetBottom() and esqJ and dirJ and mm:GetLeft() and dirJ > mm:GetLeft() and esqJ < mm:GetRight() then
+            teto = mm:GetBottom() - 8
+        end
+        if topo > teto and esqJ then
+            janela:ClearAllPoints(); janela:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", esqJ, teto)
+            topo = teto
+        end
+        if not recolhida and topo - precisa < 150 and topo < teto and esqJ then
+            local novoTopo = math.min(teto, 150 + precisa)
+            if novoTopo > topo then
+                local esq = janela:GetLeft()
+                janela:ClearAllPoints(); janela:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", esq, novoTopo)
+                topo = novoTopo
+            end
+        end
+        local MAX_ALT = math.max(320, math.floor(topo - 150))
+        if recolhida then
+            for j = 1, #pool do pool[j]:Hide(); pool[j].e = nil end
+            janela.vazio:Hide(); janela.rodape:SetText("")
+            if not InCombatLockdown() then for _, bt in pairs(botoesItem) do bt:Hide() end end
+            janela:SetHeight(40); janela:Show()
+            return
+        end
+        -- Rolagem: a janela para de crescer em MAX_ALT; a roda do mouse anda pela lista.
+        local total = 0
+        for _, e in ipairs(entradas) do total = total + ALT[e.tipo] end
+        local cabe = MAX_ALT - 40 - 26
+        local maxInicio = 0
+        if total > cabe then
+            local soma = 0
+            for k = #entradas, 1, -1 do
+                soma = soma + ALT[entradas[k].tipo]
+                if soma > cabe then maxInicio = k break end
+            end
+        end
+        inicio = math.min(inicio, maxInicio)
+        local y, k, usados = -38, inicio + 1, 0
+        while entradas[k] do
+            local e = entradas[k]
+            if -y + ALT[e.tipo] > MAX_ALT - 26 then break end
+            usados = usados + 1
+            local b = linha(usados)
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", 10, y)
+            pintarLinha(b, e)
+            y = y - ALT[e.tipo]
+            k = k + 1
+        end
+        for j = usados + 1, #pool do pool[j]:Hide(); pool[j].e = nil end
+        -- Botoes de item: so fora de combate (em combate ficam onde estavam).
+        if not InCombatLockdown() then
+            local nb, esc = 0, janela:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            for j = 1, usados do
+                local b = pool[j]
+                local m = b.e and b.e.tipo == "missao" and b.e.m
+                if m and m.item and b:GetRight() then
+                    nb = nb + 1
+                    local bt = botaoItem(nb)
+                    bt:SetAttribute("type", "item"); bt:SetAttribute("item", m.item)
+                    bt.indice, bt.link = m.indice, m.item
+                    bt.ic:SetTexture(m.itemIc or "Interface\\Icons\\INV_Misc_QuestionMark")
+                    bt:ClearAllPoints()
+                    bt:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", (b:GetRight() - 4) * esc, (b:GetTop() - ALT.missao / 2) * esc)
+                    bt:Show()
+                end
+            end
+            for j = nb + 1, #botoesItem do botoesItem[j]:Hide() end
+        end
+        janela.vazio:SetShown(#entradas == 0)
+        if #entradas == 0 then y = y - 40 end
+        local mais = (#entradas - (k - 1))
+        janela.rodape:SetText((inicio > 0 or mais > 0) and ("Role com o mouse para ver mais" .. (mais > 0 and (" (" .. mais .. " abaixo)") or ""))
+            or "Clique numa missão para seguir  ·  botão direito: diário")
+        janela:SetHeight(-y + 30)
+        janela:Show()
+    end
+    -- Janela fechada no X: os botoes de item somem junto.
+    local function esconderItens() if not InCombatLockdown() then for _, bt in pairs(botoesItem) do bt:Hide() end end end
+    F._EsconderItensMissao = esconderItens
+
+    -- A lista do jogo e a do Questie somem enquanto a nossa estiver ligada; desligada, voltam.
+    local engatado = {}
+    local function sumir(f)
+        if not f or engatado[f] then return end
+        engatado[f] = true
+        f:HookScript("OnShow", function(self)
+            if ligado("missoes_lista") and not (InCombatLockdown and InCombatLockdown()) then self:Hide() end
+        end)
+    end
+    function F.ArrumarListasDoJogo()
+        local liga = ligado("missoes_lista")
+        for _, nome in ipairs({ "ObjectiveTrackerFrame", "Questie_BaseFrame" }) do
+            local f = _G[nome]
+            if f and f.Hide then
+                sumir(f)
+                if not (InCombatLockdown and InCombatLockdown()) then
+                    if liga then pcall(f.Hide, f) elseif nome == "ObjectiveTrackerFrame" then pcall(f.Show, f) end
+                end
+            end
+        end
+        if not liga and janela then janela:Hide() end
+    end
+
+    function F.AlternarMissoes()
+        if janela and janela:IsShown() then janela:Hide() else F.PintarMissoes() end
+    end
+
+    local ev = CreateFrame("Frame")
+    for _, nome in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN",
+        "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_LIST_CHANGED", "QUEST_WATCH_UPDATE", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED" }) do
+        pcall(ev.RegisterEvent, ev, nome)
+    end
+    local pendente = false
+    ev:SetScript("OnEvent", function(_, evento)
+        if evento == "PLAYER_ENTERING_WORLD" or evento == "PLAYER_REGEN_ENABLED" then
+            C_Timer.After(evento == "PLAYER_ENTERING_WORLD" and 3 or 0.5, function() pcall(F.ArrumarListasDoJogo) end)
+        end
+        if pendente then return end
+        pendente = true
+        C_Timer.After(0.4, function()
+            pendente = false
+            if ligado("missoes_lista") then pcall(F.PintarMissoes) end
+        end)
+    end)
+    -- A distancia muda andando: refaz a ordem a cada 5 s com a lista na tela.
+    if C_Timer and C_Timer.NewTicker then
+        -- A lista nao fecha: se algo a escondeu (o Esc da versao antiga, outro addon), ela volta sozinha.
+        C_Timer.NewTicker(5, function() if ligado("missoes_lista") then pcall(F.PintarMissoes) end end)
+    end
+end

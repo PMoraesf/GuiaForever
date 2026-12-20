@@ -12,6 +12,8 @@ New-Item -ItemType Directory -Force -Path $saida, $obra | Out-Null
 
 # Fontes unicas: o addon da pasta addon\ e o atualizador da pasta github\cliente.
 $addonFonte = Join-Path (Split-Path $base) 'addon\GuiaForever'
+# GUIA_FONTE: montar o instalador com outra pasta do addon (a publicada em github\addon, por exemplo).
+if ($env:GUIA_FONTE) { $addonFonte = $env:GUIA_FONTE }
 $alvoAddon = Join-Path $arquivos 'GuiaForever'
 if (Test-Path $alvoAddon) { Remove-Item -Recurse -Force $alvoAddon }
 New-Item -ItemType Directory -Force -Path $alvoAddon | Out-Null

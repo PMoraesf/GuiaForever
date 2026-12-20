@@ -1056,6 +1056,22 @@ do
         end
         return perto
     end
+    -- Quem recebe a missao (o mais perto) e a distancia em metros: a lista de missoes leva ate ele.
+    function C.QuemRecebe(id)
+        local m = C.Missao(id)
+        local x, y, _, cont = chama(UnitPosition, "player")
+        local perto, d
+        for _, n in ipairs(m and m.recebe or {}) do
+            local o = quem[n]
+            if o then
+                local e = (o.cont == cont and x) and dist(x, y, o.x, o.y) or 1e9
+                if not d or e < d then perto, d = o, e end
+                o.n = o.n or ("quem:" .. n)
+            end
+        end
+        return perto, (d and d < 1e8) and floor(d * 0.9144 + 0.5) or nil
+    end
+    function C.NomeNPC(o) return o and nomeDe(o.npc) end
     -- Levar a um ponto do mapa (entrada de masmorra, por exemplo): a linha do Guia e o alfinete do proprio jogo.
     function C.IrPara(mapa, x, y, nome)
         local o = noMundo(mapa, x, y)
@@ -1076,6 +1092,13 @@ do
         C.Escolher(o)
         sujo = true
         return true
+    end
+    -- Tirar o caminho escolhido (clicar de novo na missao da lista).
+    function C.Soltar()
+        escolhido = nil
+        if C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
+        C.Refazer()
+        sujo = true
     end
     function C.IrALoja(id)
         local x, y, _, cont = chama(UnitPosition, "player")

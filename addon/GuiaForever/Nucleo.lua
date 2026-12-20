@@ -682,9 +682,21 @@ SlashCmdList["MAGOGUIA"] = function(msg)
         if ns.Masmorras then ns.Masmorras.AlternarEquip() end
         return
     end
+    if msg == "missoes" or msg == "missões" then
+        if ns.Facil and ns.Facil.AlternarMissoes then ns.Facil.AlternarMissoes() end
+        return
+    end
     if msg == "masmorras" or msg == "masmorra" or msg == "diario" or msg == "diário" then
         if ns.Masmorras then ns.Masmorras.AlternarMasmorras() end
         return
+    end
+    -- Toca o som de venda do Leilao para ouvir como e (Pablo, 20/12).
+    do
+        local n = msg:match("^som ?venda%s*(%d*)$")
+        if n then
+            if ns.Horas and ns.Horas.EscolherSom then ns.Horas.EscolherSom(n ~= "" and n or nil) end
+            return
+        end
     end
     if msg == "compras" or msg == "lista" then
         if ns.Facil then ns.Facil.AlternarCompras() end
