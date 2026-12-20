@@ -3628,3 +3628,32 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if painel and painel:IsShown() then L.Atualizar() end
     end
 end)
+
+-- Quantos estao a venda pela propria lista de busca do Leilao (a coluna "Disponiveis" do jogo). Pablo, 20/12: a Revenda
+-- dizia 33375 Bolas de Neve pela foto do robo e o Leilao aberto mostrava 35107. Vale 30 minutos.
+do
+    local lista = {}
+    function L.AVendaNaLista(id)
+        local v = id and lista[id]
+        if v and GetTime() - v.quando <= 1800 then return v.q, v.quando end
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    f:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+    f:SetScript("OnEvent", function()
+        local ah = C_AuctionHouse
+        local ok, r = pcall(ah and ah.GetBrowseResults)
+        if not ok or type(r) ~= "table" then return end
+        local agora = GetTime()
+        for _, b in ipairs(r) do
+            local k = b.itemKey
+            if k and k.itemID and type(b.totalQuantity) == "number" then
+                lista[k.itemID] = { q = b.totalQuantity, quando = agora }
+            end
+        end
+        -- A janela da Revenda aberta mostra o numero novo na hora.
+        local V = ns.Visual
+        local j = _G.GuiaForeverGanhar
+        if V and V.PintarExemplo and j and j:IsShown() then pcall(V.PintarExemplo) end
+    end)
+end

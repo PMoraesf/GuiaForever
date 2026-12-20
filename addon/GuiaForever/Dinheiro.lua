@@ -144,6 +144,7 @@ function Din.Giro(id)
                     e.frente = tonumber((string.match(rest, "^:%d+:%d+:%d+:%d+:%d+:%d+:(%d+)")))
                 end
                 e.anunciados = tonumber((string.match(rest, "/(%d+)$")))   -- unidades a venda na ultima foto do robo (Davi, 17/12)
+                e.anunciadosTodos = e.anunciados   -- todas, a qualquer preco: e o que a coluna A venda mostra
                 giroTab[tonumber(i)] = e
             end
         end
@@ -155,6 +156,8 @@ function Din.Giro(id)
                 local e = giroTab[tonumber(i)]
                 if e then
                     e.saemDia, e.certasDia = tonumber(s), tonumber(ce)
+                    -- Perto do normal (ate 1,25x): serve para a Fila. A coluna mostra todas (Pablo, 20/12: a Bola de Neve
+                    -- tinha 35 mil a venda por 25 de cobre, acima do normal de 8, e a coluna dizia 0).
                     if av ~= "" then e.anunciados = tonumber(av) end
                 end
             end
@@ -1072,15 +1075,19 @@ function Din.Revendas(por, menor)
             local porDia = math.floor((certas or 0) / 2)
             local e = { id = id, custo = math.ceil(custo), agora = agora, normal = g.normal, tem = Din.Quantos(id),
                 -- Davi (17/12): Saem/dia mostra a estimativa (certas + provaveis); a dica diz quanto disso e certo.
-                saida = saem, saidaCerta = certas, anunciados = g.anunciados }
+                saida = saem, saidaCerta = certas, anunciados = g.anunciados, perto = g.anunciados }
             -- Fila (Davi, 18/12): a venda dividido por saem por dia. Abaixo de 1, sai mais do que tem anunciado (procura alta);
             -- acima de 1, o anuncio vai competir com muitos outros. Anunciado e nada saindo: 999 (parado).
             -- O que voce viu no Leilao aberto vale mais que a foto do robo: a ordem usa o mesmo numero da tela
             -- (Davi, 19/12: ordenou pela Fila e ficou fora de ordem, porque a tela mostrava o visto e a ordem usava o do robo).
             local LL = ns.Leilao
             local visto = LL and LL.AVendaAgora and LL.AVendaAgora(id)
-            if visto then e.anunciados = visto end
-            if e.saida and e.anunciados then e.fila = e.saida > 0 and math.floor(e.anunciados / e.saida * 10 + 0.5) / 10 or (e.anunciados > 0 and 999 or 0) end
+            local fila = e.perto
+            local naLista = LL and LL.AVendaNaLista and LL.AVendaNaLista(id)
+            if naLista then e.anunciados = naLista end
+            if visto then e.anunciados, fila = math.max(visto, naLista or 0), visto
+            elseif g.anunciadosTodos then e.anunciados = math.max(g.anunciadosTodos, e.anunciados or 0) end
+            if e.saida and fila then e.fila = e.saida > 0 and math.floor(fila / e.saida * 10 + 0.5) / 10 or (fila > 0 and 999 or 0) end
             if boaAgora or boaNormal then
                 if not g.giro then
                     e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
