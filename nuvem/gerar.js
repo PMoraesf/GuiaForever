@@ -111,7 +111,10 @@ function resumir(lista, saida, mercadoria) {
 // antes: { item: [[id, qtd, preco, desde, faixa, expiraMin], ...] }; precos: resumo da foto nova;
 // tNova: hora da foto nova (segundos). Devolve { item: { c, e, d } } com e = certa + provavel (a estimativa).
 const naFrente = (a, F) => !F || a[2] < F[2] || (a[2] === F[2] && a[0] > F[0]);
-function vendas(antes, precos, tNova) {
+// tAntes: hora da foto anterior (segundos). Conferencia de 20/12 (Pablo): anuncio que podia expirar so conta pela parte
+// da janela em que com certeza ainda existia; reanuncio no MESMO preco tambem pode ser o mesmo vendedor (o mais novo
+// vende primeiro); e o que sumiu na frente sem compra parcial desconta a taxa de cancelamento medida atras da frente.
+function vendas(antes, precos, tNova, tAntes) {
   const r = {};
   for (const [item, lista] of Object.entries(antes)) {
     const x = precos[item];
@@ -121,15 +124,24 @@ function vendas(antes, precos, tNova) {
     if (x && x.lista) for (const [id, qtd, preco] of x.lista) { agora.set(id, qtd); if (!idsAntes.has(id)) novos.push([preco, qtd]); }
     let F = null;
     for (const a of lista) if (agora.has(a[0]) && naFrente(a, F)) F = a;
-    let c = 0, d = 0, dExp = 0;
+    let c = 0, d = 0, dExp = 0, pesoExp = 0, atras = 0, cancelou = 0;
+    const janela = tAntes != null && tNova > tAntes ? tNova - tAntes : null;
     const candidatos = [];
     for (const a of lista) {
       const q = agora.get(a[0]);
-      if (q != null) { if (q < a[1]) c += a[1] - q; continue; }
-      if (!naFrente(a, F)) continue;
       const podiaExpirar = a[5] == null || a[5] * 60 <= tNova;
-      if (podiaExpirar) dExp += a[1]; else candidatos.push(a);
+      const frente = naFrente(a, F);
+      // Atras da frente ninguem compra: o que sumiu sem poder expirar foi cancelado.
+      if (!frente && !podiaExpirar) { atras += a[1]; if (q == null) cancelou += a[1]; }
+      if (q != null) { if (q < a[1]) c += a[1] - q; continue; }
+      if (!frente) continue;
+      if (podiaExpirar) {
+        dExp += a[1];
+        const certo = janela && a[5] != null ? (a[5] * 60 - tAntes) / janela : 0;
+        pesoExp += a[1] * Math.min(1, Math.max(0, certo));
+      } else candidatos.push(a);
     }
+    const taxaCancela = atras > 0 ? cancelou / atras : 0;
     // Ideia do Davi (17/12): o que podia ter expirado e sumiu na frente, com compra certa ATRAS dele na mesma
     // janela, e venda provavel: a fila vende do mais barato, entao quem comprou atras passou por ele antes.
     // Sem compra atras continua duvida (pode so ter expirado).
@@ -139,11 +151,13 @@ function vendas(antes, precos, tNova) {
     let usadas = 0, p = 0;
     for (const a of candidatos) {
       let abaixo = 0;
-      for (const [preco, qtd] of novos) if (preco < a[2]) abaixo += qtd;
+      for (const [preco, qtd] of novos) if (preco <= a[2]) abaixo += qtd;
       const cobre = Math.max(0, Math.min(a[1], abaixo - usadas));
       usadas += cobre; d += cobre; p += a[1] - cobre;
     }
-    if (c > 0) p += dExp; else d += dExp;
+    // Sem compra parcial na frente, o que sumiu pode ser cancelamento como o de tras.
+    if (c === 0 && p > 0 && taxaCancela > 0) { const fora = p * Math.min(1, taxaCancela); p -= fora; d += fora; }
+    if (c > 0) { p += pesoExp; d += dExp - pesoExp; } else d += dExp;
     r[item] = { c, e: c + p, d };
   }
   return r;
@@ -396,6 +410,34 @@ function textoGiro(g, precos) {
   return partes.join(",");
 }
 
+// Saem por dia em UNIDADES (conferencia de 20/12): o addon multiplicava o giro% (sobre todo o estoque) pelas unidades
+// no minimo, que e outra base. Aqui vai o numero pronto: "item:saemDia:certasDia[:aVenda]".
+//  aVenda = unidades anunciadas ate 1,25x o preco normal (anuncio absurdo de 100 mil ouro nao entra).
+const ATE_NORMAL = 1.25;
+function aVendaAte(g, precos) {
+  const r = {};
+  if (!precos) return r;
+  for (const [k, e] of Object.entries(g)) {
+    const x = precos[k];
+    if (!x || !x.lista) continue;
+    const d = e.d.filter((b) => b[2] > 0).slice(-DIAS_CONTA);
+    if (!d.length) continue;
+    const teto = mediana(d.map(precoDoDia)) * ATE_NORMAL;
+    r[k] = x.lista.reduce((s, a) => s + (a[2] <= teto ? a[1] : 0), 0);
+  }
+  return r;
+}
+function textoSaidas(g, aVenda) {
+  const partes = [];
+  for (const k of Object.keys(g).map(Number).sort((a, b) => a - b)) {
+    const medidos = g[k].d.filter((b) => b[2] > 0).slice(-DIAS_CONTA).filter(diaMedido);
+    if (!medidos.length) continue;
+    const dia = (i) => Math.round(mediana(medidos.map((b) => (b[i] / b[6]) * 24)));
+    partes.push(k + ":" + dia(4) + ":" + dia(8) + (aVenda && aVenda[k] != null ? ":" + aVenda[k] : ""));
+  }
+  return partes.join(",");
+}
+
 // Hora em que vende (pedido do Pablo, 17/12/2026): as vendas de cada foto vao para a hora do dia (UTC) em que
 // aconteceram, repartidas pelas horas entre as duas fotos. Peso que cai pela metade a cada 7 dias.
 // Dias pares e impares ficam separados: o horario so vale se ganhar nas duas metades (nao e sorte de um dia).
@@ -626,7 +668,7 @@ async function principal() {
       // Anuncios guardados por outra regra (hora misturada das duas partes): so recomeca a base.
       if (ant && ant.v === REGRA && ant.t && tM > ant.t && tM - ant.t <= HORAS_MAX * 3600e3) {
         horas = (tM - ant.t) / 3600e3;
-        vend = vendas(antesLista, precos, tM / 1000);
+        vend = vendas(antesLista, precos, tM / 1000, ant.t / 1000);
         vendasPorCasa[id] = { vend, horas };
         // Hora em que vende: se falhar, o resto da conta segue normal.
         try {
@@ -672,6 +714,13 @@ async function principal() {
       atualizarGiro(giro[chaveMeio] || (giro[chaveMeio] = {}), meio, agora, vendMeio, 1);
     }
 
+    // Unidades a venda ate o normal, por casa, e o do meio entre elas.
+    const aVenda = {}, aVendaMeio = {};
+    for (const id of todasIds) aVenda[id] = aVendaAte(giro[id] || {}, porCasa[id]);
+    for (const k of itens) {
+      const v = todasIds.map((id) => aVenda[id][k]).filter((n) => n != null);
+      if (v.length) aVendaMeio[k] = mediana(v);
+    }
     const tempo = Math.floor((modificado || Date.now()) / 1000);
     let lua = "-- Precos do Leilao do WoW Forever, gerados pelo robo do Guia Forever. Nao edite.\n";
     lua += "MagoGuiaPrecos = {\n";
@@ -692,7 +741,11 @@ async function principal() {
     // Altas e iscas, com 6 espacos (o atualizador antigo ignora).
     lua += "  },\n  altas = {\n";
     for (const id of todasIds) lua += "      [" + id + "] = \"" + textoAltas((giro.altas || {})[id], agora) + "\",\n";
-    lua += "  },\n  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
+    // Saem por dia em unidades, com 6 espacos (o atualizador antigo ignora).
+    lua += "  },\n  saidas = {\n";
+    for (const id of todasIds) lua += "      [" + id + "] = \"" + textoSaidas(giro[id] || {}, aVenda[id]) + "\",\n";
+    lua += "  },\n  saida = \"" + textoSaidas(giro[chaveMeio] || {}, aVendaMeio) + "\",\n";
+    lua += "  giro = \"" + textoGiro(giro[chaveMeio] || {}) + "\",\n}\n";
     fs.writeFileSync(path.join(SAIDA, "precos-" + faccao + ".lua"), lua);
     total += itens.size;
     console.log(faccao + ": " + todasIds.length + " casas (" + Object.keys(nova).length + " com foto nova, " +
@@ -708,4 +761,4 @@ async function principal() {
 
 // Rodado direto: faz a conta. Carregado pelos testes: so entrega as funcoes da hora em que vende.
 if (require.main === module) principal().catch((e) => { console.error("ERRO: " + e.message); process.exit(1); });
-else module.exports = { pedacos, atualizarHoras, textoHoras, melhorJanela, atualizarAltas, textoAltas, normalAntes };
+else module.exports = { pedacos, atualizarHoras, textoHoras, melhorJanela, atualizarAltas, textoAltas, normalAntes, vendas };
