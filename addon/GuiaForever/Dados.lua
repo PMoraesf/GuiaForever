@@ -7,7 +7,7 @@ ns.D = D
 
 -- Versao escrita aqui (e nao lida do .toc): o jogo so le o .toc ao abrir, e depois de um /reload
 -- o .toc antigo continuaria dizendo a versao velha. Os testes conferem que e igual ao .toc.
-D.versao = "2.0.13"
+D.versao = "2.0.14"
 
 -- Atalho para montar a lista de graus: g(id, nivel). id pode ser nil quando nao confirmado.
 local function g(id, nivel) return { id = id, nivel = nivel } end
@@ -138,7 +138,7 @@ D.dicasGerais = {
     "Leilão é só para vender. Não compre armas nem armaduras lá enquanto sobe de nível.",
     "Sem mana no meio da luta? Use a varinha (tecla R).",
     "Inimigo lançando magia? Contrafeitiço (tecla E) interrompe, a partir do nível 24.",
-    "A magia na barra não troca de grau sozinha. Depois do instrutor, arraste o grau novo do grimório.",
+    "Comprou um grau novo no instrutor? O Guia coloca ele na barra, no lugar do antigo.",
     "Em trio: dê Inteligência Arcana nos amigos e faça água para todos.",
 }
 

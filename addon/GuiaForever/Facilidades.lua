@@ -2113,3 +2113,102 @@ do
         C_Timer.NewTicker(5, function() if ligado("missoes_lista") then pcall(F.PintarMissoes) end end)
     end
 end
+
+------------------------------------------------------------------------
+-- Grau novo na barra (pedido do Pablo na chamada, 21/12): comprou o grau maior, ele entra no mesmo lugar do antigo.
+-- Vale para qualquer classe. Nunca em combate (o jogo proibe mexer na barra) nem com algo preso no mouse.
+-- Quem usa um grau menor de proposito fica com ele: se o maior tambem ja esta na barra, ou se a pessoa pos o antigo de volta.
+-- Macros ficam de fora: elas ja soltam o maior grau.
+------------------------------------------------------------------------
+do
+    local falhou, pendente, tentativas = false, false, 0
+    function F.BarraSozinha() return ligado("barra_grau") and not falhou end
+
+    local function guardado()
+        MagoGuiaCharDB = MagoGuiaCharDB or {}
+        local t = MagoGuiaCharDB.barraGrau
+        if type(t) ~= "table" then t = {}; MagoGuiaCharDB.barraGrau = t end
+        t.visto, t.trocado = t.visto or {}, t.trocado or {}
+        return t
+    end
+    local function grupo()      -- cada conjunto de talentos tem a sua barra
+        local g = chama(C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup) or chama(GetActiveTalentGroup)
+        return type(g) == "number" and g or 1
+    end
+    local function limpar() if ClearCursor then pcall(ClearCursor) end end
+    local function por(espaco, id)
+        local pegar = (C_Spell and C_Spell.PickupSpell) or PickupSpell
+        if not pegar or not PlaceAction or not pcall(pegar, id) then return false end
+        if chama(GetCursorInfo) ~= "spell" then limpar(); return false end
+        local ok = pcall(PlaceAction, espaco)
+        limpar()                -- o antigo sai preso no mouse: solta (nao se perde, continua no grimorio)
+        local tipo, agora = chama(GetActionInfo, espaco)
+        return ok and tipo == "spell" and agora == id
+    end
+
+    -- Devolve quantas trocou e se precisa tentar de novo depois.
+    function F.AtualizarBarra()
+        if not F.BarraSozinha() or type(GetActionInfo) ~= "function" or not ns.Det then return 0, false end
+        if (InCombatLockdown and InCombatLockdown()) or chama(GetCursorInfo) then return 0, true end
+        local melhor = ns.Det.MelhoresGraus()
+        if not next(melhor) then return 0, true end
+        local g, gr = guardado(), grupo()
+        local achados, temMaior, faltaNome = {}, {}, false
+        for k = 1, 156 do
+            local espaco = k <= 120 and k or k + 24     -- 121 a 144 sao de veiculo e bonus
+            local tipo, id = chama(GetActionInfo, espaco)
+            if tipo == "spell" and type(id) == "number" and not secreto(id) then
+                local nome = ns.Det.NomeMagia(id)
+                local chave = nome and ns.Det.ChaveNome(nome)
+                local m = chave and melhor[chave]
+                if m and m.id == id then temMaior[chave] = true
+                elseif m then
+                    local grau = ns.Det.GrauSubtexto(id)
+                    if grau then
+                        if grau < m.grau then achados[#achados + 1] = { espaco = espaco, id = id, grau = grau, chave = chave, m = m } end
+                    else
+                        faltaNome = true
+                        if C_Spell and C_Spell.RequestLoadSpellData then pcall(C_Spell.RequestLoadSpellData, id) end
+                    end
+                end
+            end
+        end
+        local n, frases, ditas = 0, {}, {}
+        for _, a in ipairs(achados) do
+            local marca = gr .. ":" .. a.espaco .. ":" .. a.id
+            local eraOMaior = g.visto[a.chave] == a.grau
+            if not g.trocado[marca] and (eraOMaior or not temMaior[a.chave]) then
+                if not por(a.espaco, a.m.id) then falhou = true; break end
+                g.trocado[marca] = true
+                n = n + 1
+                if not ditas[a.chave] then
+                    ditas[a.chave] = true
+                    frases[#frases + 1] = a.m.nome .. " (grau " .. a.grau .. " para " .. a.m.grau .. ")"
+                end
+            end
+        end
+        if not falhou and not faltaNome then for chave, m in pairs(melhor) do g.visto[chave] = m.grau end end
+        if n > 0 then dizer("Atualizei sua barra: " .. table.concat(frases, ", ") .. ".") end
+        return n, faltaNome
+    end
+
+    local function pedir(espera)
+        if pendente or not C_Timer then return end
+        pendente = true
+        C_Timer.After(espera, function()
+            pendente = false
+            local ok, _, denovo = pcall(F.AtualizarBarra)
+            if ok and denovo and tentativas < 5 and not (InCombatLockdown and InCombatLockdown()) then
+                tentativas = tentativas + 1
+                pedir(2)
+            end
+        end)
+    end
+    local ev = CreateFrame("Frame")
+    for _, nome in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "LEARNED_SPELL_IN_SKILL_LINE",
+        "PLAYER_REGEN_ENABLED", "ACTIVE_TALENT_GROUP_CHANGED" }) do pcall(ev.RegisterEvent, ev, nome) end
+    ev:SetScript("OnEvent", function(_, evento)
+        tentativas = 0
+        pedir(evento == "PLAYER_ENTERING_WORLD" and 4 or 1)
+    end)
+end

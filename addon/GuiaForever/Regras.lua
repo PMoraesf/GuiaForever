@@ -265,7 +265,8 @@ function R.Gerar(e)
     end
 
     -- Barra com grau antigo.
-    if e.barra and #e.barra.antigos > 0 then
+    -- Com a troca sozinha ligada e funcionando, o que sobrou de grau antigo foi escolha da pessoa: nao insiste.
+    if e.barra and #e.barra.antigos > 0 and not (ns.Facil and ns.Facil.BarraSozinha and ns.Facil.BarraSozinha()) then
         local a = e.barra.antigos[1]
         local texto = "Troque " .. a.nome .. " na barra\nVocê já tem o grau " .. a.conhecido .. ", mas ainda usa o " .. a.naBarra .. ". Aperte P e arraste o novo para a barra."
         if #e.barra.antigos > 1 then

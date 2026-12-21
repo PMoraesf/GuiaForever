@@ -139,7 +139,7 @@ end
 
 -- Varre o grimorio: nomes[nome normalizado] = maior grau visto (0 se a magia nao mostra grau).
 local function lerLivro()
-    local livro = { nomes = {}, total = 0, fonte = "nenhuma" }
+    local livro = { nomes = {}, melhor = {}, total = 0, fonte = "nenhuma" }
 
     local function registrar(nome, sub, id)
         nome = txt(nome)
@@ -150,6 +150,7 @@ local function lerLivro()
         if grau == 0 and id then grau = Det.GrauSubtexto(id) or 0 end
         local chave = norm(nome)
         if livro.nomes[chave] == nil or grau > livro.nomes[chave] then livro.nomes[chave] = grau end
+        if id and grau > 0 and (not livro.melhor[chave] or grau > livro.melhor[chave].grau) then livro.melhor[chave] = { id = id, grau = grau, nome = nome } end
         livro.total = livro.total + 1
     end
 
@@ -209,6 +210,10 @@ local function lerLivro()
 
     return livro
 end
+
+-- O maior grau que voce ja tem de cada habilidade: [nome normalizado] = { id, grau, nome }. Qualquer classe.
+function Det.MelhoresGraus() return lerLivro().melhor end
+function Det.ChaveNome(nome) return norm(nome) end
 
 -- Para cada magia da tabela: conhecida, grau, se o grau e confiavel, nome no cliente.
 local function lerMagias(livro)
