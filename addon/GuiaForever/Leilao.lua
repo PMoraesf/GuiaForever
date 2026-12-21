@@ -849,15 +849,20 @@ local function contarNaFila(n)
     loteTotal = loteTotal + (n or 1)
 end
 -- feito, total, terminou (nil se nada entrou na fila desde que o Leilao abriu)
+-- Conta so o que a pessoa espera ver (bolsa, listas do Mercado). A pesquisa de fundo (interesses, centenas de
+-- itens a 1 por segundo) e a reconferencia da aba abaixo do NPC rodam caladas: antes o "Atualizando" nunca
+-- acabava (Pablo, 20/12: "toda hora carregando, nunca para").
+function L.ContaNaBarra(item) return item and not item.fundo and not item.forcar end
 function L.ProgressoFila()
     if loteTotal <= 0 then return nil end
-    local falta = #fila + (pesquisa and 1 or 0)
+    local falta = (pesquisa and L.ContaNaBarra(pesquisa.item)) and 1 or 0
+    for _, y in ipairs(fila) do if L.ContaNaBarra(y) then falta = falta + 1 end end
     return math.max(0, loteTotal - falta), loteTotal, falta == 0
 end
 
 -- Entra no fim da sua prioridade (ou no comeco dela, com `primeiro`).
 local function porNaFila(item, primeiro)
-    contarNaFila()
+    if not item.fundo and not item.forcar then contarNaFila() end
     local p = prioridade(item)
     item.prio = p
     local k = #fila + 1
@@ -889,12 +894,14 @@ local function terminarPesquisa(viu)
     if not viu then
         -- Sem resposta: tenta de novo mais tarde (ate 3 vezes). Nunca anuncia sem ver o Leilao.
         tentativas[p.item.id] = (tentativas[p.item.id] or 0) + 1
-        if tentativas[p.item.id] < 3 then porNaFila(p.item)
-        elseif p.item.fundo and type(MagoGuiaDB) == "table" then
-            -- Nunca respondeu: nao e mercadoria. Fica 7 dias fora da pesquisa de fundo.
+        -- Falhou com o Leilao normal (sem a lista inteira chegando): na segunda vez, o item fica guardado como "nao
+        -- responde" (1 dia; 7 na pesquisa de fundo) e sai das proximas filas. Antes cada um custava 3 s x 3 a cada vez
+        -- que o Leilao abria, e a fila nunca acabava (Pablo, 20/12).
+        local normal = not (L.LendoTudo and L.LendoTudo()) and not (L.SegurandoParaTudo and L.SegurandoParaTudo())
+        if tentativas[p.item.id] >= 2 and normal and type(MagoGuiaDB) == "table" then
             MagoGuiaDB.semMercado = MagoGuiaDB.semMercado or {}
             MagoGuiaDB.semMercado[p.item.id] = GetServerTime and GetServerTime() or 0
-        end
+        elseif tentativas[p.item.id] < 3 then porNaFila(p.item) end
         atualizarDepois()
         seguir()
         return
@@ -925,6 +932,7 @@ local function pausarPesquisas(seg)
     pausaAte = math.max(pausaAte, GetTime() + seg)
     if C_Timer then C_Timer.After(seg + 0.1, function() if proximaPesquisa then proximaPesquisa() end end) end
 end
+L.PausarPesquisas = pausarPesquisas
 proximaPesquisa = function()
     if pesquisa or postando or not leilaoAbertoAgora() then return end
     -- Agora a fila anda rapido: o mouse em cima do Leilao e conferido a cada pesquisa (antes so a cada 2 s).
@@ -936,7 +944,7 @@ proximaPesquisa = function()
     -- acenderia). Fica na fila e sai quando a pessoa volta para a lista (o passo de fundo confere a cada 2 s).
     if L.TelaOcupada and L.TelaOcupada() and not (fila[1] and fila[1].doClique) then return end
     local item = table.remove(fila, 1)
-    while item and (L.PrecoAgora(item) or (item.fundo and L.Fresco and L.Fresco(item.id))) do item = table.remove(fila, 1) end
+    while item and ((not item.forcar and L.PrecoAgora(item)) or (item.fundo and L.Fresco and L.Fresco(item.id))) do item = table.remove(fila, 1) end
     if not item then return end
     local loc = (not item.chave) and localDe(item) or nil
     if not item.chave and not loc then return proximaPesquisa() end
@@ -995,7 +1003,9 @@ end
 function L.Pesquisar(itens, primeiro)
     for _, x in ipairs(itens or {}) do
         if x.id then conhecidos[x.id] = x end
-        if x.id and (x.forcar or not L.PrecoAgora(x)) and not L.Buscando(x) and (x.forcar or (tentativas[x.id] or 0) < 3) then
+        local sem = type(MagoGuiaDB) == "table" and MagoGuiaDB.semMercado and MagoGuiaDB.semMercado[x.id]
+        local recusado = sem and not x.doClique and (GetServerTime and GetServerTime() or 0) - sem < 86400
+        if x.id and not recusado and (x.forcar or not L.PrecoAgora(x)) and not L.Buscando(x) and (x.forcar or (tentativas[x.id] or 0) < 3) then
             porNaFila(x, primeiro)
         end
     end
@@ -1865,6 +1875,7 @@ end
 function L.SegurandoParaTudo() return GetTime() < tudoAte end
 
 local lendoTudo = false   -- lendo o Leilao inteiro agora (L.LerTudo, mais abaixo)
+function L.LendoTudo() return lendoTudo end
 local aguardandoTudo = false   -- pediu o Leilao inteiro e o jogo ainda nao mandou (L.PedirTudo)
 local tudoLido, tudoTotal = 0, 0
 
@@ -3455,10 +3466,13 @@ function L.CalcularAbaixoNPC(lista)
     for id, l in pairs(lista or {}) do
         local npc = Din and Din.PrecoNPC and Din.PrecoNPC(id)
         if type(npc) == "number" and npc > 0 then
-            local n, qtd, menor, lucro = 0, 0, nil, 0
+            -- n = faixas de preco (precos diferentes), como o Leilao mostra na tela de compra e como a pesquisa
+            -- ao vivo conta. Antes contava cada anuncio, e a coluna mudava de sentido conforme a fonte.
+            local n, qtd, menor, lucro, precos = 0, 0, nil, 0, {}
             for _, x in ipairs(l) do
                 if x[1] < npc then
-                    n, qtd, lucro = n + 1, qtd + x[2], lucro + (npc - x[1]) * x[2]
+                    if not precos[x[1]] then precos[x[1]] = true; n = n + 1 end
+                    qtd, lucro = qtd + x[2], lucro + (npc - x[1]) * x[2]
                     if not menor or x[1] < menor then menor = x[1] end
                 end
             end
@@ -3582,7 +3596,9 @@ function L.ConferirAbaixoNPC(idade)
     if idade and (pesquisa or #fila > 0) then return end        -- ainda pesquisando a volta anterior
     local lista = L.AbaixoNPC()
     local ids = {}
-    for k = 1, math.min(20, #lista) do ids[#ids + 1] = lista[k].id end
+    -- Reconferindo sem parar, so os 8 que aparecem na tela: o jogo deixa ~1 pesquisa por segundo, e 20 a cada 20 s
+    -- tomavam o Leilao inteiro (o resto da fila nunca andava). Na primeira vez, os 20 de mais lucro.
+    for k = 1, math.min(idade and 8 or 20, #lista) do ids[#ids + 1] = lista[k].id end
     if #ids > 0 then L.PesquisarIds(ids, idade) end
 end
 
@@ -3653,6 +3669,25 @@ function L.PedirTudo(origem)
     local ah = C_AuctionHouse
     if not ah or type(ah.ReplicateItems) ~= "function" or lendoTudo or esperandoTudo then return end
     if not leilaoAberto() or (L.Neutro and L.Neutro()) then return end
+    -- Primeiro os precos que a pessoa ve (bolsa, Revenda, abaixo do NPC), depois o Leilao inteiro: enquanto o jogo
+    -- manda a lista inteira (1 a 2 min), nenhuma pesquisa responde, e o Guia ficava "carregando" sem parar
+    -- (Pablo, 20/12). Espera a fila da frente acabar, no maximo 75 s depois de abrir.
+    if origem ~= "depois" and L.abriuEm and GetTime() - L.abriuEm < 75 then
+        local _, total, terminou = L.ProgressoFila()
+        if total and not terminou then
+            if not L.tudoDepois and C_Timer then
+                L.tudoDepois = true
+                local function ver()
+                    if not leilaoAberto() then L.tudoDepois = nil return end
+                    local _, tt, fim = L.ProgressoFila()
+                    if (not tt or fim) or GetTime() - L.abriuEm >= 75 then L.tudoDepois = nil; pcall(L.PedirTudo, "depois")
+                    else C_Timer.After(2, ver) end
+                end
+                C_Timer.After(2, ver)
+            end
+            return
+        end
+    end
     -- Ainda na espera de 15 min do jogo: com o Leilao aberto, pede sozinho assim que puder (Davi, 20/12: "quero que o
     -- guia faca a pesquisa por mim de forma automatica"). Um pedido marcado por vez.
     local falta = L.EsperaTudo()
@@ -3787,6 +3822,9 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if okN and type(n) == "number" and n > 0 and not lendoTudo then
             diag("chegou-tudo", n, L.quandoPediuTudo and math.floor(GetTime() - L.quandoPediuTudo) or "-")
         end
+        -- Lista chegando: as pesquisas nao respondem. A fila fica quieta mais 20 s a cada pedaco que chega.
+        tudoAte = math.max(tudoAte, GetTime() + 20)
+        if C_Timer then C_Timer.After(20.1, function() if proximaPesquisa then proximaPesquisa() end end) end
         -- Le mesmo que o Leilao tenha fechado no meio (o pedido vale ate a resposta chegar).
         -- Enquanto a lista ainda esta chegando, espera ela parar 3 s (no maximo 30 s) e le uma vez so.
         if C_Timer then
@@ -3836,6 +3874,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if C_Timer then C_Timer.After(6, function() pcall(L.ProcurarLucro) end) end
         if C_Timer then C_Timer.After(4, function() pcall(L.ConferirAbaixoNPC) end) end
         -- Leilao inteiro: pede uma vez, 3 s depois de abrir (o clique da pessoa tambem pede; vale o primeiro).
+        L.abriuEm = GetTime()
         if C_Timer then C_Timer.After(3, function() pcall(L.PedirTudo, "abriu") end) end
         if C_Timer then C_Timer.After(45, function() pcall(L.ProcurarLucro) end) end
         if not ns.Ligado("mercado_auto") then return end

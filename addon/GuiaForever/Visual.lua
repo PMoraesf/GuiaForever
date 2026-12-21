@@ -359,7 +359,7 @@ local ABAS = {
         colunas = {
             { k = "lucro", nome = "Lucro", w = 84, tipo = "ouro+", fixa = true, dica = "Quanto sobra comprando todos os que estão abaixo e vendendo no NPC." },
             { k = "pague", nome = "Pague até", w = 76, tipo = "ouro", dica = "O preço mais alto que ainda dá lucro vendendo no NPC. Mais caro que isso: não compre." },
-            { k = "abaixo", nome = "Abaixo", w = 56, tipo = "num", dica = "Quantos anúncios estão abaixo do preço do NPC." },
+            { k = "abaixo", nome = "Faixas", w = 56, tipo = "num", dica = "Quantas linhas de preço do Leilão estão abaixo do que o NPC paga (o jogo junta os anúncios de mesmo preço numa linha)." },
             { k = "qtd", nome = "Unidades", w = 62, tipo = "num", dica = "Quantas unidades esses anúncios somam." },
             { k = "npc", nome = "NPC paga", w = 70, tipo = "ouro", dica = "Quanto o comerciante paga por cada um." },
         },
@@ -834,7 +834,19 @@ function V.AbrirExemplo(qual)
                 -- (cada um no maximo a cada 20 s). Comprou alguem, o item sai na hora (Pablo, 20/12: "tem que ser tempo real").
                 conta = conta + 1
                 local a = ABAS[abaAtual]
-                if a and a.chave == "abaixo" and conta % 5 == 0 and L and L.ConferirAbaixoNPC then pcall(L.ConferirAbaixoNPC, 20) end
+                if a and a.chave == "abaixo" and conta % 5 == 0 and L and L.ConferirAbaixoNPC then pcall(L.ConferirAbaixoNPC, 30) end
+                -- Preco de algum item da lista mudou (pesquisa do Guia ou a pessoa olhando/comprando no Leilao): repinta na
+                -- hora, sem esperar a rodada de leitura acabar (Pablo, 20/12: Po Cegante a 99 na aba e 1,07 no Leilao).
+                if a and a.chave == "abaixo" and L and L.AbaixoNPC then
+                    local okA, l = pcall(L.AbaixoNPC)
+                    if okA and type(l) == "table" then
+                        local sinal = {}
+                        for k = 1, math.min(#l, 30) do local x = l[k]; sinal[k] = x.id .. ":" .. x.menor .. ":" .. tostring(x.qtd) .. ":" .. tostring(x.abaixo) end
+                        sinal = table.concat(sinal, ";")
+                        if f.sinalAbaixo and f.sinalAbaixo ~= sinal then pcall(pintar) end
+                        f.sinalAbaixo = sinal
+                    end
+                end
                 local agora = L and L.Atualizando and select(2, pcall(L.Atualizando)) == true
                 if agora then pcall(f.arrumarRodape) elseif lendo then pcall(pintar) end   -- terminou de ler: repinta tudo
                 lendo = agora

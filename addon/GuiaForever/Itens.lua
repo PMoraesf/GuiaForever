@@ -1040,7 +1040,7 @@ so_preco_texto = function(i, link, vinculado, Din)
     if leilao and leilao > 0 then
         -- O que paga mais vem primeiro, com o lugar escrito.
         if loja > 0 and loja >= leilao then
-            return "PRECO", Din.Moedas(loja) .. cada .. " no NPC  |cff8a857c(Leilão " .. Din.Moedas(leilao) .. ")|r"
+            return "PRECO", Din.Moedas(loja) .. cada .. " no NPC  |cff8a857c(no Leilão, você recebe " .. Din.Moedas(leilao) .. ")|r"
         end
         if loja > 0 then return "PRECO", Din.Moedas(leilao) .. cada .. " no Leilão  |cff8a857c(comerciante " .. Din.Moedas(loja) .. ")|r" end
         return "PRECO", Din.Moedas(leilao) .. cada .. " no Leilão"
@@ -1468,7 +1468,7 @@ local function naDica(tooltip, data)
             if (i.preco or 0) > 0 then par("No comerciante", Din.Moedas(i.preco) .. cada) end
             if not vinculado then
                 local okL, leilao = pcall(Din.Leilao, i.id, link)
-                if okL and type(leilao) == "number" and leilao > 0 then par("No Leilão", Din.Moedas(leilao) .. cada) end
+                if okL and type(leilao) == "number" and leilao > 0 then par("Vendendo no Leilão", Din.Moedas(leilao) .. cada .. "  |cff8a857cjá sem a taxa|r") end
                 local okG, g = pcall(Din.Giro, i.id)
                 if okG and g then
                     local okS, saem = pcall(Din.SaemDia, g)
