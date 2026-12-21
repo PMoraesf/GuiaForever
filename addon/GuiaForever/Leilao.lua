@@ -3609,8 +3609,10 @@ function L.AbaixoNPC()
     if not (a and type(a.itens) == "table") or vazia or (v and v.tempo and (a.t or 0) + 60 < v.tempo) then a = abaixoDoResumo() or a end
     local r = {}
     if not (a and type(a.itens) == "table") then return r end
+    local DinA = ns.Dinheiro
     for id, x in pairs(a.itens) do
         local n, qtd, menor, npc, lucro = x[1], x[2], x[3], x[4], x[5]
+        if DinA and DinA.SemVendaNPC and DinA.SemVendaNPC(id) then npc = nil end   -- comerciante recusa
         -- Conferido agora no Leilao (o Guia pesquisa os desta lista ao abrir): vale mais que a leitura inteira, que
         -- pode ter 15 min. Os baratos somem rapido (Pablo, 20/12: Cutelo da Lua a 2g70 na aba, 2g74 no Leilao).
         local vv = vivo[id]

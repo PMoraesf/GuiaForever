@@ -203,8 +203,27 @@ function Din.DescontoExigido(normal)
 end
 
 -- Preco que o NPC paga (guardado entre as sessoes: nunca muda). Sem pedir nada ao jogo.
+-- Itens que o jogo diz ter preco de NPC, mas o comerciante recusa ("O mercador nao quer isso"). Pablo, 20/12:
+-- o Po Cegante aparecia como lucro na aba "Precos abaixo do NPC" e o comerciante nao comprou.
+-- Os que a pessoa descobrir vendendo ficam em MagoGuiaDB.semVendaNPC (o Guia aprende sozinho, ver abaixo).
+local SEM_VENDA = { [5530] = true }   -- Po Cegante
+function Din.SemVendaNPC(id)
+    if not id then return false end
+    if SEM_VENDA[id] then return true end
+    local s = type(MagoGuiaDB) == "table" and MagoGuiaDB.semVendaNPC
+    return (s and s[id]) and true or false
+end
+function Din.MarcarSemVendaNPC(id)
+    if not id then return end
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.semVendaNPC = MagoGuiaDB.semVendaNPC or {}
+    MagoGuiaDB.semVendaNPC[id] = true
+    if MagoGuiaDB.npc then MagoGuiaDB.npc[id] = 0 end
+end
+
 function Din.PrecoNPC(id)
     if not id then return nil end
+    if Din.SemVendaNPC(id) then return 0 end
     MagoGuiaDB = MagoGuiaDB or {}
     MagoGuiaDB.npc = MagoGuiaDB.npc or {}
     local salvo = MagoGuiaDB.npc[id]
@@ -1636,3 +1655,30 @@ Din.MATERIAIS = {
     { id = 10978, uso = 333 }, { id = 11084, uso = 333 },
     { id = 2672, uso = 185 }, { id = 769, uso = 185 }, { id = 2673, uso = 185 }, { id = 3730, uso = 185 },
 }
+
+------------------------------------------------------------------------
+-- Comerciante recusou um item: o Guia guarda e nunca mais conta lucro com o NPC nele.
+-- Anota o ultimo item da bolsa usado com o comerciante aberto; se o jogo der o erro de "nao compra", e ele.
+------------------------------------------------------------------------
+do
+    local ultimo, quando = nil, 0
+    if hooksecurefunc and C_Container and C_Container.UseContainerItem then
+        pcall(hooksecurefunc, C_Container, "UseContainerItem", function(bolsa, espaco)
+            local mf = _G.MerchantFrame
+            if not (mf and mf.IsShown and mf:IsShown()) then return end
+            local ok, d = pcall(C_Container.GetContainerItemInfo, bolsa, espaco)
+            if ok and type(d) == "table" and d.itemID then ultimo, quando = d.itemID, (GetTime and GetTime() or 0) end
+        end)
+    end
+    if CreateFrame then
+        local ev = CreateFrame("Frame")
+        pcall(ev.RegisterEvent, ev, "UI_ERROR_MESSAGE")
+        ev:SetScript("OnEvent", function(_, _, a1, a2)
+            local msg = type(a2) == "string" and a2 or a1
+            local recusa = msg and (msg == _G.ERR_VENDOR_DOESNT_BUY or msg == _G.ERR_ITEM_CANT_BE_SOLD or msg == _G.ERR_CANT_SELL_ITEM)
+            if recusa and ultimo and (GetTime and GetTime() or 0) - quando < 3 then
+                pcall(Din.MarcarSemVendaNPC, ultimo)
+            end
+        end)
+    end
+end
