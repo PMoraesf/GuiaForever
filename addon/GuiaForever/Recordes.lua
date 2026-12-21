@@ -989,8 +989,9 @@ local function nomeDe(id, semPedir)
         local ok, n = pcall(C_Item.GetItemNameByID, id)
         if ok and type(n) == "string" and n ~= "" then return guardar(n) end
     end
-    if GetItemInfo then
-        local ok, n = pcall(GetItemInfo, id)
+    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if info then
+        local ok, n = pcall(info, id)
         if ok and type(n) == "string" and n ~= "" then return guardar(n) end
     end
     if not semPedir and not nomesPedidos[id] and C_Item and C_Item.RequestLoadItemDataByID then
@@ -1371,8 +1372,9 @@ function R.NivelDoItem(id)
         local ok, nv = pcall(C_Item.GetDetailedItemLevelInfo, id)
         if ok and type(nv) == "number" and nv > 0 then return nv end
     end
-    if GetItemInfo then
-        local ok, _, _, _, nv = pcall(GetItemInfo, id)
+    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if info then
+        local ok, _, _, _, nv = pcall(info, id)
         if ok and type(nv) == "number" and nv > 0 then return nv end
     end
 end

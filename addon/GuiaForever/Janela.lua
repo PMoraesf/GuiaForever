@@ -587,12 +587,11 @@ function J.Criar()
         ancoraNivel = eng
     end
 
-    -- Cinco botoes, nesta ordem (pedidos do Davi): pergaminho (Revenda), moeda (precos), barra de ouro
-    -- (Mercado de Acoes), engrenagem e fechar. A lista vai da direita para a esquerda.
+    -- Botoes, nesta ordem (pedidos do Davi): barra de ouro (Mercado, com as abas), moeda (precos), engrenagem e fechar. A lista vai da direita para a esquerda.
     local BOTOES_PRECO = {
-        { "acoes", "Interface\\Icons\\INV_Ingot_03", "Mercado de Ações", "O que comprar barato no Leilão, quanto e por quanto vender, e os últimos avisos de preço." },
         { "pesquisa", "Interface\\Icons\\INV_Misc_Coin_01", "Preços do Leilão", "Procure um item, veja preços por tipo e as receitas que faltam." },
-        { "revenda", "Interface\\Icons\\INV_Scroll_03", "Revenda", "O que comprar no comerciante para vender com lucro no Leilão." },
+        -- Mercado (Davi, 20/12): barra de ouro; Revenda, Acoes, Abaixo do NPC e Em alta sao abas da mesma janela.
+        { "revenda", "Interface\\Icons\\INV_Ingot_03", "Mercado", "Revenda, Ações, Abaixo do NPC e Em alta: tudo para ganhar dinheiro no Leilão, em abas." },
     }
     for _, bp in ipairs(BOTOES_PRECO) do
         local b = CreateFrame("Button", nil, f)

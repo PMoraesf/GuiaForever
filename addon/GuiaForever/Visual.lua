@@ -198,7 +198,8 @@ function V.Icone(pai, tam)
     function o:Item(id)
         local icone = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
         ic:SetTexture(icone or "Interface\\Icons\\INV_Misc_QuestionMark")
-        local q = GetItemInfo and select(3, GetItemInfo(id))
+        local gi = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local q = gi and select(3, gi(id))
         local r, g, b = 0.35, 0.35, 0.37
         if q and q >= 2 and GetItemQualityColor then r, g, b = GetItemQualityColor(q) end
         textura(aro, { r, g, b, 1 })
@@ -221,7 +222,8 @@ local function nomeDe(id)
     local n = R and R.NomeDe and R.NomeDe(id)
     if not n and Din and Din.NomeItem then local ok, x = pcall(Din.NomeItem, id); if ok and type(x) == "string" and x ~= "" then n = x end end
     if not n then
-        if GetItemInfo then n = GetItemInfo(id) end
+        local gi = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        if gi then n = gi(id) end
         if not n and C_Item and C_Item.GetItemNameByID then n = C_Item.GetItemNameByID(id) end
         if not n and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
     end
@@ -241,6 +243,8 @@ function V.FraseRevenda(e)
     elseif e.estado == "espere" then
         if e.picoHoje then return nome, loja .. "  ·  preço do Leilão subiu hoje" end
         return nome, loja .. "  ·  Leilão abaixo do normal hoje"
+    elseif e.estado == "semlucro" then
+        return nome, "sem lucro agora  ·  o preço do Leilão caiu"
     end
     return nome, "o robô ainda conta quantos vendem por dia"
 end
@@ -250,14 +254,33 @@ function V.FilaDe(e)
     if e.estado == "medindo" then return "cinza", "medindo" end
     local f = e.fila
     if not f then return "cinza", nil end
+    -- Cores do Davi (20/12): verde ate 1, laranja acima, cinza quando nao tem nenhum a venda.
+    if f == 0 then return "cinza", "nenhum à venda" end
     if f <= 1 then return "fazer", "vende rápido" end
     if f <= 3 then return "atencao", "fila média" end
-    return "ruim", "fila longa"
+    return "atencao", "fila longa"
 end
 
 local function irAte(e)
     if e and ns.Recordes and ns.Recordes.IrALoja then pcall(ns.Recordes.IrALoja, { id = e.id, nome = nomeDe(e.id), loja = e.loja }) end
 end
+local function leilaoAberto() local L = ns.Leilao; return L and L.LeilaoAberto and L.LeilaoAberto() or false end
+-- Com o Leilao aberto, o clique mostra o item la (o preco mais barato do momento); fechado, leva ate o vendedor
+-- (Davi, 20/12: "e para uma simples visualizacao para saber qual o preco mais barato de momento").
+local function verNoLeilao(e, preco)
+    local L = ns.Leilao
+    if e and L and L.PesquisarNoLeilao and leilaoAberto() then pcall(L.PesquisarNoLeilao, nomeDe(e.id), e.id, preco or e.venda); return true end
+    return false
+end
+-- A lista, a hora, quem leu e se e so o resumo (a chamada direta: "a and b()" perde os outros valores).
+local function abaixoInfo()
+    local L = ns.Leilao
+    if not (L and L.AbaixoNPC) then return nil end
+    local ok, l, quando, de, resumo = pcall(L.AbaixoNPC)
+    if not ok then return nil end
+    return l, quando, de, resumo
+end
+local function cliqueRevenda(e) if not verNoLeilao(e) then irAte(e) end end
 
 ------------------------------------------------------------------------
 -- As tres abas de ganhar dinheiro, cada uma com a organizacao que ja tem hoje: as mesmas listas e as mesmas colunas.
@@ -286,7 +309,9 @@ local ABAS = {
             return nil, "Nada dá lucro agora. Volte depois que o comerciante reabastecer."
         end,
         vazio = "Nenhum item do comerciante para revender ainda.\nVisite um comerciante: o Guia aprende o que ele vende.",
-        clique = irAte, rodape = "clique para ir até o vendedor",
+        clique = cliqueRevenda,
+        dicaClique = function() return leilaoAberto() and "Clique: ver este item no Leilão" or "Clique: caminho até o vendedor" end,
+        rodape = function() return leilaoAberto() and "clique para ver o item no Leilão" or "clique para ir até o vendedor" end,
     },
     {   chave = "acoes", nome = "Ações", icone = "Interface\\Icons\\INV_Ingot_03",
         colunas = {
@@ -329,6 +354,53 @@ local ABAS = {
             return "Nada vale a pena comprar agora: só mostro lucro de 30% ou mais.\nOs preços mudam de hora em hora: eu aviso quando aparecer algo bom."
         end,
         rodape = "no Leilão mais caro que o Pague até? não compre",
+    },
+    {   chave = "abaixo", nome = "Preços abaixo do NPC", icone = "Interface\\Icons\\INV_Misc_Coin_17",
+        colunas = {
+            { k = "lucro", nome = "Lucro", w = 84, tipo = "ouro+", fixa = true, dica = "Quanto sobra comprando todos os que estão abaixo e vendendo no NPC." },
+            { k = "pague", nome = "Pague até", w = 76, tipo = "ouro", dica = "O preço mais alto que ainda dá lucro vendendo no NPC. Mais caro que isso: não compre." },
+            { k = "abaixo", nome = "Abaixo", w = 56, tipo = "num", dica = "Quantos anúncios estão abaixo do preço do NPC." },
+            { k = "qtd", nome = "Unidades", w = 62, tipo = "num", dica = "Quantas unidades esses anúncios somam." },
+            { k = "npc", nome = "NPC paga", w = 70, tipo = "ouro", dica = "Quanto o comerciante paga por cada um." },
+        },
+        padrao = { pague = true, abaixo = true, qtd = true, npc = true },
+        lista = function()
+            local L = ns.Leilao
+            local ok, t = pcall(function() return (L.AbaixoNPC()) end)
+            return ok and type(t) == "table" and t or {}
+        end,
+        frase = function(e)
+            return nomeDe(e.id), "mais barato a " .. V.Ouro(e.menor) .. "  ·  NPC paga " .. V.Ouro(e.npc)
+        end,
+        cartao = function(l)
+            local e = l[1]
+            if not e then
+                local L = ns.Leilao
+                local _, quando = abaixoInfo()
+                return nil, quando and "Nenhum anúncio abaixo do preço do NPC na última leitura." or "Abra o Leilão: o Guia confere todos os anúncios sozinho."
+            end
+            return e, "Compre " .. nomeDe(e.id) .. " no Leilão e venda no NPC", "sobra comprando todos", V.Ouro(e.lucro, true), "MELHOR COMPRA"
+        end,
+        clique = function(e) verNoLeilao(e, e.menor) end,
+        dicaClique = function() return leilaoAberto() and "Clique: ver este item no Leilão" or "Abra o Leilão para ver este item lá" end,
+        vazio = function()
+            local L = ns.Leilao
+            local _, t = abaixoInfo()
+            if not t then return "Ainda ninguém da turma leu o Leilão.\nQuando você ou um amigo abrir o Leilão, o Guia confere todos os anúncios sozinho." end
+            return "Nenhum anúncio abaixo do preço do NPC na última leitura.\nO Guia confere de novo quando alguém da turma abrir o Leilão."
+        end,
+        -- Quem leu e quando: os anuncios baratos somem rapido.
+        rodape = function()
+            local L = ns.Leilao
+            local _, t, de, resumo = abaixoInfo()
+            if not t then return "esperando alguém abrir o Leilão" end
+            if resumo then return "pelo mais barato da última leitura; quantos estão abaixo chega na próxima" end
+            local agora = GetServerTime and GetServerTime() or t
+            local min = math.max(0, math.floor((agora - t) / 60))
+            local ha = min < 1 and "agora" or min < 60 and ("há " .. min .. " min") or ("há " .. math.floor(min / 60) .. " h")
+            local eu = UnitName and UnitName("player")
+            return "lido " .. ha .. (de and de ~= eu and (" por " .. de) or "") .. (leilaoAberto() and "  ·  clique para ver no Leilão" or "")
+        end,
     },
     {   chave = "alta", nome = "Em alta", icone = "Interface\\Icons\\Spell_ChargePositive",
         colunas = {
@@ -416,7 +488,8 @@ local function dica(linha)
     end
     if a.clique then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Clique: caminho até o vendedor", V.cor.caminho[1], V.cor.caminho[2], V.cor.caminho[3])
+        local txt = a.dicaClique and a.dicaClique() or "Clique: caminho até o vendedor"
+        GameTooltip:AddLine(txt, V.cor.caminho[1], V.cor.caminho[2], V.cor.caminho[3])
     end
     GameTooltip:Show()
 end
@@ -458,6 +531,8 @@ local function criarLinha(pai, i)
     b.cel = {}
     b:SetScript("OnEnter", dica)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Botao direito faz o mesmo que o esquerdo (Davi, 20/12: "ao clicar com botao direito ou esquerdo").
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
     b:SetScript("OnClick", function(self) local a = aba(); if a.clique then a.clique(self.e) end end)
     return b
 end
@@ -489,11 +564,14 @@ local function pintarLinha(b, e)
     b.icone:Item(e.id)
     local l1, l2 = a.frase(e)
     b.l1:SetText(l1); b.l2:SetText(l2)
+    local c1 = e.estado == "semlucro" and V.cor.cinza or V.cor.texto
+    b.l1:SetTextColor(c1[1], c1[2], c1[3])
+    b.icone.ic:SetDesaturated(e.estado == "semlucro")
     for _, col in ipairs(colunasLigadas(a)) do
         local cel = celula(b, a, col)
         if col.tipo == "fila" then
             local tipo, palavra = V.FilaDe(e)
-            if palavra and e.fila and e.estado ~= "medindo" then palavra = (e.fila >= 999 and "parado" or tostring(e.fila):gsub("%.", ",")) .. "  " .. palavra end
+            if palavra and e.fila and e.fila > 0 and e.estado ~= "medindo" then palavra = (e.fila >= 999 and "parado" or tostring(e.fila):gsub("%.", ",")) .. "  " .. palavra end
             cel:Mostrar(tipo, palavra)
         elseif col.tipo == "mapa" then
             local marcado = ns.Caminho and ns.Caminho.LojaMarcada and ns.Caminho.LojaMarcada() == e.id
@@ -529,6 +607,7 @@ local function pintar()
     local o = ordem[a.chave]
     if o then
         local k, menor = o.k, o.menor
+        if k == "nome" then for _, x in ipairs(lista) do x.nome = nomeDe(x.id) end end
         table.sort(lista, function(x1, y1)
             local x, y = x1[k], y1[k]
             if x == nil and y == nil then return x1.id < y1.id end
@@ -541,7 +620,7 @@ local function pintar()
     end
     f:SetWidth(V.Largura(a))
     f.icone:SetTexture(a.icone)
-    f.titulo:SetText(a.nome)
+    f.titulo:SetText("Mercado")
     if f.botaoAvisos then f.botaoAvisos:SetShown(a.chave == "acoes") end
     pintarCartao(f)
     inicio = math.max(0, math.min(inicio, #lista - LINHAS))
@@ -556,7 +635,7 @@ local function pintar()
         tentativas = tentativas + 1
         C_Timer.After(1, function() if f:IsShown() then pintar() end end)
     elseif not faltouNome then tentativas = 0 end
-    f.rodape:SetText(#lista .. " itens  ·  " .. a.rodape .. "  ·  passe o mouse para ver a conta")
+    f.arrumarRodape()
 end
 V.PintarExemplo = pintar
 
@@ -582,7 +661,38 @@ function V.AbrirExemplo(qual)
         c:SetScript("OnLeave", function() GameTooltip:Hide() end)
         c:SetScript("OnClick", function(self) local a = aba(); if a.clique then a.clique(self.e) end end)
         f.cartao = c
-        local h1 = V.Texto(f, "Legenda", V.cor.rotulo); h1:SetPoint("TOPLEFT", 16, -147); h1:SetText("O QUE FAZER")
+        -- "Nome do item": clique ordena de A a Z; de novo, de Z a A (Davi, 20/12).
+        local h1 = CreateFrame("Button", nil, f)
+        h1:SetSize(TEXTO - 8, 16); h1:SetPoint("TOPLEFT", 16, -144)
+        h1.t = V.Texto(h1, "Legenda", V.cor.rotulo); h1.t:SetPoint("LEFT"); h1.t:SetText("NOME DO ITEM")
+        h1.seta = h1:CreateTexture(nil, "ARTWORK"); h1.seta:SetSize(9, 9)
+        h1.seta:SetTexture("Interface\\Buttons\\Arrow-Down-Up"); h1.seta:SetVertexColor(1, 0.82, 0); h1.seta:Hide()
+        h1:SetScript("OnClick", function()
+            local a = aba()
+            local o = ordem[a.chave]
+            if o and o.k == "nome" then o.menor = not o.menor else ordem[a.chave] = { k = "nome", menor = true } end
+            inicio = 0; pintar()
+        end)
+        h1:SetScript("OnEnter", function()
+            GameTooltip:SetOwner(h1, "ANCHOR_TOP"); GameTooltip:SetText("Nome do item")
+            GameTooltip:AddLine("Clique para ordenar de A a Z; de novo, de Z a A.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        h1:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        f.cabNome = h1
+        -- Rodape: com o Leilao lendo, diz que esta atualizando (Davi, 20/12: o item sumia sem aviso ao chegar no Leilao).
+        function f.arrumarRodape()
+            local a = aba()
+            local L = ns.Leilao
+            local lendo = L and L.Atualizando and select(2, pcall(L.Atualizando)) == true
+            local prog = lendo and L.TextoProgresso and select(2, pcall(L.TextoProgresso))
+            local rod = type(a.rodape) == "function" and a.rodape() or a.rodape
+            if type(prog) == "string" and prog ~= "" then
+                f.rodape:SetText("|cffffcc00Atualizando os preços: " .. prog .. "|r")
+            else
+                f.rodape:SetText(#lista .. " itens  ·  " .. rod .. "  ·  passe o mouse para ver a conta")
+            end
+        end
         -- Cabecalhos: clique ordena (de novo inverte); a coluna ordenada fica dourada, com seta.
         f.cabs = {}
         local function cabecalho(a, col)
@@ -616,6 +726,17 @@ function V.AbrirExemplo(qual)
             for _, h in pairs(f.cabs) do h:Hide() end
             local o = ordem[a.chave]
             local x = 12 + TEXTO
+            do
+                local h1, ativa = f.cabNome, o and o.k == "nome"
+                local cc = ativa and V.cor.titulo or V.cor.rotulo
+                h1.t:SetTextColor(cc[1], cc[2], cc[3])
+                h1.seta:SetShown(ativa and true or false)
+                if ativa then
+                    h1.seta:SetTexCoord(0, 1, o.menor and 1 or 0, o.menor and 0 or 1)
+                    local sw = h1.t:GetStringWidth(); sw = type(sw) == "number" and sw or 80
+                    h1.seta:ClearAllPoints(); h1.seta:SetPoint("LEFT", h1, "LEFT", sw + 3, 0)
+                end
+            end
             for i, col in ipairs(colunasLigadas(a)) do
                 local h = cabecalho(a, col)
                 h:ClearAllPoints(); h:SetPoint("TOPLEFT", f, "TOPLEFT", x + ESPACO, -144); h:Show()
@@ -704,6 +825,16 @@ function V.AbrirExemplo(qual)
             pendente = true
             C_Timer.After(0.5, function() pendente = false; if f:IsShown() then pintar() end end)
         end)
+        if C_Timer and C_Timer.NewTicker then
+            local lendo = false
+            C_Timer.NewTicker(1, function()
+                if not f:IsShown() then return end
+                local L = ns.Leilao
+                local agora = L and L.Atualizando and select(2, pcall(L.Atualizando)) == true
+                if agora then pcall(f.arrumarRodape) elseif lendo then pcall(pintar) end   -- terminou de ler: repinta tudo
+                lendo = agora
+            end)
+        end
         f:EnableMouseWheel(true)
         f:SetScript("OnMouseWheel", function(_, d) inicio = inicio - d; pintar() end)
         janela = f

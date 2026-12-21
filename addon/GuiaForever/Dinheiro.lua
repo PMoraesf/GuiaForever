@@ -209,8 +209,11 @@ function Din.PrecoNPC(id)
     MagoGuiaDB.npc = MagoGuiaDB.npc or {}
     local salvo = MagoGuiaDB.npc[id]
     if salvo then return salvo end
-    if GetItemInfo then
-        local ok, nome, _, _, _, _, _, _, _, _, _, venda = pcall(GetItemInfo, id)
+    -- Nesta versao do jogo o GetItemInfo solto pode faltar: o certo e C_Item.GetItemInfo (Pablo, 20/12: sem isso o
+    -- Guia nunca soube o preco do NPC de nada e a aba "Precos abaixo do NPC" ficava vazia).
+    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if info then
+        local ok, nome, _, _, _, _, _, _, _, _, _, venda = pcall(info, id)
         if ok and nome and type(venda) == "number" then MagoGuiaDB.npc[id] = venda; return venda end
     end
     return nil
@@ -1053,6 +1056,18 @@ function Din.RevendaConfiavel(id)
     local visto = MagoGuiaDB and type(MagoGuiaDB.lojaVende) == "table" and MagoGuiaDB.lojaVende[id]
     return type(visto) == "number" and visto > 0
 end
+-- Itens que ja apareceram na Revenda nesta sessao (para nao sumirem quando o preco muda).
+-- Guardado entre sessoes por 24 h: depois de um /reload o item que perdeu o lucro tambem continua na lista.
+local revendaVistos = setmetatable({}, { __index = function(_, id)
+    local v = type(MagoGuiaDB) == "table" and type(MagoGuiaDB.revendaVistos) == "table" and MagoGuiaDB.revendaVistos[id]
+    local agora = GetServerTime and GetServerTime() or 0
+    return type(v) == "number" and agora - v < 86400 or nil
+end, __newindex = function(_, id, _)
+    MagoGuiaDB = MagoGuiaDB or {}
+    MagoGuiaDB.revendaVistos = MagoGuiaDB.revendaVistos or {}
+    MagoGuiaDB.revendaVistos[id] = GetServerTime and GetServerTime() or 0
+end })
+Din._revendaVistos = revendaVistos
 function Din.Revendas(por, menor)
     local ids, lista = {}, {}
     for id in pairs((lojas())) do ids[id] = true end
@@ -1088,7 +1103,16 @@ function Din.Revendas(por, menor)
             local naLista = LL and LL.AVendaNaLista and LL.AVendaNaLista(id)
             if visto then fila = visto end
             e.anunciados = naLista or visto or g.anunciadosTodos or e.anunciados
-            if e.saida and fila then e.fila = e.saida > 0 and math.floor(fila / e.saida * 10 + 0.5) / 10 or (fila > 0 and 999 or 0) end
+            -- A Fila divide o mesmo numero que a coluna A venda mostra (Davi, 20/12: 336 a venda e Fila "nenhum a venda").
+            fila = e.anunciados or fila
+            -- Duas casas (Davi, 20/12: "um bocado de 0 que nao faz sentido"): com uma casa, 2 a venda para 63 por dia virava 0.
+            -- Zero de verdade so quando nao tem nenhum a venda; o que e menor que 0,01 mostra 0,01.
+            if e.saida and fila then
+                if e.saida > 0 then
+                    e.fila = math.floor(fila / e.saida * 100 + 0.5) / 100
+                    if fila > 0 and e.fila < 0.01 then e.fila = 0.01 end
+                else e.fila = fila > 0 and 999 or 0 end
+            end
             if boaAgora or boaNormal then
                 if not g.giro then
                     e.estado, e.sobra = "medindo", boaAgora and boaNormal and math.min(sobraAgora, sobraNormal) or nil
@@ -1115,12 +1139,23 @@ function Din.Revendas(por, menor)
                     end
                 end
             end
+            -- Item que ja apareceu e perdeu o lucro (o preco do Leilao mudou) fica na lista em cinza, no fim, em vez de sumir
+            -- (Davi, 20/12: "ao entrar nele, ele some da Revenda. Totalmente").
+            if not e.estado and revendaVistos[id] then
+                e.estado = "semlucro"
+                e.sobra = math.max(sobraAgora, sobraNormal)
+                e.lucro = math.floor(e.sobra / custo * 100 + 0.5)
+                e.venda = math.min(agora, g.normal)
+            end
             -- O Lucro/dia saiu (Pablo, 20/12): era a sobra vezes uma quantidade escondida, e o Guia nao diz quanto comprar.
-            if e.estado then e.loja = Din.TipoLoja(id); lista[#lista + 1] = e end
+            if e.estado then
+                e.loja = Din.TipoLoja(id); lista[#lista + 1] = e
+                if e.estado ~= "semlucro" then revendaVistos[id] = true end
+            end
         end
     end
     -- Verde sempre em cima. Dentro de cada cor: pelo lucro em % (ou pela coluna clicada), e no empate a outra.
-    local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4 }
+    local ordem = { compre = 1, anuncie = 2, espere = 3, medindo = 4, semlucro = 5 }
     local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucro") and por or "sobra"
     local outra = col == "sobra" and "lucro" or "sobra"
     table.sort(lista, function(a, b)

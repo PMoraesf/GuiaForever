@@ -77,7 +77,7 @@ function C.Espaco(id)
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
     local okP, pilha = chamar(C_Item and C_Item.GetItemMaxStackSizeByID, id)
     if not okP or type(pilha) ~= "number" then
-        local ok, _, _, _, _, _, _, _, mx = chamar(GetItemInfo, id)
+        local ok, _, _, _, _, _, _, _, mx = chamar((C_Item and C_Item.GetItemInfo) or GetItemInfo, id)
         pilha = ok and mx or nil
     end
     if type(pilha) ~= "number" or pilha < 1 then return nil end

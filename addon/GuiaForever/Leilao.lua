@@ -409,7 +409,7 @@ end
 -- Manda em pedacos de ate 240 letras: "P:<faccao>:<hora>:id=preco,id=preco".
 -- Vai para o grupo (se estiver em um) e para o canal escondido (se estiver nele).
 -- paraQuem: nome de um jogador (resposta direta, so para ele).
-local function enviar(lista, quando, paraQuem)
+local function enviar(lista, quando, paraQuem, tipo)
     if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return 0 end
     local destinos = {}
     if paraQuem then
@@ -421,7 +421,7 @@ local function enviar(lista, quando, paraQuem)
         if n then destinos[#destinos + 1] = { "CHANNEL", n } end
     end
     if #destinos == 0 then return 0 end
-    local cab = "P:" .. minhaFaccao() .. ":" .. quando .. ":"
+    local cab = (tipo or "P") .. ":" .. minhaFaccao() .. ":" .. quando .. ":"
     local msgs, atual = {}, {}
     local tam = #cab
     for _, par in ipairs(lista) do
@@ -740,6 +740,12 @@ function L.ReceberPrecos(prefixo, msg, distribuicao, remetente)
         elseif fPedido == minhaFaccao() then
             responderPedido(remetente)
         end
+        return
+    end
+    -- Anuncios abaixo do preco do NPC, achados no Leilao inteiro de outro jogador do Guia.
+    local fN, qN, cN = msg:match("^N:(%a?%??):(%d+):(.+)$")
+    if cN then
+        if nome ~= eu and fN == minhaFaccao() then pcall(L.AnotarAbaixoNPC, tonumber(qN), cN, nome) end
         return
     end
     local faccao, quando, corpo = msg:match("^P:(%a?%??):(%d+):(.+)$")
@@ -1886,6 +1892,13 @@ function L.TextoProgresso()
     if #partes > 0 then return CINZA .. table.concat(partes, " · ") .. "|r" end
     if total and terminou then return VERDE .. "Preços em dia|r" end
     return nil
+end
+-- Ainda lendo algo (o Leilao inteiro ou a fila de pesquisas)? "Precos em dia" nao conta.
+function L.Atualizando()
+    if not leilaoAberto() then return false end
+    if lendoTudo or aguardandoTudo then return true end
+    local _, total, terminou = L.ProgressoFila()
+    return (total and not terminou) and true or false
 end
 local ultimoProgresso
 -- So troca o texto do topo do Mercado (nada de redesenhar a janela: nao pisca).
@@ -3417,12 +3430,161 @@ function L.LerTudo()
         lendoTudo = false
         aguardandoTudo = false
         if not ok then diag("tudo-erro", i) end
+        local okA, erroA = pcall(L.GuardarAbaixoNPC, lista)      -- antes da leitura completa (ela so guarda o resumo)
+        diag("abaixo-npc", okA and "ok" or tostring(erroA), okA and MagoGuiaDB and MagoGuiaDB.abaixoNPC and MagoGuiaDB.abaixoNPC.n or "")
         local okG = pcall(function() guardarVarredura(L.LeituraCompleta(lista)) end)
         diag("tudo-lido", total, math.floor(GetTime() - inicio), okG and "ok" or "erro")
         L.LiberarDoTudo()
         atualizarDepois()
     end
     passo()
+end
+
+------------------------------------------------------------------------
+-- Abaixo do NPC (ideia do Davi, 20/12): anuncios mais baratos do que o comerciante paga pelo item. Compra no Leilao
+-- e vende no NPC. Sai da leitura do Leilao inteiro (cada anuncio, com o preco de cada um); vale a leitura mais nova,
+-- a sua ou a de qualquer um da turma, que chega pelo mesmo caminho dos precos.
+-- MagoGuiaDB.abaixoNPC = { t = hora no servidor, de = quem leu, itens = { [id] = { anuncios, unidades, menor, npc, lucro } } }
+------------------------------------------------------------------------
+function L.CalcularAbaixoNPC(lista)
+    local Din, itens = ns.Dinheiro, {}
+    for id, l in pairs(lista or {}) do
+        local npc = Din and Din.PrecoNPC and Din.PrecoNPC(id)
+        if type(npc) == "number" and npc > 0 then
+            local n, qtd, menor, lucro = 0, 0, nil, 0
+            for _, x in ipairs(l) do
+                if x[1] < npc then
+                    n, qtd, lucro = n + 1, qtd + x[2], lucro + (npc - x[1]) * x[2]
+                    if not menor or x[1] < menor then menor = x[1] end
+                end
+            end
+            if n > 0 then itens[id] = { n, qtd, menor, npc, lucro } end
+        end
+    end
+    return itens
+end
+
+-- O preco do NPC so vem do jogo depois que o item carrega (Pablo, 20/12: a primeira leitura achou o preco de so 279
+-- itens e a aba ficou vazia). O Guia pede os que faltam e refaz a conta algumas vezes; manda para a turma no fim.
+local listaTudo
+local function contarAbaixo()
+    local itens, n = L.CalcularAbaixoNPC(listaTudo), 0
+    for _ in pairs(itens) do n = n + 1 end
+    return itens, n
+end
+local function mandarAbaixo(itens, quando)
+    -- So os 60 de mais lucro: o canal tem limite de mensagens. Vai mesmo vazio ("0=..."), para apagar a lista velha.
+    local ordem = {}
+    for id, x in pairs(itens) do ordem[#ordem + 1] = { id, x } end
+    table.sort(ordem, function(p, q) return p[2][5] > q[2][5] end)
+    local pares = { { 0, "0/0/0/0/0" } }
+    for k = 1, math.min(60, #ordem) do pares[#pares + 1] = { ordem[k][1], table.concat(ordem[k][2], "/") } end
+    pcall(enviar, pares, quando, nil, "N")
+end
+function L.GuardarAbaixoNPC(lista)
+    MagoGuiaDB = MagoGuiaDB or {}
+    listaTudo = lista
+    local quando = agoraServidor()
+    local eu = UnitName and UnitName("player") or "?"
+    local function guardar()
+        local itens, n = contarAbaixo()
+        MagoGuiaDB.abaixoNPC = { t = quando, de = eu, itens = itens, n = n }
+        if ns.Visual and ns.Visual.PintarExemplo then pcall(ns.Visual.PintarExemplo) end
+        return itens
+    end
+    guardar()
+    -- Pede ao jogo os itens que ainda nao tem preco do NPC, devagar (20 a cada 0,25 s): de uma vez, o servidor
+    -- respondeu so 65 de 6109 (Pablo, 20/12). Cada resposta marca a conta para refazer; refaz a cada 3 s.
+    -- O preco fica guardado (MagoGuiaDB.npc): da segunda vez em diante a conta sai na hora.
+    local Din, faltam = ns.Dinheiro, {}
+    for id in pairs(lista or {}) do
+        if not (Din and Din.PrecoNPC and Din.PrecoNPC(id)) then faltam[#faltam + 1] = id end
+    end
+    local pedir = C_Item and C_Item.RequestLoadItemDataByID
+    if not (C_Timer and C_Timer.NewTicker) then mandarAbaixo(guardar(), quando) return end
+    local k, POR = 1, 20
+    local fimPedidos = #faltam == 0
+    if pedir and #faltam > 0 then
+        local tk
+        tk = C_Timer.NewTicker(0.25, function()
+            if listaTudo ~= lista then tk:Cancel() return end
+            for m = k, math.min(k + POR - 1, #faltam) do pcall(pedir, faltam[m]) end
+            k = k + POR
+            if k > #faltam then tk:Cancel(); fimPedidos = true end
+        end)
+    else fimPedidos = true end
+    local voltas, antes = 0, -1
+    local tc
+    tc = C_Timer.NewTicker(3, function()
+        if listaTudo ~= lista then tc:Cancel() return end
+        voltas = voltas + 1
+        local ok, itens = pcall(guardar)
+        local n = MagoGuiaDB.abaixoNPC and MagoGuiaDB.abaixoNPC.n or 0
+        -- Pronto: pediu tudo e a conta parou de mudar (ou 4 minutos). Ai manda para a turma.
+        if (fimPedidos and n == antes and voltas >= 10) or voltas >= 80 then
+            tc:Cancel()
+            if ok then mandarAbaixo(itens, quando) end
+            diag("abaixo-npc-fim", n, #faltam, voltas)
+        end
+        antes = n
+    end)
+end
+
+function L.AnotarAbaixoNPC(quando, corpo, de)
+    if not quando or quando > agoraServidor() + 300 then return end
+    MagoGuiaDB = MagoGuiaDB or {}
+    local a = MagoGuiaDB.abaixoNPC
+    if a and (a.t or 0) > quando then return end            -- ja tenho uma leitura mais nova
+    if not a or (a.t or 0) < quando then a = { t = quando, de = de, itens = {} }; MagoGuiaDB.abaixoNPC = a end
+    for id, n, q, m, npc, lucro in corpo:gmatch("(%d+)=(%d+)/(%d+)/(%d+)/(%d+)/(%d+)") do
+        id = tonumber(id)
+        if id and id > 0 then a.itens[id] = { tonumber(n), tonumber(q), tonumber(m), tonumber(npc), tonumber(lucro) } end
+    end
+    if ns.Visual and ns.Visual.PintarExemplo then pcall(ns.Visual.PintarExemplo) end
+end
+
+-- Lista para a aba, mais lucro primeiro; depois a hora da leitura e quem leu.
+-- Sem a lista de cada anuncio (antes da primeira leitura com esta aba), usa o resumo guardado da ultima leitura do
+-- Leilao inteiro: o mais barato de cada item. Ja diz quais tem anuncio abaixo do NPC; quantos, so a proxima leitura.
+local function abaixoDoResumo()
+    local v = type(MagoGuiaDB) == "table" and MagoGuiaDB.varredura
+    if not (v and type(v.txt) == "string") then return nil end
+    local Din, itens, faltam = ns.Dinheiro, {}, {}
+    for id, menor in v.txt:gmatch("(%d+):(%d+):%d+") do
+        id, menor = tonumber(id), tonumber(menor)
+        local npc = Din and Din.PrecoNPC and Din.PrecoNPC(id)
+        if type(npc) == "number" and npc > menor then itens[id] = { nil, nil, menor, npc, npc - menor }
+        elseif not npc then faltam[#faltam + 1] = id end
+    end
+    -- Preco do NPC que o jogo ainda nao deu: pede uma vez por sessao (chega aos poucos; a aba repinta sozinha).
+    local pedir = C_Item and C_Item.RequestLoadItemDataByID
+    if not L.resumoPedido and pedir and C_Timer and C_Timer.NewTicker and #faltam > 0 then
+        L.resumoPedido = true
+        local k, tk = 1, nil
+        tk = C_Timer.NewTicker(0.25, function()      -- devagar: 20 a cada 0,25 s (de uma vez o servidor ignora)
+            for m = k, math.min(k + 19, #faltam) do pcall(pedir, faltam[m]) end
+            k = k + 20
+            if k > #faltam then tk:Cancel() end
+        end)
+    end
+    return { t = v.tempo, de = UnitName and UnitName("player"), itens = itens, resumo = true }
+end
+
+function L.AbaixoNPC()
+    local a = type(MagoGuiaDB) == "table" and MagoGuiaDB.abaixoNPC
+    local v = type(MagoGuiaDB) == "table" and MagoGuiaDB.varredura
+    local vazia = a and type(a.itens) == "table" and next(a.itens) == nil
+    if not (a and type(a.itens) == "table") or vazia or (v and v.tempo and (a.t or 0) + 60 < v.tempo) then a = abaixoDoResumo() or a end
+    local r = {}
+    if not (a and type(a.itens) == "table") then return r end
+    for id, x in pairs(a.itens) do
+        local n, qtd, menor, npc, lucro = x[1], x[2], x[3], x[4], x[5]
+        if menor and npc and lucro then
+            r[#r + 1] = { id = id, abaixo = n, qtd = qtd, menor = menor, npc = npc, pague = npc - 1, sobra = npc - menor, lucro = lucro }
+        end
+    end
+    table.sort(r, function(p, q) if p.lucro ~= q.lucro then return p.lucro > q.lucro end return p.id < q.id end)
+    return r, a.t, a.de, a.resumo
 end
 
 -- Quanto falta para o jogo deixar pedir de novo (0 = pode). Vale mesmo depois de /reload.
@@ -3449,7 +3611,16 @@ function L.PedirTudo(origem)
     local ah = C_AuctionHouse
     if not ah or type(ah.ReplicateItems) ~= "function" or lendoTudo or esperandoTudo then return end
     if not leilaoAberto() or (L.Neutro and L.Neutro()) then return end
-    if L.EsperaTudo() > 0 then return end
+    -- Ainda na espera de 15 min do jogo: com o Leilao aberto, pede sozinho assim que puder (Davi, 20/12: "quero que o
+    -- guia faca a pesquisa por mim de forma automatica"). Um pedido marcado por vez.
+    local falta = L.EsperaTudo()
+    if falta > 0 then
+        if not L.tudoMarcado and C_Timer then
+            L.tudoMarcado = true
+            C_Timer.After(falta + 2, function() L.tudoMarcado = nil; pcall(L.PedirTudo, "espera") end)
+        end
+        return
+    end
     esperandoTudo = true
     aguardandoTudo = true
     -- Espera o Leilao ficar livre (sem pesquisa em curso) antes de pedir; no maximo 10 s.
