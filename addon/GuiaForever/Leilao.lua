@@ -3643,7 +3643,12 @@ function L.AbaixoNPC()
                 lucro = lucro, agora = vivoAgora }
         end
     end
-    table.sort(r, function(p, q) if p.lucro ~= q.lucro then return p.lucro > q.lucro end return p.id < q.id end)
+    -- Ordem: lucro por peca (Davi, 20/12), depois o total.
+    table.sort(r, function(p, q)
+        if p.sobra ~= q.sobra then return p.sobra > q.sobra end
+        if p.lucro ~= q.lucro then return p.lucro > q.lucro end
+        return p.id < q.id
+    end)
     return r, a.t, a.de, a.resumo
 end
 

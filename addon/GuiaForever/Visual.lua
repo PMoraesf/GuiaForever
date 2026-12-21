@@ -357,13 +357,16 @@ local ABAS = {
     },
     {   chave = "abaixo", nome = "Preços abaixo do NPC", icone = "Interface\\Icons\\INV_Misc_Coin_17",
         colunas = {
-            { k = "lucro", nome = "Lucro", w = 84, tipo = "ouro+", fixa = true, dica = "Quanto sobra comprando todos os que estão abaixo e vendendo no NPC." },
+            -- Davi, 20/12: "me de o lucro real por peca". O total (comprando todos) fica ao lado.
+            { k = "sobra", nome = "Lucro por peça", w = 92, tipo = "ouro+", fixa = true, dica = "Quanto sobra em cada um comprando pelo mais barato e vendendo no NPC." },
+            { k = "lucro", nome = "Lucro total", w = 84, tipo = "ouro+", dica = "Quanto sobra comprando todos os que estão abaixo do NPC (cada um pelo seu preço) e vendendo no NPC." },
             { k = "pague", nome = "Pague até", w = 76, tipo = "ouro", dica = "O preço mais alto que ainda dá lucro vendendo no NPC. Mais caro que isso: não compre." },
             { k = "abaixo", nome = "Faixas", w = 56, tipo = "num", dica = "Quantas linhas de preço do Leilão estão abaixo do que o NPC paga (o jogo junta os anúncios de mesmo preço numa linha)." },
             { k = "qtd", nome = "Unidades", w = 62, tipo = "num", dica = "Quantas unidades esses anúncios somam." },
             { k = "npc", nome = "NPC paga", w = 70, tipo = "ouro", dica = "Quanto o comerciante paga por cada um." },
         },
-        padrao = { pague = true, abaixo = true, qtd = true, npc = true },
+        padrao = { lucro = true, pague = true, qtd = true },
+        versaoColunas = 2,
         lista = function()
             local L = ns.Leilao
             local ok, t = pcall(function() return (L.AbaixoNPC()) end)
@@ -379,7 +382,8 @@ local ABAS = {
                 local _, quando = abaixoInfo()
                 return nil, quando and "Nenhum anúncio abaixo do preço do NPC na última leitura." or "Abra o Leilão: o Guia confere todos os anúncios sozinho."
             end
-            return e, "Compre " .. nomeDe(e.id) .. " no Leilão e venda no NPC", "sobra comprando todos", V.Ouro(e.lucro, true), "MELHOR COMPRA"
+            local todos = (e.qtd and e.qtd > 1) and ("Comprando os " .. e.qtd .. ", sobram " .. V.Ouro(e.lucro, true)) or "Compre no Leilão e venda no NPC"
+            return e, nomeDe(e.id) .. "  ·  " .. todos, "lucro por peça", V.Ouro(e.sobra, true), "MELHOR COMPRA"
         end,
         clique = function(e) verNoLeilao(e, e.menor) end,
         dicaClique = function() return leilaoAberto() and "Clique: ver este item no Leilão" or "Abra o Leilão para ver este item lá" end,
@@ -443,8 +447,10 @@ local function ligadas(a)
     MagoGuiaCharDB = MagoGuiaCharDB or {}
     if type(MagoGuiaCharDB.colunasVisual) ~= "table" then MagoGuiaCharDB.colunasVisual = {} end
     local c = MagoGuiaCharDB.colunasVisual[a.chave]
+    -- Aba que trocou de colunas (versaoColunas): volta ao padrao novo uma vez.
+    if type(c) == "table" and (a.versaoColunas or 1) ~= (c._v or 1) then c = nil end
     if type(c) ~= "table" then
-        c = {}
+        c = { _v = a.versaoColunas }
         for k, v in pairs(a.padrao) do c[k] = v end
         MagoGuiaCharDB.colunasVisual[a.chave] = c
     end
