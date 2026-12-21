@@ -995,7 +995,7 @@ end
 function L.Pesquisar(itens, primeiro)
     for _, x in ipairs(itens or {}) do
         if x.id then conhecidos[x.id] = x end
-        if x.id and not L.PrecoAgora(x) and not L.Buscando(x) and (tentativas[x.id] or 0) < 3 then
+        if x.id and (x.forcar or not L.PrecoAgora(x)) and not L.Buscando(x) and (x.forcar or (tentativas[x.id] or 0) < 3) then
             porNaFila(x, primeiro)
         end
     end
@@ -2598,11 +2598,15 @@ function L.AvisarLucro()
 end
 
 -- Janela de precos com o Leilao aberto: pesquisa o preco de agora dos itens que estao na tela.
-function L.PesquisarIds(ids)
+function L.PesquisarIds(ids, idade)
     if not leilaoAbertoAgora() or not (C_AuctionHouse and C_AuctionHouse.MakeItemKey) then return 0 end
     local busca = {}
     for _, id in ipairs(ids or {}) do
-        if not L.PrecoAgora({ id = id }) and not L.Buscando({ id = id }) and (tentativas[id] or 0) < 3 then
+        local v = vivo[id]
+        local recente
+        if idade then recente = v and v.respondeu and GetTime() - (v.quando or 0) <= idade
+        else recente = L.PrecoAgora({ id = id }) end
+        if not recente and not L.Buscando({ id = id }) and (idade or (tentativas[id] or 0) < 3) then
             local okK, chave = pcall(C_AuctionHouse.MakeItemKey, id)
             if okK and chave then
                 -- Empilhavel (material, pocao) = mercadoria; bolsa, receita e equipamento = item unico.
@@ -2616,7 +2620,7 @@ function L.PesquisarIds(ids)
                     merc = not (okI and (classe == 1 or classe == 2 or classe == 4 or classe == 9))
                 end
                 busca[#busca + 1] = { id = id, nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(id) or ("item " .. id),
-                    chave = chave, mercadoria = merc, naTela = true }
+                    chave = chave, mercadoria = merc, naTela = true, forcar = idade and true or nil }
             end
         end
     end
@@ -3524,6 +3528,7 @@ function L.GuardarAbaixoNPC(lista)
         if (fimPedidos and n == antes and voltas >= 10) or voltas >= 80 then
             tc:Cancel()
             if ok then mandarAbaixo(itens, quando) end
+            pcall(L.ConferirAbaixoNPC)
             diag("abaixo-npc-fim", n, #faltam, voltas)
         end
         antes = n
@@ -3570,6 +3575,17 @@ local function abaixoDoResumo()
     return { t = v.tempo, de = UnitName and UnitName("player"), itens = itens, resumo = true }
 end
 
+-- Com o Leilao aberto, pesquisa ao vivo os itens da aba (os 20 de mais lucro), para tirar os que ja foram comprados.
+-- idade: refaz a pesquisa do item visto ha mais que isso (segundos); sem ela, so os que nao tem preco de agora.
+function L.ConferirAbaixoNPC(idade)
+    if not leilaoAbertoAgora() or not L.PesquisarIds then return end
+    if idade and (pesquisa or #fila > 0) then return end        -- ainda pesquisando a volta anterior
+    local lista = L.AbaixoNPC()
+    local ids = {}
+    for k = 1, math.min(20, #lista) do ids[#ids + 1] = lista[k].id end
+    if #ids > 0 then L.PesquisarIds(ids, idade) end
+end
+
 function L.AbaixoNPC()
     local a = type(MagoGuiaDB) == "table" and MagoGuiaDB.abaixoNPC
     local v = type(MagoGuiaDB) == "table" and MagoGuiaDB.varredura
@@ -3579,8 +3595,34 @@ function L.AbaixoNPC()
     if not (a and type(a.itens) == "table") then return r end
     for id, x in pairs(a.itens) do
         local n, qtd, menor, npc, lucro = x[1], x[2], x[3], x[4], x[5]
-        if menor and npc and lucro then
-            r[#r + 1] = { id = id, abaixo = n, qtd = qtd, menor = menor, npc = npc, pague = npc - 1, sobra = npc - menor, lucro = lucro }
+        -- Conferido agora no Leilao (o Guia pesquisa os desta lista ao abrir): vale mais que a leitura inteira, que
+        -- pode ter 15 min. Os baratos somem rapido (Pablo, 20/12: Cutelo da Lua a 2g70 na aba, 2g74 no Leilao).
+        local vv = vivo[id]
+        if vv and GetTime and GetTime() - (vv.quando or 0) > 900 then vv = nil end   -- 15 min, como a leitura inteira
+        local vivoAgora = false
+        if vv and vv.respondeu and npc then
+            vivoAgora = true
+            if type(vv.faixas) == "table" and #vv.faixas > 0 then
+                n, qtd, menor, lucro = 0, 0, nil, 0
+                for _, f in ipairs(vv.faixas) do
+                    if f[1] < npc then
+                        n = n + 1; qtd = qtd + f[2]; lucro = lucro + (npc - f[1]) * f[2]
+                        menor = menor and math.min(menor, f[1]) or f[1]
+                    end
+                end
+                if not menor then lucro = nil end
+            elseif vv.outros or vv.preco then
+                local p = vv.outros or vv.preco
+                if p < npc then
+                    menor = p
+                    lucro = (npc - p) * math.max(1, (n == 1 and qtd) or 1)
+                    if n and n > 1 then n, qtd = nil, nil end   -- so sei o mais barato; quantos, nao
+                else menor, lucro = nil, nil end
+            else menor, lucro = nil, nil end                     -- ninguem vende mais
+        end
+        if menor and npc and lucro and lucro > 0 then
+            r[#r + 1] = { id = id, abaixo = n, qtd = qtd, menor = menor, npc = npc, pague = npc - 1, sobra = npc - menor,
+                lucro = lucro, agora = vivoAgora }
         end
     end
     table.sort(r, function(p, q) if p.lucro ~= q.lucro then return p.lucro > q.lucro end return p.id < q.id end)
@@ -3792,6 +3834,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         local minha = L.ComecarFundo(10 + math.random() * 20)
         if C_Timer then C_Timer.After(4, function() pcall(L.PesquisarInteresses, minha) end) end
         if C_Timer then C_Timer.After(6, function() pcall(L.ProcurarLucro) end) end
+        if C_Timer then C_Timer.After(4, function() pcall(L.ConferirAbaixoNPC) end) end
         -- Leilao inteiro: pede uma vez, 3 s depois de abrir (o clique da pessoa tambem pede; vale o primeiro).
         if C_Timer then C_Timer.After(3, function() pcall(L.PedirTudo, "abriu") end) end
         if C_Timer then C_Timer.After(45, function() pcall(L.ProcurarLucro) end) end

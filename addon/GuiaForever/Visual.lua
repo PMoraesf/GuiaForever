@@ -826,10 +826,15 @@ function V.AbrirExemplo(qual)
             C_Timer.After(0.5, function() pendente = false; if f:IsShown() then pintar() end end)
         end)
         if C_Timer and C_Timer.NewTicker then
-            local lendo = false
+            local lendo, conta = false, 0
             C_Timer.NewTicker(1, function()
                 if not f:IsShown() then return end
                 local L = ns.Leilao
+                -- Aba "Precos abaixo do NPC" aberta com o Leilao aberto: confere de novo, sem parar, os itens da lista
+                -- (cada um no maximo a cada 20 s). Comprou alguem, o item sai na hora (Pablo, 20/12: "tem que ser tempo real").
+                conta = conta + 1
+                local a = ABAS[abaAtual]
+                if a and a.chave == "abaixo" and conta % 5 == 0 and L and L.ConferirAbaixoNPC then pcall(L.ConferirAbaixoNPC, 20) end
                 local agora = L and L.Atualizando and select(2, pcall(L.Atualizando)) == true
                 if agora then pcall(f.arrumarRodape) elseif lendo then pcall(pintar) end   -- terminou de ler: repinta tudo
                 lendo = agora
