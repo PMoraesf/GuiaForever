@@ -9,7 +9,7 @@ ns.Leilao = L
 local LARGURA = 360
 local ALT_LINHA = 38
 local MAX_LINHAS = 14
-local MAX_SECOES = 4
+local MAX_SECOES = 5
 local PRECO_ABAIXO = 0.98   -- sem ninguem vendendo agora: 2% abaixo do preco de mercado do arquivo
 
 local painel, linhas, secoes, resumo, botaoTodos, abas, subAbas, cabecalho, cartao, vazioF
@@ -449,15 +449,16 @@ L.EnviarPrecos = enviar
 -- Precos que voce viu no Leilao na ultima hora: { {id, preco}, ... } e a hora (a mais antiga, para nao parecer mais novo).
 local function meusRecentes()
     if neutro then return nil end
-    local lista, maisVelho = {}, math.huge
-    for id, v in pairs(vivo) do
-        if v.respondeu and v.preco and GetTime() - v.quando <= 3600 then
-            lista[#lista + 1] = { id, v.preco }
-            maisVelho = math.min(maisVelho, v.quando)
+    local lista, maisVelho, agora = {}, math.huge, agoraServidor()
+    -- Le o caderno guardado, nao a memoria do Leilao aberto: fechar o Leilao apagava tudo e quem chegava so recebia "oi".
+    for id, x in pairs(precosGrupo() or {}) do
+        if x.de == "você" and x.p and x.t and agora - x.t <= 3600 then
+            lista[#lista + 1] = { id, x.p }
+            maisVelho = math.min(maisVelho, x.t)
         end
     end
     if #lista == 0 then return nil end
-    return lista, agoraServidor() - math.floor(GetTime() - maisVelho)
+    return lista, maisVelho
 end
 
 -- Quem acabou de entrar no jogo pede os precos no canal. Quem viu o Leilao na ultima hora responde
@@ -799,6 +800,14 @@ end
 
 -- Tira o que passou do prazo (no login).
 function L.LimparGrupo()
+    -- Trocou de faccao (o arquivo e da conta inteira): preco da Alianca nao serve para a Horda.
+    local fac = minhaFaccao()
+    if type(MagoGuiaDB) == "table" and fac and fac ~= "" then
+        if MagoGuiaDB.precosFaccao and MagoGuiaDB.precosFaccao ~= fac then
+            MagoGuiaDB.precosGrupo, MagoGuiaDB.varredura, MagoGuiaDB.abaixoNPC = nil, nil, nil
+        end
+        MagoGuiaDB.precosFaccao = fac
+    end
     local g = precosGrupo()
     for id, x in pairs(g or {}) do
         if agoraServidor() - (x.t or 0) > VALE_GRUPO then g[id] = nil end
@@ -907,6 +916,7 @@ local function terminarPesquisa(viu)
         return
     end
     tentativas[p.item.id] = nil
+    L.Respondeu(p.item.id)
     if C_Timer then C_Timer.After(0.2, function() if L.AvisarLucro then pcall(L.AvisarLucro) end end) end
     local menor, meu = menorDeAgora(p)
     vivo[p.item.id] = { preco = menor, meu = meu, outros = menorDosOutros(p), faixas = faixasDe(p), quando = GetTime(), respondeu = true }
@@ -915,7 +925,7 @@ local function terminarPesquisa(viu)
     if L.ConferirAnuncio then L.ConferirAnuncio(p.item.id) end
     if menor then
         local anuncio = precoPara(p.item, vivo[p.item.id])
-        if anuncio then visto[p.item.id] = { anuncio = anuncio, mercado = mercadoDe(vivo[p.item.id]), quando = GetTime() } end
+        if anuncio and not neutro then visto[p.item.id] = { anuncio = anuncio, mercado = mercadoDe(vivo[p.item.id]), quando = GetTime() } end
     end
     atualizarDepois()
     seguir()
@@ -1012,6 +1022,21 @@ function L.Pesquisar(itens, primeiro)
     proximaPesquisa()
 end
 
+-- Empilhavel (material, pocao) = mercadoria; bolsa, receita e equipamento = item unico.
+function L.EhMercadoria(id)
+    if C_Item and C_Item.GetItemMaxStackCount then
+        local okP, pilha = pcall(C_Item.GetItemMaxStackCount, id)
+        if okP and type(pilha) == "number" then return pilha > 1 end
+    end
+    local okI, _, _, _, _, _, classe = pcall(C_Item.GetItemInfoInstant, id)
+    return not (okI and (classe == 1 or classe == 2 or classe == 4 or classe == 9))
+end
+
+-- O item respondeu: sai da lista dos que "nao respondem" (antes ficava recusado por 1 dia mesmo depois de responder).
+function L.Respondeu(id)
+    if type(MagoGuiaDB) == "table" and type(MagoGuiaDB.semMercado) == "table" then MagoGuiaDB.semMercado[id] = nil end
+end
+
 -- O jogo avisou que pode pesquisar de novo: a fila anda na hora.
 function L.SistemaPronto()
     if not pesquisa and #fila > 0 then seguir() end
@@ -1026,12 +1051,13 @@ function L.ResultadoPesquisa(evento, a1)
         local menor, meu = menorDeAgora({ mercadoria = true, item = item })
         vivo[a1] = { preco = menor, meu = meu, outros = menorDosOutros({ mercadoria = true, item = item }),
             faixas = faixasDe({ mercadoria = true, item = item }), quando = GetTime(), respondeu = true }
+        L.Respondeu(a1)
         chegouPreco()
         compartilhar(a1, mercadoDe(vivo[a1]))
         if L.ConferirAnuncio then L.ConferirAnuncio(a1) end
         if menor then
             local anuncio = precoPara(item, vivo[a1])
-            if anuncio then visto[a1] = { anuncio = anuncio, mercado = mercadoDe(vivo[a1]), quando = GetTime() } end
+            if anuncio and not neutro then visto[a1] = { anuncio = anuncio, mercado = mercadoDe(vivo[a1]), quando = GetTime() } end
         end
         atualizarDepois()
         return
@@ -1044,6 +1070,7 @@ function L.ResultadoPesquisa(evento, a1)
         if menor then
             vivo[a1] = { preco = menor, meu = meu, outros = menorDosOutros({ mercadoria = true, item = item }),
                 faixas = faixasDe({ mercadoria = true, item = item }), quando = GetTime(), respondeu = true }
+            L.Respondeu(a1)
             chegouPreco()
             compartilhar(a1, mercadoDe(vivo[a1]))
             atualizarDepois()
@@ -1334,6 +1361,7 @@ do
         local pedia = guardado().pedia[id]
         local okL, loja = pcall(function() return (select(11, C_Item.GetItemInfo(id))) end)
         loja = okL and tonumber(loja) or 0
+        if ns.Dinheiro and ns.Dinheiro.SemVendaNPC and ns.Dinheiro.SemVendaNPC(id) then loja = 0 end   -- comerciante recusa
         -- Pedindo muito mais que o comerciante paga, o problema e o preco, nao o Leilao.
         if vezes >= 3 and loja > 0 and pedia and pedia * 0.95 <= loja * 3 then return "Melhor vender no comerciante.", loja end
         return vezes >= 3 and "Baixe bem o preço." or "Tente um preço menor.", loja
@@ -1477,7 +1505,7 @@ function L.LerMeusAnuncios()
         for id, m in pairs(novos) do
             local velho = vivo[id]
             c[id] = { nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos, valorVendido = m.valorVendido, chega = m.chega, aCair = m.aCair,
-                outros = velho and velho.outros, quando = GetServerTime and GetServerTime() or 0 }
+                outros = L.Concorrente(m, velho), quando = GetServerTime and GetServerTime() or 0 }
         end
     end
     -- Pesquisa o preco de agora de cada item anunciado (para saber se venderam mais barato).
@@ -1512,13 +1540,22 @@ local function situacao(m, outros)
     if outros or (vivo[m.id] and vivo[m.id].respondeu) then return "ok" end
 end
 
+-- Preco do concorrente para a aba Anuncios, com a mesma regra do aviso do chat: anuncio solto a preco de lixo nao
+-- conta, e quem ja esta no piso nao precisa baixar. Antes a aba mandava baixar (e pagar a taxa) quando o chat calava.
+function L.Concorrente(m, v)
+    if not v then return nil end
+    local p = precoJusto(v.faixas) or v.outros
+    if p and m.cada and p < m.cada and situacao(m, v.outros) ~= "barato" then return nil end
+    return p
+end
+
 -- Depois de cada pesquisa: guarda o preco dos outros e avisa no chat uma vez.
 function L.ConferirAnuncio(id)
     local m = meus[id]
     local v = vivo[id]
     if not m or not v then return end
     local c = caderno()
-    if c and c[id] then c[id].outros = v.outros; c[id].quando = GetServerTime and GetServerTime() or 0 end
+    if c and c[id] then c[id].outros = L.Concorrente(m, v); c[id].quando = GetServerTime and GetServerTime() or 0 end
     local concorre = precoJusto(v.faixas) or v.outros
     if situacao(m, v.outros) == "barato" and avisadoBarato[id] ~= concorre and ns.Ligado("anuncios") then
         avisadoBarato[id] = concorre
@@ -1724,6 +1761,7 @@ local function criar()
     end)
     painel:Hide()
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MagoGuiaLeilao") end
+    if ns.Janela.PorCima then ns.Janela.PorCima(painel) end
     -- Base quase opaca: o que esta atras (nomes de jogadores, cenario) nao aparece pelo painel.
     local base0 = painel:CreateTexture(nil, "BACKGROUND", nil, 0)
     base0:SetAllPoints()
@@ -2178,7 +2216,7 @@ local function abaBolsa()
                     if okA and frases then for _, f in ipairs(frases) do d.dica[#d.dica + 1] = f end end
                     if aberto then d.clique = function() L.Anunciar(x) end end
                 end
-                if not linha(d) then break end
+                linha(d)      -- passou do limite da tela: nao desenha, mas o total continua somando
             end
         end
     end
@@ -2553,7 +2591,7 @@ function L.CandidatosLucro()
     local tab = Din and Din.PrecosProprios and Din.PrecosProprios()
     local t = {}
     for id, x in pairs(tab or {}) do
-        local npc = MagoGuiaDB and MagoGuiaDB.npc and MagoGuiaDB.npc[id]
+        local npc = ns.Dinheiro.NPCGuardado(id)
         local sobra = sobraNPC(x[1], npc)
         if sobra > 0 then t[#t + 1] = { id = id, sobra = sobra } end
     end
@@ -2568,7 +2606,7 @@ function L.LucroGarantido()
     local r = {}
     for _, id in ipairs(L.CandidatosLucro()) do
         local v = vivo[id]
-        local npc = MagoGuiaDB and MagoGuiaDB.npc and MagoGuiaDB.npc[id]
+        local npc = ns.Dinheiro.NPCGuardado(id)
         -- 15 min no maximo: "garantido" com preco de uma hora atras ja pode ter sido comprado por outro.
         if v and v.respondeu and GetTime() - (v.quando or 0) <= 900 and npc then
             local qtd, total, ate = 0, 0, nil
@@ -2620,16 +2658,7 @@ function L.PesquisarIds(ids, idade)
         if not recente and not L.Buscando({ id = id }) and (idade or (tentativas[id] or 0) < 3) then
             local okK, chave = pcall(C_AuctionHouse.MakeItemKey, id)
             if okK and chave then
-                -- Empilhavel (material, pocao) = mercadoria; bolsa, receita e equipamento = item unico.
-                local merc
-                if C_Item and C_Item.GetItemMaxStackCount then
-                    local okP, pilha = pcall(C_Item.GetItemMaxStackCount, id)
-                    if okP and type(pilha) == "number" then merc = pilha > 1 end
-                end
-                if merc == nil then
-                    local okI, _, _, _, _, _, classe = pcall(C_Item.GetItemInfoInstant, id)
-                    merc = not (okI and (classe == 1 or classe == 2 or classe == 4 or classe == 9))
-                end
+                local merc = L.EhMercadoria(id)
                 busca[#busca + 1] = { id = id, nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(id) or ("item " .. id),
                     chave = chave, mercadoria = merc, naTela = true, forcar = idade and true or nil }
             end
@@ -2652,10 +2681,9 @@ local function pesquisarDaProfissao(ids)
         if id and not visto2[id] and not L.PrecoAgora({ id = id }) then
             visto2[id] = true
             local okK, chave = pcall(C_AuctionHouse.MakeItemKey, id)
-            local okI, _, _, _, _, _, classe = pcall(C_Item.GetItemInfoInstant, id)
             if okK and chave then
                 busca[#busca + 1] = { id = id, nome = ns.Dinheiro.NomeItem(id) or ("item " .. id), chave = chave,
-                    mercadoria = not (okI and (classe == 2 or classe == 4)) }
+                    mercadoria = L.EhMercadoria(id) }
             end
         end
     end
@@ -2956,7 +2984,7 @@ local function itensDoCaderno()
         for id, m in pairs(meus) do
             local v = vivo[id]
             lista[#lista + 1] = { id = id, nome = m.nome, cada = m.cada, qtd = m.qtd, vendidos = m.vendidos,
-                valorVendido = m.valorVendido, chega = m.chega, aCair = m.aCair, outros = v and v.outros, agora = true, viu = v and v.respondeu }
+                valorVendido = m.valorVendido, chega = m.chega, aCair = m.aCair, outros = L.Concorrente(m, v), agora = true, viu = v and v.respondeu }
         end
     else
         for id, c in pairs(caderno() or {}) do
@@ -3416,11 +3444,17 @@ function L.LerTudo()
     if L.Neutro and L.Neutro() then return end   -- Leilao neutro tem outros precos: nao mistura
     local okN, total = pcall(ah.GetNumReplicateItems)
     if not okN or type(total) ~= "number" or total <= 0 then diag("tudo-vazio") return end
+    -- Lista pela metade (o jogo manda aos pedacos e as vezes para uns segundos): nao vale como leitura inteira.
+    local db = type(MagoGuiaDB) == "table" and MagoGuiaDB or {}
+    if L.quandoPediuTudo and GetTime() - L.quandoPediuTudo < 100 and type(db.tudoTotal) == "number" and total < db.tudoTotal * 0.6 then
+        diag("tudo-pela-metade", total, db.tudoTotal) return
+    end
     if total == ultimoTotalLido then aguardandoTudo = false; L.LiberarDoTudo() return end
     -- Mesmo pedido ja lido: so le de novo se a lista cresceu mais de 10% (nada de varias leituras seguidas).
     if ultimoTotalLido and L.lidoNoPedido and L.lidoNoPedido == L.quandoPediuTudo and total <= ultimoTotalLido * 1.1 then aguardandoTudo = false; L.LiberarDoTudo() return end
     L.lidoNoPedido = L.quandoPediuTudo
     ultimoTotalLido = total
+    db.tudoTotal = total
     lendoTudo = true
     tudoLido, tudoTotal = 0, total
     local inicio = GetTime()
@@ -3809,13 +3843,15 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if C_Timer then C_Timer.After(25, function() pcall(L.DizerVersao) end) end
         -- Os canais do jogo so ficam prontos uns segundos depois do login.
         if C_Timer then
-            C_Timer.After(12, function()
+            -- Entrar no canal demora um pouco: se ainda nao entrou, confere de novo (ate 6 vezes).
+            local function tentar(vez)
                 if pcall(L.EntrarCanal) and L.statusCanal.entrou then
                     C_Timer.After(3, function() pcall(L.PedirPrecos) end)
                     C_Timer.After(6, function() pcall(L.ContarInteresses, true) end)
                     if C_Timer.NewTicker then C_Timer.NewTicker(1800, function() pcall(L.ContarInteresses, true) end) end
-                end
-            end)
+                elseif vez < 6 and ns.Ligado("precos_todos") then C_Timer.After(3, function() tentar(vez + 1) end) end
+            end
+            C_Timer.After(12, function() tentar(1) end)
         end
         return
     end
@@ -3826,7 +3862,8 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
     if evento == "REPLICATE_ITEM_LIST_UPDATE" then
         local okN, n = pcall(C_AuctionHouse.GetNumReplicateItems)
         -- O jogo manda este aviso varias vezes enquanto prepara a lista: anota so quando ja tem itens.
-        if okN and type(n) == "number" and n > 0 and not lendoTudo then
+        if okN and type(n) == "number" and n > 0 and not lendoTudo and n ~= L.ultimoChegou then
+            L.ultimoChegou = n      -- o aviso se repete dezenas de vezes no mesmo segundo: anota so quando muda
             diag("chegou-tudo", n, L.quandoPediuTudo and math.floor(GetTime() - L.quandoPediuTudo) or "-")
         end
         -- Lista chegando: as pesquisas nao respondem. A fila fica quieta mais 20 s a cada pedaco que chega.

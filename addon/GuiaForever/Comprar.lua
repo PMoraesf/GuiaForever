@@ -136,7 +136,9 @@ local function terminar(motivo)
         local veio = (c.qtd0 and agoraQ) and (agoraQ - c.qtd0) or nil
         local unid = (veio and veio > 0) and veio or c.unidades
         local gasto = (c.ouro0 and agoraO) and (c.ouro0 - agoraO) or nil
-        if not gasto or gasto <= 0 then gasto = math.floor(unid / c.pacote) * c.preco end
+        -- Nada na bolsa e nenhum dinheiro gasto: o comerciante recusou. Antes dizia "comprou".
+        if c.feitos > 0 and veio == 0 and gasto and gasto <= 0 then unid, gasto, motivo = 0, 0, motivo or "o comerciante não entregou" end
+        if unid > 0 and (not gasto or gasto <= 0) then gasto = math.floor(unid / c.pacote) * c.preco end
         local t = texto(c, unid, gasto, motivo)
         C.ultimo = { pacotes = math.floor(unid / c.pacote), unidades = unid, gasto = gasto, pacote = c.pacote, motivo = motivo, texto = t }
         avisar(t)

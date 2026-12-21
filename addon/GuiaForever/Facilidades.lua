@@ -581,6 +581,25 @@ local NOME_PROF = { [171] = "Alquimia", [164] = "Ferraria", [333] = "Encantament
     [165] = "Couraria", [186] = "Mineração", [393] = "Esfolamento", [197] = "Alfaiataria", [185] = "Culinária", [129] = "Primeiros Socorros",
     [356] = "Pesca" }
 
+-- O que foi comprado no Leilao por aqui e ainda nao chegou a bolsa. Vale 1 hora (o correio chega antes disso).
+local comprado = {}
+local function naBolsa(id)
+    local Din = ns.Dinheiro
+    return Din and Din.Quantos and Din.Quantos(id) or 0
+end
+function F.NoCorreio(id)
+    local c = comprado[id]
+    if not c then return 0 end
+    local n = naBolsa(id)
+    if n > c.tinha then c.qtd = c.qtd - (n - c.tinha) end
+    c.tinha = n
+    if c.qtd <= 0 or ((GetTime and GetTime()) or 0) - c.quando > 3600 then comprado[id] = nil return 0 end
+    return c.qtd
+end
+function F.Comprou(id, qtd)
+    comprado[id] = { qtd = F.NoCorreio(id) + qtd, tinha = naBolsa(id), quando = (GetTime and GetTime()) or 0 }
+end
+
 function F.ListaCompras()
     local Din, r = ns.Dinheiro, {}
     if not (Din and Din.NiveisProfissoes and Din.ListaCompras) then return r end
@@ -601,9 +620,22 @@ function F.ListaCompras()
             end
         end
     end
+    -- Comprado que ainda esta no correio nao entra de novo na lista.
+    for k = #r, 1, -1 do
+        r[k].comprar = r[k].comprar - F.NoCorreio(r[k].id)
+        if r[k].comprar <= 0 then table.remove(r, k) end
+    end
     for _, x in ipairs(r) do x.custo = (x.cada or 0) * x.comprar end
     table.sort(r, function(a, b) return a.custo > b.custo end)
     return r
+end
+
+-- Subiu Herborismo ou Mineracao: os pontos do mapa mudam de cor, entao o mapa precisa redesenhar.
+function F.NiveisColeta()
+    local Din = ns.Dinheiro
+    local ok, n = pcall(function() return Din.NiveisProfissoes() end)
+    if not ok or type(n) ~= "table" then return "" end
+    return tostring(n[182] and n[182].nivel) .. "/" .. tostring(n[186] and n[186].nivel)
 end
 
 local function ehMaterial(id)
@@ -671,8 +703,8 @@ local function cliqueComprar(b)
     if not (AH and AH.StartCommoditiesPurchase and AH.ConfirmCommoditiesPurchase) then return end
     if pedido and pedido.id == x.id and pedido.total then
         if GetMoney and GetMoney() < pedido.total then dizer("Falta ouro: o total é " .. ouro(pedido.total) .. ".") return end
+        F.confirmando = { id = x.id, qtd = pedido.qtd, total = pedido.total }      -- so diz "comprei" quando o jogo confirmar
         AH.ConfirmCommoditiesPurchase(x.id, pedido.qtd)
-        dizer("Comprei " .. pedido.qtd .. " " .. nomeItem(x.id) .. " por " .. ouro(pedido.total) .. ".")
         pedido = nil
         if C_Timer then C_Timer.After(1.5, function() if janelaCompras and janelaCompras:IsShown() then pintarCompras() end end) end
         pintarCompras()
@@ -719,8 +751,16 @@ function F.AbrirCompras()
         for _, e in ipairs({ "BAG_UPDATE_DELAYED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PURCHASE_FAILED", "COMMODITY_PURCHASE_SUCCEEDED" }) do pcall(evC.RegisterEvent, evC, e) end
         evC:SetScript("OnEvent", function(_, e, a1, a2)
             if e == "COMMODITY_PRICE_UPDATED" then F.PrecoDaCompra(a1, a2)
-            elseif e == "COMMODITY_PURCHASE_FAILED" then dizer("O Leilão recusou a compra. O preço pode ter mudado: clique de novo."); limparPedido()
-            elseif f:IsShown() then pintarCompras() end
+            elseif e == "COMMODITY_PURCHASE_FAILED" then F.confirmando = nil; dizer("O Leilão recusou a compra. O preço pode ter mudado: clique de novo."); limparPedido()
+            else
+                local c = F.confirmando
+                if e == "COMMODITY_PURCHASE_SUCCEEDED" and c then
+                    F.confirmando = nil
+                    F.Comprou(c.id, c.qtd)
+                    dizer("Comprei " .. c.qtd .. " " .. nomeItem(c.id) .. " por " .. ouro(c.total) .. ". Pegue no correio.")
+                end
+                if f:IsShown() then pintarCompras() end
+            end
         end)
         janelaCompras = f
     end
@@ -822,7 +862,8 @@ local function ligarColeta()
         local m = chama(W.GetMapID, W)
         local e = tonumber((chama(rolo.GetCanvasScale, rolo))) or 1
         if e <= 0 then e = 1 end
-        local chave = tostring(m) .. ":" .. tostring(ligado("coleta_mapa"))
+        local nv = F.NiveisColeta and F.NiveisColeta() or ""
+        local chave = tostring(m) .. ":" .. tostring(ligado("coleta_mapa")) .. ":" .. nv
         if chave == ultimo and e == ultimaEscala then return end
         ultimo, ultimaEscala = chave, e
         local n = 0
@@ -1048,7 +1089,9 @@ function F.ListaGrimorio()
     for _, x in ipairs(t and t.lista or {}) do r[#r + 1] = x end
     -- Ainda sem o instrutor: mostra o que o livro ja tem, para a janela nunca abrir vazia.
     if #r == 0 then r = F.LivroDeHabilidades() end
-    table.sort(r, function(a, b) if a.nivel ~= b.nivel then return a.nivel < b.nivel end return (a.nome or "") < (b.nome or "") end)
+    table.sort(r, function(a, b) if a.nivel ~= b.nivel then return a.nivel < b.nivel end 
+        if (a.nome or "") ~= (b.nome or "") then return (a.nome or "") < (b.nome or "") end
+        return (tonumber(tostring(a.grau or ""):match("%d+")) or 0) < (tonumber(tostring(b.grau or ""):match("%d+")) or 0) end)
     return r, t
 end
 local function pintarGrim()
@@ -1345,7 +1388,7 @@ local function ligarMapaExtras()
         local m = chama(W.GetMapID, W)
         local e = tonumber((chama(W.ScrollContainer.GetCanvasScale, W.ScrollContainer))) or 1
         if e <= 0 then e = 1 end
-        local chave = tostring(m) .. ":" .. e .. ":" .. #F.raros .. tostring(ligado("barcos_mapa")) .. tostring(ligado("raro_aviso"))
+        local chave = tostring(m) .. ":" .. e .. ":" .. #F.raros .. ":" .. tostring(F.raros[1] and F.raros[1].quando) .. ":" .. (#F.raros > 0 and math.floor(((time and time()) or 0) / 60) or 0) .. tostring(ligado("barcos_mapa")) .. tostring(ligado("raro_aviso"))
         if chave == ultimo then return end
         ultimo = chave
         local w, h, n = q:GetWidth(), q:GetHeight(), 0
@@ -1767,6 +1810,7 @@ do
             if e.tipo == "zona" then F.AlternarZonaMissoes(e.nome); F.PintarMissoes() return end
             if not e.m then return end
             if botaoM == "RightButton" then abrirNoDiario(e.m) else irPara(e.m) end
+            if GameTooltip.IsOwned and GameTooltip:IsOwned(self) and self.e and self.e.m then dica(self) end   -- a dica muda junto
         end)
         b:SetScript("OnEnter", function(self) if self.e and self.e.m then dica(self) end end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1845,7 +1889,7 @@ do
     local function criar()
         local v = V()
         if not (v and v.Janela) then return end
-        janela = v.Janela("GuiaForeverMissoes", LARG, 120, "Missões", "Interface\\Icons\\INV_Misc_Book_08")
+        janela = v.Janela("GuiaForeverMissoes", LARG, 120, "Missões", "Interface\\Icons\\INV_Misc_Book_08", true)
         if not (ns.Janela and ns.Janela.LugarGuardado and ns.Janela.LugarGuardado(janela, "GuiaForeverMissoes")) then
             janela:ClearAllPoints()
             janela:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -12, -230)
@@ -1858,7 +1902,7 @@ do
             if r.GetObjectType and r:GetObjectType() == "Texture" then caixa[#caixa + 1] = r end
         end
         -- A lista fica sempre na tela, como a do jogo: sem X e sem fechar no Esc (Pablo, 20/12). Para recolher, o "-".
-        for k = #(UISpecialFrames or {}), 1, -1 do if UISpecialFrames[k] == "GuiaForeverMissoes" then table.remove(UISpecialFrames, k) end end
+        -- (o "true" acima: nem entra na lista do ESC do jogo; tirar um nome de la suja a lista, ver Janela.lua.)
         for _, c in ipairs({ janela.cab:GetChildren() }) do if c.GetObjectType and c:GetObjectType() == "Button" then c:Hide() end end
         local botoesCab = {}
         local alvo, agora = 0, 0
@@ -2050,6 +2094,11 @@ do
     ev:SetScript("OnEvent", function(_, evento)
         if evento == "PLAYER_ENTERING_WORLD" or evento == "PLAYER_REGEN_ENABLED" then
             C_Timer.After(evento == "PLAYER_ENTERING_WORLD" and 3 or 0.5, function() pcall(F.ArrumarListasDoJogo) end)
+        end
+        -- Escolheu outra missao no mapa: a que voce seguia pela nossa lista larga o lugar.
+        if evento == "SUPER_TRACKING_CHANGED" and F.seguindo and C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then
+            local ok, ativa = pcall(C_SuperTrack.GetSuperTrackedQuestID)
+            if ok and type(ativa) == "number" and ativa > 0 and ativa ~= F.seguindo then F.seguindo = nil end
         end
         if pendente then return end
         pendente = true

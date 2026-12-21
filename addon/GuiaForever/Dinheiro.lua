@@ -221,6 +221,14 @@ function Din.MarcarSemVendaNPC(id)
     if MagoGuiaDB.npc then MagoGuiaDB.npc[id] = 0 end
 end
 
+-- O que ja esta guardado, sem perguntar ao jogo. Todo lugar que le o preco guardado passa por aqui: o "Lucro
+-- garantido" lia a tabela direto e voltou a mandar comprar Po Cegante para o comerciante (visto no jogo, 21/12).
+function Din.NPCGuardado(id)
+    if not id or Din.SemVendaNPC(id) then return nil end
+    local t = type(MagoGuiaDB) == "table" and MagoGuiaDB.npc
+    return t and t[id] or nil
+end
+
 function Din.PrecoNPC(id)
     if not id then return nil end
     if Din.SemVendaNPC(id) then return 0 end
@@ -651,6 +659,13 @@ function Din.LerProfissaoAberta()
     local d0 = ns.Leilao and ns.Leilao.Diag or function() end
     d0("profissao-aberta")
     if not tsu or type(tsu.GetAllRecipeIDs) ~= "function" then d0("profissao-sem-api") return end
+    -- Profissao de outra pessoa (link no chat, guilda) ou de NPC: nao e sua, nao guarda.
+    for _, f in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting" }) do
+        if type(tsu[f]) == "function" then
+            local okD, deOutro = chamar(tsu[f])
+            if okD and deOutro == true then d0("profissao-de-outro", f) return end
+        end
+    end
     local okI, base = chamar(tsu.GetBaseProfessionInfo)
     local nomeProf = okI and type(base) == "table" and base.professionName or nil
     local linha = okI and type(base) == "table" and base.professionID or nil
@@ -669,7 +684,8 @@ function Din.LerProfissaoAberta()
 
     local lucro, subir, fazer, paraSubir = {}, {}, {}, {}
     Din.lucroReceita = {}      -- receita -> quanto sobra (so as que o Guia confia), para a lista da janela da profissao
-    local fabricar = ns.Ligado and ns.Ligado("fabricacao") and ns.Itens and ns.Itens.FabricarParaMim
+    -- Mesmo com "Fabricacao" desligada: e daqui que saem o lucro e a barra de cores na janela da profissao.
+    local fabricar = ns.Itens and ns.Itens.FabricarParaMim
     for _, id in ipairs(ids) do
         local okR, info = chamar(tsu.GetRecipeInfo, id)
         if okR and type(info) == "table" and info.learned then
@@ -937,7 +953,7 @@ local function nomeReceita(r)
 end
 
 local function lojaPaga(id)
-    if not id or not C_Item or not C_Item.GetItemInfo then return 0 end
+    if not id or not C_Item or not C_Item.GetItemInfo or Din.SemVendaNPC(id) then return 0 end
     local ok, _, _, _, _, _, _, _, _, _, _, p = pcall(C_Item.GetItemInfo, id)
     return (ok and type(p) == "number") and p or 0
 end
@@ -1367,6 +1383,10 @@ function Din.NiveisProfissoes()
 end
 
 local function conhece(spell)
+    if ns.Det and ns.Det.ConheceID then
+        local ok, v = pcall(ns.Det.ConheceID, spell)
+        if ok and v then return true end
+    end
     if type(IsPlayerSpell) == "function" then
         local ok, v = pcall(IsPlayerSpell, spell)
         if ok and v then return true end
@@ -1502,6 +1522,7 @@ function Din.CalcularPlano(linha, nivel, max)
                 x.cor = cor
                 -- Ate que nivel compensa: enquanto estiver laranja ou amarela.
                 x.ate = math.floor(((r.yellow or nivel) + (r.grey or nivel)) / 2)
+                if max and max > 0 then x.ate = math.min(x.ate, max) end      -- 75 de 75 nao sobe sem o proximo grau
                 -- Ja passou desse nivel: nao sobe mais (Davi, 17/12: "Sobe Ferraria de 74 ate 70").
                 if chance >= 0.4 and nivel < x.ate then
                     x.porPonto = math.max(0, custo - garantido) / chance
@@ -1661,13 +1682,13 @@ Din.MATERIAIS = {
 -- Anota o ultimo item da bolsa usado com o comerciante aberto; se o jogo der o erro de "nao compra", e ele.
 ------------------------------------------------------------------------
 do
-    local ultimo, quando = nil, 0
+    local ultimo, quando, deBolsa, deEspaco = nil, 0, nil, nil
     if hooksecurefunc and C_Container and C_Container.UseContainerItem then
         pcall(hooksecurefunc, C_Container, "UseContainerItem", function(bolsa, espaco)
             local mf = _G.MerchantFrame
             if not (mf and mf.IsShown and mf:IsShown()) then return end
             local ok, d = pcall(C_Container.GetContainerItemInfo, bolsa, espaco)
-            if ok and type(d) == "table" and d.itemID then ultimo, quando = d.itemID, (GetTime and GetTime() or 0) end
+            if ok and type(d) == "table" and d.itemID then ultimo, quando, deBolsa, deEspaco = d.itemID, (GetTime and GetTime() or 0), bolsa, espaco end
         end)
     end
     if CreateFrame then
@@ -1676,7 +1697,10 @@ do
         ev:SetScript("OnEvent", function(_, _, a1, a2)
             local msg = type(a2) == "string" and a2 or a1
             local recusa = msg and (msg == _G.ERR_VENDOR_DOESNT_BUY or msg == _G.ERR_ITEM_CANT_BE_SOLD or msg == _G.ERR_CANT_SELL_ITEM)
-            if recusa and ultimo and (GetTime and GetTime() or 0) - quando < 3 then
+            -- So se o item continua no mesmo lugar da bolsa: com lag, o erro pode ser de outro item.
+            local okC, dC = pcall(C_Container.GetContainerItemInfo, deBolsa, deEspaco)
+            local ficou = okC and type(dC) == "table" and dC.itemID == ultimo
+            if recusa and ultimo and ficou and (GetTime and GetTime() or 0) - quando < 3 then
                 pcall(Din.MarcarSemVendaNPC, ultimo)
             end
         end)

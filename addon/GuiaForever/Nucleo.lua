@@ -161,6 +161,15 @@ local function iniciar()
     MagoGuiaDB = MagoGuiaDB or {}
     MagoGuiaCharDB = MagoGuiaCharDB or {}
     MagoGuiaCharDB.dispensadas = MagoGuiaCharDB.dispensadas or {}
+    -- Uma vez so: ate a 2.0.12 o Guia lia errado a lista do instrutor e guardou "tudo aprendido" sem ser verdade.
+    if not MagoGuiaCharDB.instrutorLimpo then
+        MagoGuiaCharDB.instrutorLimpo = true
+        MagoGuiaCharDB.instrutorOkNivel = nil
+        local t = MagoGuiaCharDB.treino
+        for _, x in ipairs(type(t) == "table" and type(t.lista) == "table" and t.lista or {}) do
+            if type(x) == "table" and type(x.cat) == "number" then MagoGuiaCharDB.treino = nil break end
+        end
+    end
 
     -- Funcoes de mercado valem para qualquer classe.
     -- A dica fica sempre instalada; ela mesma confere a opcao a cada item (liga e desliga na hora).
@@ -785,13 +794,9 @@ SlashCmdList["MAGOGUIA"] = function(msg)
     if msg == "fiscal" then
         if not ns.Ligado("fiscal") then dizer("O fiscal das vendas está desligado nas opções.") return end
         if ns.Itens and ns.Itens.RelatorioFiscal then
-            local ok, linhas = pcall(ns.Itens.RelatorioFiscal)
-            if ok and linhas then
-                local J = ns.Janela
-                if not (J and J.MostrarRelatorio and J.MostrarRelatorio("FISCAL DAS VENDAS", linhas)) then
-                    for _, l in ipairs(linhas) do dizer(l) end
-                end
-            end
+            if ns.Visual and ns.Visual.AlternarFiscal and pcall(ns.Visual.AlternarFiscal) then return end
+            local ok, linhas = pcall(ns.Itens.RelatorioFiscal)      -- sem a janela, sai no chat
+            if ok and linhas then for _, l in ipairs(linhas) do dizer(l) end end
         end
         return
     end

@@ -55,14 +55,10 @@ local PROTECOES = {
     HUNTER = { { ids = { 13165, 13163 }, aceita = { 13165, 13163, 5118, 13159, 13161, 20043 } } },
 }
 
+-- As funcoes soltas (IsPlayerSpell, IsSpellKnown) podem nao existir neste jogo: Det.ConheceID tenta todas.
 local function conhece(id)
-    for _, f in ipairs({ IsPlayerSpell, IsSpellKnown }) do
-        if type(f) == "function" then
-            local ok, v = pcall(f, id)
-            if ok then return v and true or false end
-        end
-    end
-    return false
+    local ok, v = pcall(function() return ns.Det.ConheceID(id) end)
+    return ok and v or false
 end
 
 -- Lista de { texto, icone } das protecoes que a classe conhece e estao desligadas.
@@ -147,10 +143,10 @@ function G.LerInstrutor()
     if okP and profissao then return end
     local okN, n = pcall(GetNumTrainerServices)
     if not okN or type(n) ~= "number" or n == 0 then return end
-    local lista = {}
+    local lista, minhas, niveis, quantos = {}, 0, {}, 0
     for i = 1, n do
-        local ok, nome, grau, categoria = pcall(GetTrainerServiceInfo, i)
-        if ok and nome and categoria ~= "header" then
+        local nome, grau, categoria = ns.Det.ServicoInstrutor(i)
+        if nome and categoria ~= "header" then
             local okL, req = chamar(GetTrainerServiceLevelReq, i)
             local okC, custo = chamar(GetTrainerServiceCost, i)
             lista[#lista + 1] = {
@@ -158,9 +154,23 @@ function G.LerInstrutor()
                 nivel = (okL and type(req) == "number") and req or 0,
                 custo = (okC and type(custo) == "number") and custo or 0,
             }
+            local x = lista[#lista]
+            if not niveis[x.nivel] then niveis[x.nivel] = true; quantos = quantos + 1 end
+            -- Pelo nome, o jogo so acha a magia que esta no seu livro.
+            local okS, sua = chamar(C_Spell and C_Spell.GetSpellInfo, nome)
+            if categoria == "used" or (okS and sua) then minhas = minhas + 1 end
         end
     end
     if #lista == 0 then return end
+    -- Mestre de armas, de montaria e de ajudantes tambem abrem esta janela: so vale a lista da classe
+    -- (tem magia sua e vai por varios niveis) ou uma que continua a ja guardada.
+    local antes, iguais = MagoGuiaCharDB and MagoGuiaCharDB.treino, 0
+    if antes then
+        local nomes = {}
+        for _, x in ipairs(antes.lista or {}) do nomes[x.nome] = true end
+        for _, x in ipairs(lista) do if nomes[x.nome] then iguais = iguais + 1 end end
+    end
+    if not ((minhas > 0 and quantos >= 3) or iguais > 0) then return end
     MagoGuiaCharDB = MagoGuiaCharDB or {}
     MagoGuiaCharDB.treino = { lista = lista, nivel = nivel(), quando = time and time() or 0 }
 end
@@ -234,7 +244,7 @@ function G.ProximoTalento()
         if okI and info and info.entryIDs then
             for _, entrada in ipairs(info.entryIDs) do
                 local okE, e = pcall(C_Traits.GetEntryInfo, config, entrada)
-                local okD, d = okE and e and e.definitionID and pcall(C_Traits.GetDefinitionInfo, e.definitionID)
+                local okD, d = pcall(C_Traits.GetDefinitionInfo, okE and e and e.definitionID or 0)
                 if okD and d and d.spellID then porMagia[d.spellID] = info end
             end
         end
@@ -308,8 +318,10 @@ function G.Gerar()
     if n >= NIVEL_MONTARIA - 10 then
         local okM, cobre = chamar(GetMoney)
         local ouro = okM and math.floor((cobre or 0) / 10000) or 0
-        local okMont, montado = chamar(IsMounted)
-        if n >= NIVEL_MONTARIA and ouro >= OURO_MONTARIA then
+        local okMont, mont = chamar(ns.Det and ns.Det.LerMontaria)
+        local jaTem = okMont and type(mont) == "table" and mont.tem == true
+        if jaTem then      -- ja tem: nao manda comprar de novo
+        elseif n >= NIVEL_MONTARIA and ouro >= OURO_MONTARIA then
             add("montaria", 46, "Compre sua montaria\nVocê já tem nível e ouro para isso. Procure o instrutor de montaria da sua raça.")
         elseif ouro < OURO_MONTARIA then
             add("meta_montaria", 20, "Vá juntando ouro para a montaria\nFaltam " .. (OURO_MONTARIA - ouro) .. " de ouro. Ela " .. (n >= NIVEL_MONTARIA and "já está liberada para você." or ("chega no nível " .. NIVEL_MONTARIA .. ".")))

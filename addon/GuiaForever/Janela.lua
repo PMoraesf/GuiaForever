@@ -110,6 +110,18 @@ end
 J.estilo = { cor = cor, degrade = degrade, moldura = moldura, texto = texto,
     OURO = OURO, FUNDO_CIMA = FUNDO_CIMA, FUNDO_BAIXO = FUNDO_BAIXO }
 
+-- A janela aberta por ultimo, ou clicada, fica inteira por cima. Sem isto duas janelas abertas juntas ficavam na
+-- mesma altura e os textos de uma apareciam no meio da outra (visto no jogo em 21/12).
+function J.PorCima(f)
+    if f.SetToplevel then f:SetToplevel(true) end
+    if f.HookScript and f.Raise then
+        f:HookScript("OnShow", function(self) pcall(self.Raise, self) end)
+        -- A janela nasce aberta, e ai o OnShow nao toca: sobe agora e de novo com os filhos ja criados.
+        pcall(f.Raise, f)
+        if C_Timer and C_Timer.After then C_Timer.After(0, function() if f:IsShown() then pcall(f.Raise, f) end end) end
+    end
+end
+
 ------------------------------------------------------------------------
 -- ESC fecha (pedido do Davi, 17/12/2026): o jeito do proprio jogo, a lista UISpecialFrames. O ESC fecha uma
 -- janela aberta por vez, como a mochila; com tudo fechado, o proximo ESC abre o menu do jogo como sempre.
@@ -144,7 +156,7 @@ function J.FecharNoEsc(nome, foraDoCombate, quadro)
     a:SetSize(1, 1); a:Hide()
     a.alvo = alvo
     a:SetScript("OnHide", function(self)
-        if self.calado or emLuta() then return end
+        if self.calado or self:IsShown() or emLuta() then return end      -- ainda "mostrado": foi a tela toda que sumiu (Alt+Z), nao o ESC
         if self.alvo:IsShown() then self.alvo:Hide() end
     end)
     if alvo.HookScript then
@@ -350,7 +362,7 @@ function J.PintarCalor(d, onde)
     local r, g, b
     local ligado = ns.Ligado and ns.Ligado("quente_frio")
     if ligado then r, g, b = J.CorDoCalor(d) end
-    for _, f in ipairs({ mini, iconeBox }) do
+    for _, f in ipairs({ iconeBox, mini }) do      -- iconeBox primeiro: o mini so existe depois de minimizar, e um nil na frente parava a lista
         local t = brilhoDe(f)
         if t then
             if r then cor(t, r, g, b, 0.9) t:Show() else t:Hide() end
@@ -1099,47 +1111,6 @@ end
 ------------------------------------------------------------------------
 -- Janela de copia do diagnostico (o chat do jogo nao deixa copiar texto).
 ------------------------------------------------------------------------
--- Janela de relatorio (Fiscal e afins): mesmo visual das outras, fecha no X ou com Esc.
-local relatorio
-function J.MostrarRelatorio(titulo, linhas)
-    local ok = pcall(function()
-        if not relatorio then
-            local f = CreateFrame("Frame", "GuiaForeverRelatorio", UIParent)
-            f:SetWidth(460)
-            f:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
-            f:SetFrameStrata("DIALOG")
-            f:SetClampedToScreen(true)
-            f:SetMovable(true)
-            f:EnableMouse(true)
-            f:RegisterForDrag("LeftButton")
-            f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-            f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-            local fundo = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-            fundo:SetAllPoints()
-            degrade(fundo, FUNDO_CIMA, FUNDO_BAIXO)
-            moldura(f, 1, 0.78, 0.25, 1)
-            local brilho = f:CreateTexture(nil, "BACKGROUND", nil, 2)
-            brilho:SetPoint("TOPLEFT", 1, -1); brilho:SetPoint("TOPRIGHT", -1, -1); brilho:SetHeight(34)
-            cor(brilho, 1, 0.78, 0.25, 0.10)
-            f.titulo = texto(f, "GameFontNormal", nil, 1, 0.78, 0.25)
-            f.titulo:SetPoint("TOPLEFT", 12, -10)
-            local fechar = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-            fechar:SetSize(22, 22); fechar:SetPoint("TOPRIGHT", -3, -3)
-            fechar:SetScript("OnClick", function() f:Hide() end)
-            f.corpo = texto(f, "GameFontHighlightSmall", 436)
-            f.corpo:SetPoint("TOPLEFT", 12, -40)
-            if f.corpo.SetSpacing then f.corpo:SetSpacing(3) end
-            if UISpecialFrames then table.insert(UISpecialFrames, "GuiaForeverRelatorio") end
-            relatorio = f
-        end
-        relatorio.titulo:SetText(titulo or "")
-        relatorio.corpo:SetText(table.concat(linhas or {}, "\n"))
-        relatorio:SetHeight(altura(relatorio.corpo) + 56)
-        relatorio:Show()
-    end)
-    return ok
-end
-
 local copia, caixa
 
 function J.MostrarCopia(texto)

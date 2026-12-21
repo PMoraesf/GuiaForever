@@ -113,7 +113,7 @@ O.GRUPOS = {
 O.REC = {
     talento = { "guia_talentos" },
     instrutor_novas = { "guia_instrutor" }, instrutor_graus = { "guia_instrutor" }, instrutor_passar = { "guia_instrutor" },
-    portais = { "guia_instrutor" }, prox_instrutor = { "guia_instrutor" }, barra = { "guia_instrutor" },
+    portais = { "guia_instrutor" }, prox_instrutor = { "guia_instrutor" }, barra = { "guia_instrutor" }, barra_falta = { "guia_instrutor" },
     montaria = { "guia_montaria" }, meta_montaria = { "guia_montaria" },
     alfaiataria = { "guia_profissoes" }, encantamento = { "guia_profissoes" }, socorros = { "guia_profissoes" },
     culinaria = { "guia_profissoes" }, fabricar = { "guia_profissoes" }, subir_prof = { "guia_profissoes" }, grau_prof = { "guia_profissoes" },

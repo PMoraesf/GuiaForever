@@ -782,7 +782,7 @@ end
 ------------------------------------------------------------------------
 -- Montaria
 ------------------------------------------------------------------------
-local function lerMontaria(prof, bolsas)
+local function lerMontaria(prof, bolsas)      -- tambem usado pelo guia das outras classes, sem prof nem bolsas
     local m = { tem = nil, motivo = "nenhuma verificação respondeu", checagens = {} }
     if MagoGuiaCharDB and MagoGuiaCharDB.temMontaria then
         m.tem = true
@@ -846,6 +846,7 @@ local function lerMontaria(prof, bolsas)
     end
     return m
 end
+Det.LerMontaria = lerMontaria
 
 ------------------------------------------------------------------------
 -- Barra de acao: graus antigos
@@ -854,11 +855,26 @@ local function lerBarra(magias)
     local r = { lido = false, antigos = {}, temChave = {}, faltam = {} }
     if type(GetActionInfo) ~= "function" or not magias then return r end
     local vistos = {}
-    for espaco = 1, 72 do
-        local ok, tipo, id = pcall(GetActionInfo, espaco)
+    for k = 1, 108 do
+        local espaco = k <= 72 and k or k + 72      -- 145 a 180: barras 6 a 8 do jogo de hoje (73 a 144 sao de forma e bonus)
+        local ok, tipo, id, sub = pcall(GetActionInfo, espaco)
         if ok then
             r.lido = true
-            tipo, id = txt(tipo), num(id)
+            tipo, id, sub = txt(tipo), num(id), txt(sub)
+            -- Macro com a magia dentro tambem conta como na barra (o grau dela quem escolhe e a macro).
+            if tipo == "macro" and id then
+                local magia = sub == "spell" and id or nil
+                if not magia and type(GetMacroSpell) == "function" then
+                    local okM, m = pcall(GetMacroSpell, id)
+                    magia = okM and num(m) or nil
+                end
+                if magia then
+                    local ref = D.magiaPorID[magia]
+                    local nome = not ref and Det.NomeMagia(magia)
+                    local e = ref and magias.porChave[ref.magia.chave] or (nome and magias.porNome[norm(nome)])
+                    if e then r.temChave[e.magia.chave] = true end
+                end
+            end
             if tipo == "spell" and id then
                 local e, grauBarra
                 local ref = D.magiaPorID[id]
@@ -893,6 +909,20 @@ end
 ------------------------------------------------------------------------
 -- Instrutor aberto
 ------------------------------------------------------------------------
+-- O jogo mudou a ordem do que devolve (nome, tipo, icone, nivel): o tipo e a palavra conhecida, em qualquer lugar.
+-- Devolve nome, grau (texto, quando existe) e tipo ("available", "unavailable", "used" ou "header").
+local TIPO_SERVICO = { available = true, unavailable = true, used = true, header = true }
+function Det.ServicoInstrutor(i)
+    local v = { pcall(GetTrainerServiceInfo, i) }
+    if not v[1] then return nil end
+    local grau, tipo
+    for k = 3, 6 do
+        local x = txt(v[k])
+        if x and TIPO_SERVICO[x] then tipo = tipo or x elseif x and k == 3 and x ~= "" then grau = x end
+    end
+    return txt(v[2]), grau, tipo
+end
+
 function Det.LerInstrutor()
     local r = { lido = false, total = 0, disponiveis = 0, eMago = false }
     if type(GetNumTrainerServices) ~= "function" or type(GetTrainerServiceInfo) ~= "function" then return r end
@@ -912,10 +942,9 @@ function Det.LerInstrutor()
         end
     end
     for i = 1, n do
-        local ok3, nome, _, categoria = pcall(GetTrainerServiceInfo, i)
-        if ok3 then
-            nome, categoria = txt(nome), txt(categoria)
-            if nome and nomesMago[norm(nome)] then r.eMago = true end
+        local nome, _, categoria = Det.ServicoInstrutor(i)
+        if nome then
+            if nomesMago[norm(nome)] then r.eMago = true end
             if categoria == "available" then r.disponiveis = r.disponiveis + 1 end
         end
     end

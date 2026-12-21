@@ -141,7 +141,11 @@ function H.Chat(msg)
         padraoVendido = "^" .. ERR_AUCTION_SOLD_S:gsub("([%%%(%)%.%[%]%*%+%-%?%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
     end
     local nome = string.match(msg, padraoVendido)
-    if nome then H.Anotar(nome, agora(), CHAT); pcall(H.SomVenda) end
+    -- O som tem a opcao dele: toca mesmo com "Meus anuncios" desligado.
+    if nome then
+        if not ns.Ligado or ns.Ligado("anuncios") then H.Anotar(nome, agora(), CHAT) end
+        pcall(H.SomVenda)
+    end
 end
 
 -- Som de moedas a cada venda no Leilao (Pablo, 20/12). Varias vendas juntas tocam uma vez so.
@@ -268,7 +272,11 @@ function H.Linha()
         sub = "Suas vendas se espalham pelo dia"
         dica[#dica + 1] = "Nas suas últimas " .. s.n .. " vendas, nenhum horário se destacou."
     else
-        sub = CINZA .. "Ainda medindo: " .. s.n .. " de " .. H.VENDAS_MIN .. " vendas, " .. math.min(s.dias, H.DIAS_MIN) .. " de " .. H.DIAS_MIN .. " dias|r"
+        -- So o que ainda falta ("65 de 20 vendas" nao dizia nada; visto no jogo em 21/12).
+        local fv, fd, falta = H.VENDAS_MIN - s.n, H.DIAS_MIN - s.dias, {}
+        if fv > 0 then falta[#falta + 1] = fv .. (fv == 1 and " venda" or " vendas") end
+        if fd > 0 then falta[#falta + 1] = fd .. (fd == 1 and " dia" or " dias") end
+        sub = CINZA .. "Ainda medindo" .. (#falta > 0 and (": " .. ((fv == 1 or (fv <= 0 and fd == 1)) and "falta " or "faltam ") .. table.concat(falta, " e ")) or "") .. "|r"
         dica[#dica + 1] = "O Guia anota a hora de cada venda sua. Com " .. H.VENDAS_MIN .. " vendas em " .. H.DIAS_MIN .. " dias diferentes, ele diz o seu melhor horário."
     end
     if casa then
@@ -299,7 +307,8 @@ if f and f.RegisterEvent then
     f:RegisterEvent("MAIL_INBOX_UPDATE")
     local marcado = false
     f:SetScript("OnEvent", function(_, ev, msg)
-        if ns.Ligado and not ns.Ligado("anuncios") then return end
+        local anota = not ns.Ligado or ns.Ligado("anuncios")
+        if not anota and not (ev == "CHAT_MSG_SYSTEM" and ns.Ligado("venda_som")) then return end
         if ev == "CHAT_MSG_SYSTEM" then pcall(H.Chat, msg)
         elseif ev == "MAIL_INBOX_UPDATE" and not marcado then
             -- O correio manda varios avisos seguidos: le uma vez so, 1 segundo depois do primeiro.

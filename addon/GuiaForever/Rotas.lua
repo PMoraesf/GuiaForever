@@ -1577,6 +1577,15 @@ do
         if type(MagoGuiaCharDB.grifos) ~= "table" then MagoGuiaCharDB.grifos = {} end
         return MagoGuiaCharDB.grifos
     end
+    -- O mapa de voo so mostra um continente: cada um so ganha marca depois da visita a um mestre de voo dele.
+    local function continenteDe(m)
+        for _ = 1, 8 do
+            local ok, info = pcall(C_Map.GetMapInfo, m or 0)
+            if not ok or type(info) ~= "table" then return nil end
+            if info.mapType == 2 then return info.mapID or m end
+            m = info.parentMapID
+        end
+    end
     local function anotarGrifos()
         local k = grifosConhecidos()
         if type(k.nomes) ~= "table" then k.nomes = {} end
@@ -1603,7 +1612,11 @@ do
                 end
             end
         end
-        if achou > 0 then k.visto = true end
+        if achou > 0 then
+            k.visto = true
+            local cont = continenteDe(C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
+            if cont then k.continentes = k.continentes or {}; k.continentes[cont] = true end
+        end
         k.ultima = achou
         sujo = true
     end
@@ -1615,6 +1628,8 @@ do
         if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return lista end
         local k = grifosConhecidos()
         if not k.visto then return lista end
+        local cont = k.continentes and continenteDe(m)
+        if cont and not k.continentes[cont] then return lista end
         local ok, nos = pcall(C_TaxiMap.GetTaxiNodesForMap, m)
         local meu = UnitFactionGroup and UnitFactionGroup("player")
         local fac = meu == "Alliance" and 2 or meu == "Horde" and 1 or -1      -- 0 e neutro: serve para os dois
@@ -1921,6 +1936,7 @@ do
         W.ligada = true
     end
     function W.Abriu()
+        if InCombatLockdown and InCombatLockdown() then return end      -- trocar de mapa, so fora de combate
         local mapa = _G.WorldMapFrame
         local ok, dentro = pcall(IsInInstance)
         if not (ok and dentro) or not ondeEstive then return end

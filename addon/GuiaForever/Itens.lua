@@ -315,7 +315,9 @@ local function info(item)
     local okI, id = chamar(C_Item and C_Item.GetItemInfoInstant, item)
     return {
         id = okI and id or nil, nome = r[2], link = r[3], qualidade = r[4], nivelItem = r[5], nivelReq = r[6] or 0,
-        lugar = r[10], textura = r[11], preco = r[12] or 0, classe = r[13], sub = r[14], vinculo = r[15], pilha = r[9],   -- r[1] e o "ok" da chamada
+        lugar = r[10], textura = r[11],
+        preco = (okI and id and ns.Dinheiro and ns.Dinheiro.SemVendaNPC and ns.Dinheiro.SemVendaNPC(id)) and 0 or r[12] or 0,   -- comerciante recusa: vale 0
+        classe = r[13], sub = r[14], vinculo = r[15], pilha = r[9],   -- r[1] e o "ok" da chamada
     }
 end
 
@@ -362,6 +364,11 @@ end
 
 -- Conhece a magia (as proficiencias de armadura sao magias passivas)?
 local function conheceMagia(id)
+    -- As funcoes soltas podem nao existir ou errar neste jogo: o "sim" do livro de magias vale primeiro.
+    if ns.Det and ns.Det.ConheceID then
+        local ok, v = pcall(ns.Det.ConheceID, id)
+        if ok and v then return true end
+    end
     if type(IsPlayerSpell) == "function" then
         local ok, v = pcall(IsPlayerSpell, id)
         if ok then return v and true or false end
@@ -824,8 +831,10 @@ local function materiaisDasReceitas(tenho)
         for linha in pairs(q[2]) do chave = chave .. linha .. ":" .. tostring(q[3][linha] or 0) .. ";" end
     end
     if matsCache and matsChave == chave then return matsCache end
-    local t = {}
+    local t, outros = {}, {}
+    It.matDeOutro = outros       -- material que outro personagem seu usa: nunca vender por "nao sobe mais" aqui
     local function marcar(id, linha, dono)
+        if id and dono ~= "" and NOME_PROF[linha] then outros[id] = true end
         if id and not t[id] and NOME_PROF[linha] then
             t[id] = dono == "" and NOME_PROF[linha] or (NOME_PROF[linha] .. " (" .. dono .. ")")
         end
@@ -1003,6 +1012,11 @@ function It.Classificar(link, nivel, vinculado)
     end
     if vinculado and i and codigo == "PRECO" then return so_preco(i, link, true) end
     if vinculado and i and (codigo == "LEILAO" or codigo == "BANCO") then
+        -- Vinculado nao vai ao Leilao, mas quem encanta ainda pode desencantar (e costuma render mais que o NPC).
+        local okE, po = pcall(function() return ns.Dinheiro.Desencanto(i, link) end)
+        if okE and type(po) == "number" and po >= (i.preco or 0) + 50 then
+            return "DESENCANTAR", ns.Dinheiro.Moedas(po) .. "  |cff8a857c(vinculado: não vai ao Leilão)|r", i
+        end
         if (i.preco or 0) <= 0 then return nil, nil, i end
         return "VENDER", (ns.Dinheiro and ns.Dinheiro.Moedas(i.preco) or "") .. "  |cff8a857c(vinculado: não vai ao Leilão)|r", i
     end
@@ -1082,7 +1096,7 @@ classificarBase = function(link, nivel)
     if prof then
         -- Nao da mais ponto em nenhuma receita (nem nas que faltam aprender): pode vender.
         -- (Material de outro personagem seu: este personagem nao sabe se ainda da ponto la; guarda.)
-        if not prof:find("(", 1, true) and ns.Ligado and ns.Ligado("material_velho") and Din and Din.MaterialAindaSobe then
+        if not prof:find("(", 1, true) and not (It.matDeOutro and It.matDeOutro[i.id]) and ns.Ligado and ns.Ligado("material_velho") and Din and Din.MaterialAindaSobe then
             local ok, sobe = pcall(Din.MaterialAindaSobe, i.id)
             if ok and sobe == false then return onde("Não sobe mais " .. prof .. ".") end
         end
@@ -1186,7 +1200,8 @@ function It.Analisar(nivel)
                     r.equipar[#r.equipar + 1] = item
                 elseif codigo == "FUTURO" then
                     r.futuro[#r.futuro + 1] = item
-                elseif (codigo == "VENDER" or codigo == "LIXO") and not semValor then
+                elseif (codigo == "VENDER" or codigo == "LIXO") and not semValor
+                    and not (i and ns.Dinheiro and ns.Dinheiro.SemVendaNPC and ns.Dinheiro.SemVendaNPC(i.id)) then
                     item.lixo = codigo == "LIXO"
                     r.vender[#r.vender + 1] = item
                     r.valorVenda = r.valorVenda + (i.preco or 0) * (qtd or 1)
@@ -1612,6 +1627,11 @@ end
 -- Vendeu na mao um item que a missao ainda pede (Pablo, 19/12: "mesmo que eu queira vender, eu nao consiga").
 -- O jogo nao deixa o addon cancelar a venda: o Guia recompra na hora e avisa.
 local recomprado = {}
+function It.RecomprarDepois()      -- (campo de It: o arquivo esta no limite de nomes locais)
+    if not C_Timer or It.recompraMarcada then return end
+    It.recompraMarcada = true
+    C_Timer.After(2.1, function() It.recompraMarcada = false; pcall(It.RecomprarMissao) end)
+end
 function It.RecomprarMissao()
     if not npcAberto then return end
     if ns.Ligado and not ns.Ligado("recomprar_missao") then return end   -- some com "Mexer nos meus itens" desligado
@@ -1622,7 +1642,10 @@ function It.RecomprarMissao()
     local agora = GetTime and GetTime() or 0
     for i = (okN and n or 0), 1, -1 do
         local ok, nome, _, preco = pcall(GetBuybackItemInfo, i)
-        if ok and nome and pedidos[nome] and agora - (recomprado[nome] or -99) > 2 then
+        if ok and nome and pedidos[nome] and agora - (recomprado[nome] or -99) <= 2 then
+            -- Vendeu duas pilhas seguidas: a segunda espera o jogo respirar e volta sozinha.
+            It.RecomprarDepois()
+        elseif ok and nome and pedidos[nome] then
             recomprado[nome] = agora
             local dinheiro = GetMoney and GetMoney() or 0
             if type(preco) == "number" and preco > dinheiro then
@@ -1718,7 +1741,7 @@ function It.AnotarVenda(id, nome, qtd, npcCada, lixo)
     while #l > 0 and ((l[1].t or 0) < corte or #l > FISCAL_MAX) do table.remove(l, 1) end
 end
 
--- Linhas do relatorio. "Errou" = hoje o Leilao paga pelo menos 20% (e 5 cobre) a mais que o NPC pagou.
+-- Linhas do relatorio e, no segundo valor, os numeros para a janela (Visual.lua). "Errou" = hoje o Leilao paga pelo menos 20% (e 5 cobre) a mais que o NPC pagou.
 function It.RelatorioFiscal()
     -- Na janela: moedas com cor (o resto do Guia usa assim), no chat antigo era "de cobre".
     local moedas = (ns.Dinheiro and ns.Dinheiro.Moedas) or moedas
@@ -1754,19 +1777,21 @@ function It.RelatorioFiscal()
     end
     table.sort(erros, function(a, b) return a.perda > b.perda end)
     local t = {}
+    local d = { dias = FISCAL_DIAS, total = total, npc = npcTotal, comPreco = comPreco, acertos = acertos, fora = foraNormal, erros = erros, perda = 0 }
     t[#t + 1] = "Nos últimos " .. FISCAL_DIAS .. " dias o Guia vendeu " .. total .. (total == 1 and " item" or " itens") .. " no NPC por " .. moedas(math.floor(npcTotal)) .. "."
     if comPreco == 0 then
         t[#t + 1] = "Ainda sem preço do Leilão para comparar. Abra o Leilão ou espere os preços chegarem."
-        return t
+        return t, d
     end
     t[#t + 1] = "Acertou em " .. acertos .. " de " .. comPreco .. " itens com preço no Leilão hoje."
         .. (foraNormal > 0 and ("\n|cff8a857c" .. foraNormal .. (foraNormal == 1 and " item ficou" or " itens ficaram") .. " de fora: anunciado caro no Leilão, mas ninguém compra.|r") or "")
     if #erros == 0 then
         t[#t + 1] = "Nenhuma venda teria rendido bem mais no Leilão. Decisões compensaram."
-        return t
+        return t, d
     end
     local perdaTotal = 0
     for _, x in ipairs(erros) do perdaTotal = perdaTotal + x.perda end
+    d.perda = perdaTotal
     t[#t + 1] = "No Leilão de hoje (já sem a taxa), estas renderiam " .. moedas(math.floor(perdaTotal)) .. " a mais:"
     for k = 1, math.min(5, #erros) do
         local x = erros[k]
@@ -1777,7 +1802,7 @@ function It.RelatorioFiscal()
             .. ((x.lixo or x.naHora > 0) and ("\n      |cff8a857c" .. (x.lixo and "você marcou como lixo" or "já valia mais no Leilão na hora") .. "|r") or "")
     end
     if #erros > 5 then t[#t + 1] = "  e mais " .. (#erros - 5) .. "." end
-    return t
+    return t, d
 end
 
 local function vender(fila, sozinho)
@@ -3987,9 +4012,12 @@ function It.MostrarSubir(d)
     if #prontas > 0 then
         local pontos = 0
         for _, r in ipairs(prontas) do if r.dif <= 1 then pontos = pontos + (r.pode or 0) elseif r.dif == 2 then pontos = pontos + 1 end end
+        -- No limite da profissao nao entra ponto nenhum ate aprender o proximo grau.
+        local cabe = (d.teto and d.nivel) and math.max(0, d.teto - d.nivel) or nil
+        if cabe then pontos = math.min(pontos, cabe) end
         -- O mesmo "Faca isto agora" da Revenda e do Mercado (Pablo, 20/12): o passo de agora, com o que ganha de apoio.
         cartao("FAÇA ISTO AGORA", "Faça " .. (prontas[1].nome or "a receita"),
-            "Você já tem o material.\nDá |cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r com o que tem.", 0.3, 0.9, 0.4)
+            cabe == 0 and "Você está no limite.\nAprenda o próximo grau no instrutor." or "Você já tem o material.\nDá |cff66e07a+" .. pontos .. (pontos == 1 and " ponto" or " pontos") .. "|r com o que tem.", 0.3, 0.9, 0.4)
         f.secao:SetText("FAÇA AGORA")
         f.secaoExtra:SetText("clique para abrir a receita")
         lista = prontas
@@ -4063,6 +4091,7 @@ function It.MostrarFabricar(lista)
         local form = _G.ProfessionsFrame.CraftingPage.SchematicForm
         local okR, ri = pcall(function() return form.GetRecipeInfo and form:GetRecipeInfo() end)
         pcall(linhaDetalhe, okR and ri or nil)
+        if okR and ri then pcall(It.BarraCores, ri) end      -- a receita ja aberta tambem ganha a barra
         return
     end
     if not ligado then return It.EsconderFabricar() end

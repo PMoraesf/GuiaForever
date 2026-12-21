@@ -64,7 +64,8 @@ end
 ------------------------------------------------------------------------
 local OURO, PRATA, COBRE = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t", "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
     "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
-function V.Ouro(cobre, sinal)
+-- tudo = true mostra ate o cobre: quando a conta entre dois precos aparece na tela, ela tem de fechar.
+function V.Ouro(cobre, sinal, tudo)
     cobre = math.floor(tonumber(cobre) or 0)
     local neg = cobre < 0
     if neg then cobre = -cobre end
@@ -72,7 +73,7 @@ function V.Ouro(cobre, sinal)
     local t = {}
     if o > 0 then t[#t + 1] = o .. OURO end
     if p > 0 and o < 100 then t[#t + 1] = p .. PRATA end
-    if o == 0 and (c > 0 or #t == 0) then t[#t + 1] = c .. COBRE end
+    if (o == 0 or tudo) and (c > 0 or #t == 0) then t[#t + 1] = c .. COBRE end
     local s = table.concat(t, " ")
     if not sinal then return s end
     return (neg and (hex(V.cor.ruim) .. "-") or (hex(V.cor.fazer) .. "+")) .. "|r" .. s
@@ -81,7 +82,7 @@ end
 ------------------------------------------------------------------------
 -- Moldura unica: degrade, borda de 1 px dourada, cabecalho de 32 com icone, titulo e X. Arrasta pelo cabecalho.
 ------------------------------------------------------------------------
-function V.Janela(nome, largura, alturaJ, titulo, icone)
+function V.Janela(nome, largura, alturaJ, titulo, icone, semEsc)
     local f = CreateFrame("Frame", nome, UIParent)
     f:SetSize(largura, alturaJ)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
@@ -129,7 +130,8 @@ function V.Janela(nome, largura, alturaJ, titulo, icone)
     rod:SetPoint("BOTTOMLEFT", 12, 8); rod:SetPoint("BOTTOMRIGHT", -12, 8)
     f.rodape = rod
     if ns.Janela and ns.Janela.LugarGuardado then pcall(ns.Janela.LugarGuardado, f, nome) end
-    if ns.Janela and ns.Janela.FecharNoEsc then pcall(ns.Janela.FecharNoEsc, nome) end
+    if not semEsc and ns.Janela and ns.Janela.FecharNoEsc then pcall(ns.Janela.FecharNoEsc, nome) end
+    if ns.Janela and ns.Janela.PorCima then ns.Janela.PorCima(f) end
     return f
 end
 
@@ -326,6 +328,8 @@ local ABAS = {
         lista = function()
             local R = ns.Recordes
             local ok, t = pcall(function() return R.ListaAcoes() end)
+            -- A pessoa viu a sugestao aqui: guarda o preco combinado, como a janela antiga fazia.
+            if ok and type(t) == "table" and R.Combinar and (not ns.Ligado or ns.Ligado("acoes")) then pcall(R.Combinar, t) end
             return ok and type(t) == "table" and t or {}
         end,
         frase = function(e)
@@ -355,7 +359,7 @@ local ABAS = {
         end,
         rodape = "no Leilão mais caro que o Pague até? não compre",
     },
-    {   chave = "abaixo", nome = "Preços abaixo do NPC", icone = "Interface\\Icons\\INV_Misc_Coin_17",
+    {   chave = "abaixo", texto = 344, nome = "Preços abaixo do NPC", icone = "Interface\\Icons\\INV_Misc_Coin_17",
         colunas = {
             -- Davi, 20/12: "me de o lucro real por peca". O total (comprando todos) fica ao lado.
             { k = "sobra", nome = "Lucro por peça", w = 92, tipo = "ouro+", fixa = true, dica = "Quanto sobra em cada um comprando pelo mais barato e vendendo no NPC." },
@@ -373,7 +377,7 @@ local ABAS = {
             return ok and type(t) == "table" and t or {}
         end,
         frase = function(e)
-            return nomeDe(e.id), "mais barato a " .. V.Ouro(e.menor) .. "  ·  NPC paga " .. V.Ouro(e.npc)
+            return nomeDe(e.id), "custa " .. V.Ouro(e.menor, nil, true) .. "  ·  NPC paga " .. V.Ouro(e.npc, nil, true)
         end,
         cartao = function(l)
             local e = l[1]
@@ -442,6 +446,8 @@ local ABAS = {
 local ESPACO = 16          -- entre colunas (o guia pede 12 no minimo)
 local TEXTO = 300          -- largura da parte do item (icone + duas linhas)
 local function aba() return ABAS[abaAtual] end
+-- Aba com frase mais comprida pede mais espaco (dois precos ate o cobre cortavam em "...").
+local function largTexto(a) return (a or aba()).texto or TEXTO end
 
 local function ligadas(a)
     MagoGuiaCharDB = MagoGuiaCharDB or {}
@@ -462,7 +468,7 @@ local function colunasLigadas(a)
     return r
 end
 function V.Largura(a)
-    local w = 12 + TEXTO
+    local w = 12 + largTexto(a)
     for _, col in ipairs(colunasLigadas(a or aba())) do w = w + ESPACO + col.w end
     return math.max(LARGURA, w + 12 + 4)
 end
@@ -547,7 +553,8 @@ end
 local function arrumarLinha(b)
     local a = aba()
     for _, c in pairs(b.cel) do mostrarCel(c, false) end
-    local x = TEXTO
+    local x = largTexto(a)
+    b.l1:SetWidth(x - 46); b.l2:SetWidth(x - 46)
     for _, col in ipairs(colunasLigadas(a)) do
         local c = celula(b, a, col)
         if col.tipo == "fila" then
@@ -609,10 +616,14 @@ local function pintar()
     local a = aba()
     faltouNome = false
     lista = a.lista()
+    pintarCartao(f)      -- antes de reordenar: o melhor negocio nao muda com a coluna clicada
     -- Clicou num cabecalho: vale so essa coluna (sem valor vai para o fim).
     local o = ordem[a.chave]
     if o then
         local k, menor = o.k, o.menor
+        local copia = {}
+        for i, x in ipairs(lista) do copia[i] = x end
+        lista = copia
         if k == "nome" then for _, x in ipairs(lista) do x.nome = nomeDe(x.id) end end
         table.sort(lista, function(x1, y1)
             local x, y = x1[k], y1[k]
@@ -628,7 +639,6 @@ local function pintar()
     f.icone:SetTexture(a.icone)
     f.titulo:SetText("Mercado")
     if f.botaoAvisos then f.botaoAvisos:SetShown(a.chave == "acoes") end
-    pintarCartao(f)
     inicio = math.max(0, math.min(inicio, #lista - LINHAS))
     for _, b in ipairs(f.linhas) do arrumarLinha(b) end
     for i, b in ipairs(f.linhas) do pintarLinha(b, lista[inicio + i]) end
@@ -696,7 +706,7 @@ function V.AbrirExemplo(qual)
             if type(prog) == "string" and prog ~= "" then
                 f.rodape:SetText("|cffffcc00Atualizando os preços: " .. prog .. "|r")
             else
-                f.rodape:SetText(#lista .. " itens  ·  " .. rod .. "  ·  passe o mouse para ver a conta")
+                f.rodape:SetText(#lista .. (#lista == 1 and " item  ·  " or " itens  ·  ") .. rod .. "  ·  passe o mouse para ver a conta")
             end
         end
         -- Cabecalhos: clique ordena (de novo inverte); a coluna ordenada fica dourada, com seta.
@@ -731,7 +741,7 @@ function V.AbrirExemplo(qual)
             local a = aba()
             for _, h in pairs(f.cabs) do h:Hide() end
             local o = ordem[a.chave]
-            local x = 12 + TEXTO
+            local x = 12 + largTexto()
             do
                 local h1, ativa = f.cabNome, o and o.k == "nome"
                 local cc = ativa and V.cor.titulo or V.cor.rotulo
@@ -880,4 +890,91 @@ function V.Alternar(qual)
     local a = ABAS[abaAtual]
     if janela and janela:IsShown() and (not qual or (a and a.chave == qual)) then janela:Hide(); return end
     V.AbrirExemplo(qual)
+end
+
+------------------------------------------------------------------------
+-- Fiscal das vendas (/guia fiscal), no mesmo desenho do Mercado (Pablo, 21/12: a antiga ficou de fora da repaginada).
+------------------------------------------------------------------------
+do
+    local f, dados, desde = nil, nil, 0
+    local QTAS, LARG = 8, 620
+    local COLS = { { "VENDI POR", 88 }, { "LEILÃO HOJE", 88 }, { "FALTOU GANHAR", 100 } }
+    local function pintarFiscal()
+        local _, d = ns.Itens.RelatorioFiscal()
+        dados = d
+        local erros = d and d.erros or {}
+        desde = math.max(0, math.min(desde, #erros - QTAS))
+        local c = f.cartao
+        if not d then
+            c.rotulo:SetText("AINDA CONTANDO"); c.frase:SetText("Nenhuma venda do Guia anotada ainda"); c.lado:SetText(""); c.valor:SetText("")
+            textura(c.barra, V.cor.cinza)
+        elseif d.comPreco == 0 then
+            c.rotulo:SetText("SEM COMPARAR"); c.frase:SetText("Abra o Leilão para eu comparar as vendas"); c.lado:SetText("vendido no NPC"); c.valor:SetText(V.Ouro(d.npc))
+            textura(c.barra, V.cor.cinza)
+        else
+            c.rotulo:SetText("VENDER NO COMERCIANTE COMPENSOU EM")
+            c.frase:SetText(d.acertos .. " de " .. d.comPreco .. (d.comPreco == 1 and " item" or " itens") .. "  ·  " .. math.floor(d.acertos / d.comPreco * 100 + 0.5) .. "%")
+            c.lado:SetText(d.perda > 0 and "no Leilão renderia mais" or "vendido no NPC")
+            c.valor:SetText(d.perda > 0 and V.Ouro(d.perda, true) or V.Ouro(d.npc))
+            textura(c.barra, V.cor.fazer)
+        end
+        for i, b in ipairs(f.linhas) do
+            local x = erros[desde + i]
+            b:SetShown(x ~= nil)
+            if x then
+                b.icone:Item(x.id)
+                local nome = nomeDe(x.id)
+                b.l1:SetText(((nome and nome ~= "") and nome or x.n or "") .. (x.q > 1 and (hex(V.cor.legenda) .. "  x" .. x.q .. "|r") or ""))
+                b.l2:SetText(x.lixo and "você marcou como lixo" or x.naHora > 0 and "já valia mais no Leilão na hora" or "o preço subiu depois da venda")
+                b.v[1]:SetText(V.Ouro(x.cada)); b.v[2]:SetText(V.Ouro(x.hoje)); b.v[3]:SetText(V.Ouro(x.perda, true))
+            end
+        end
+        for _, h in ipairs(f.cabs) do h:SetShown(#erros > 0) end
+        f.vazio:SetShown(#erros == 0)
+        f.vazio:SetText(not d and "Quando o Guia vender algo no comerciante, a conta aparece aqui."
+            or d.comPreco == 0 and "Ainda sem preço do Leilão para comparar."
+            or "Nenhuma venda teria rendido bem mais no Leilão.")
+        local rod = d and (d.total .. (d.total == 1 and " venda" or " vendas") .. " em " .. d.dias .. " dias, " .. V.Ouro(d.npc)) or ""
+        if d and d.fora > 0 then rod = rod .. "  ·  " .. d.fora .. " sem comprador no Leilão, fora da conta" end
+        if #erros > QTAS then rod = rod .. "  ·  role o mouse para ver todos" end
+        f.rodape:SetText(rod)
+    end
+    local function criarFiscal()
+        f = V.Janela("GuiaForeverFiscal", LARG, 142 + QTAS * ALT_LINHA + 30, "Fiscal das vendas", "Interface\\Icons\\INV_Misc_Spyglass_03")
+        local c = CreateFrame("Frame", nil, f)
+        c:SetPoint("TOPLEFT", 12, -44); c:SetPoint("TOPRIGHT", -12, -44); c:SetHeight(56)
+        local fundo = c:CreateTexture(nil, "BACKGROUND"); fundo:SetAllPoints(); textura(fundo, V.cor.superficie)
+        c.barra = c:CreateTexture(nil, "ARTWORK"); c.barra:SetPoint("TOPLEFT"); c.barra:SetPoint("BOTTOMLEFT"); c.barra:SetWidth(3)
+        c.rotulo = V.Texto(c, "Legenda", V.cor.rotulo); c.rotulo:SetPoint("TOPLEFT", 16, -10)
+        c.frase = V.Texto(c, "Corpo", V.cor.texto); c.frase:SetPoint("BOTTOMLEFT", 16, 10)
+        c.lado = V.Texto(c, "Legenda", V.cor.legenda, "RIGHT"); c.lado:SetPoint("TOPRIGHT", -12, -10)
+        c.valor = V.Texto(c, "Destaque", V.cor.texto, "RIGHT"); c.valor:SetPoint("BOTTOMRIGHT", -12, 10)
+        f.cartao, f.cabs, f.linhas = c, {}, {}
+        local function direita(i) local x = -6; for k = #COLS, i + 1, -1 do x = x - COLS[k][2] - ESPACO end return x end
+        local h = V.Texto(f, "Legenda", V.cor.rotulo); h:SetPoint("TOPLEFT", 16, -116); h:SetText("NOME DO ITEM"); f.cabs[1] = h
+        for i, col in ipairs(COLS) do
+            local t = V.Texto(f, "Legenda", V.cor.rotulo, "RIGHT")
+            t:SetPoint("TOPRIGHT", -12 + direita(i), -116); t:SetText(col[1]); f.cabs[#f.cabs + 1] = t
+        end
+        for i = 1, QTAS do
+            local b = CreateFrame("Frame", nil, f)
+            b:SetHeight(ALT_LINHA); b:SetPoint("TOPLEFT", 12, -(134 + (i - 1) * ALT_LINHA)); b:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+            if i % 2 == 0 then local z = b:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); textura(z, V.cor.zebra) end
+            b.icone = V.Icone(b, 30); b.icone.aro:SetPoint("LEFT", 4, 0)
+            b.l1 = V.Texto(b, "Corpo", V.cor.texto); b.l1:SetPoint("TOPLEFT", b.icone.aro, "TOPRIGHT", 8, -2); b.l1:SetWidth(272)
+            b.l2 = V.Texto(b, "Apoio", V.cor.apoio); b.l2:SetPoint("BOTTOMLEFT", b.icone.aro, "BOTTOMRIGHT", 8, 2); b.l2:SetWidth(272)
+            b.v = {}
+            for k in ipairs(COLS) do b.v[k] = V.Texto(b, "Numero", V.cor.texto, "RIGHT"); b.v[k]:SetPoint("RIGHT", direita(k), 0) end
+            f.linhas[i] = b
+        end
+        f.vazio = V.Texto(f, "Corpo", V.cor.apoio, "CENTER"); f.vazio:SetPoint("CENTER", 0, -40)
+        f:EnableMouseWheel(true)
+        f:SetScript("OnMouseWheel", function(_, d) desde = desde - d * 3; pintarFiscal() end)
+    end
+    function V.AlternarFiscal()
+        if f and f:IsShown() then f:Hide() return end
+        if not f then criarFiscal() end
+        desde = 0
+        f:Show(); pintarFiscal()
+    end
 end

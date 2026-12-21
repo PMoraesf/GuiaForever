@@ -625,6 +625,11 @@ function R.AvisarAltas(lista)
             "de " .. moedas(q.antes) .. " para " .. moedas(q.preco))
     end
     local x = novos[1]
+    -- Caiu um e subiu outro na mesma leitura: a janela mostra a alta, mas a queda fica anotada nos Avisos.
+    for _, q in ipairs(quedas) do
+        local nq = (Din and Din.NomeItem(q.id)) or ("item " .. q.id)
+        R.AnotarAviso(nq .. (R.NoPlural(nq) and " caíram de preço, de " or " caiu de preço, de ") .. moedas(q.antes) .. " para " .. moedas(q.preco), false)
+    end
     local nome = (Din and Din.NomeItem(x.id)) or ("item " .. x.id)
     return mostrarAviso(x.id, true, nome .. (R.NoPlural(nome) and " subiram de preço" or " subiu de preço"),
         "É uma boa hora para vender. Agora custa " .. moedas(x.preco) .. ", e o normal é " .. moedas(x.base) .. "."
@@ -703,6 +708,7 @@ local function combinar(lista)
         if not e.vender and not e.revenda then a.alvo[e.id] = { pague = e.pague, venda = e.venda, t = horaS(), tinha = R.Tenho(e.id) } end
     end
 end
+R.Combinar = combinar
 
 -- As duas frases da linha.
 function R.FraseAcao(e)
@@ -1197,7 +1203,7 @@ function R.ListaRevenda()
         l.fila = e.fila                  -- a venda dividido por saem por dia (Davi, 18/12)
         -- O que voce viu no Leilao aberto (ultimos 30 min) vale mais que a foto do robo (Davi, 18/12: "dizia 36, tinha muito mais").
         local LL = ns.Leilao
-        local aVenda, pelomenos = LL and LL.AVendaAgora and LL.AVendaAgora(e.id)
+        local aVenda, pelomenos; if LL and LL.AVendaAgora then aVenda, pelomenos = LL.AVendaAgora(e.id) end
         if aVenda then
             l.anunciados, l.anuncVisto, l.anuncMais = aVenda, true, pelomenos
             if e.saida then l.fila = e.saida > 0 and math.floor(aVenda / e.saida * 10 + 0.5) / 10 or (aVenda > 0 and 999 or 0) end
@@ -1619,6 +1625,7 @@ local function criarJanelaPrecos()
         f:SetBackdropBorderColor(0.85, 0.68, 0.3, 0.8)
     end
     if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "GuiaForeverPrecos") end
+    if ns.Janela and ns.Janela.PorCima then ns.Janela.PorCima(f) end
     jpTitulo = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     jpTitulo:SetPoint("TOPLEFT", 12, -10)
     jpTitulo:SetText("PREÇOS DO LEILÃO")

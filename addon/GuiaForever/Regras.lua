@@ -84,7 +84,8 @@ function R.Pendentes(e)
             if not est.conhecida then
                 local nivelBase = m.graus[1].nivel
                 if not m.talento and nivelBase <= e.nivel then
-                    if m.outro then
+                    if m.outro and UnitFactionGroup and UnitFactionGroup("player") == "Horde" then      -- so ha os portais da Alianca na lista
+                    elseif m.outro then
                         res.outras[#res.outras + 1] = est.nome
                     elseif nivelBase > okAte then
                         res.novas[#res.novas + 1] = est.nome

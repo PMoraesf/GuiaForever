@@ -19,6 +19,7 @@ local nomesMissao
 function M.NomeMissao(id)
     local t = C_QuestLog and chama(C_QuestLog.GetTitleForQuestID, id)
     if type(t) == "string" and t ~= "" then return t end
+    if C_QuestLog then chama(C_QuestLog.RequestLoadQuestByID, id) end   -- pede o nome em portugues; a segunda passada troca
     if not nomesMissao then
         nomesMissao = {}
         for q, n in (ns.MISSAO_NOME or ""):gmatch("(%d+)=([^;]+)") do nomesMissao[tonumber(q)] = n end
@@ -105,6 +106,10 @@ function M.Melhores()
         corpo[e] = nivelNoCorpo(e)
         if e == 11 or e == 13 then corpo[e] = math.min(corpo[e], nivelNoCorpo(e + 1)) end
     end
+    -- Arma de duas maos ocupa a outra mao: o item de outra mao so vale se passar dela.
+    local arma = GetInventoryItemLink and GetInventoryItemLink("player", 16)
+    local _, _, _, lugarArma = chama(C_Item and C_Item.GetItemInfoInstant, arma)
+    if arma and lugarArma == "INVTYPE_2HWEAPON" then corpo[17] = math.max(corpo[17] or 0, corpo[16] or 0) end
     local melhor = {}
     local function pensar(id, il, rq, origem)
         if rq > nivel + 3 then return end
@@ -244,7 +249,7 @@ function M.PintarEquip()
         local c = lista[inicioEquip + i]
         if c then
             b.espaco:SetText((M.NOME_ESPACO[c.espaco] or ""):upper())
-            b.icone:Item(c.id); b.mouse.itemId = c.id
+            b.icone:Item(c.id); b.mouse.itemId = c.id; b.c = c
             local nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(c.id)
             b.nome:SetText(nome or "...")
             b.onde:SetText(M.Onde(c))
@@ -268,6 +273,7 @@ function M.PintarEquipNomes()
             local nome = ns.Dinheiro and ns.Dinheiro.NomeItem and ns.Dinheiro.NomeItem(b.mouse.itemId)
             if nome then b.nome:SetText(nome) end
             b.icone:Item(b.mouse.itemId)
+            if b.c then b.onde:SetText(M.Onde(b.c)) end
         end
     end
 end
