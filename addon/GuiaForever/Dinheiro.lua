@@ -1178,7 +1178,7 @@ function Din.Revendas(por, menor)
             -- (Davi, 20/12: "ao entrar nele, ele some da Revenda. Totalmente").
             if not e.estado and revendaVistos[id] then
                 e.estado = "semlucro"
-                e.sobra = math.max(sobraAgora, sobraNormal)
+                e.sobra = math.min(sobraAgora, sobraNormal)      -- o mesmo preco que a linha mostra em "vende por"
                 e.lucro = math.floor(e.sobra / custo * 100 + 0.5)
                 e.venda = math.min(agora, g.normal)
             end
@@ -1194,6 +1194,8 @@ function Din.Revendas(por, menor)
     local col = (por == "saida" or por == "sobra" or por == "anunciados" or por == "fila" or por == "lucro") and por or "sobra"
     local outra = col == "sobra" and "lucro" or "sobra"
     table.sort(lista, function(a, b)
+        local ca, cb = a.estado == "semlucro", b.estado == "semlucro"
+        if ca ~= cb then return cb end      -- cinza sempre embaixo, em qualquer coluna (Davi, 21/12)
         -- Verde em cima so na ordem da Sobra (a de abrir). Clicou em outra coluna: vale so ela, em toda a lista
         -- (Davi, 19/12: "cliquei na Fila e o 0,9 nao foi pro topo").
         if col == "sobra" and a.estado ~= b.estado then return ordem[a.estado] < ordem[b.estado] end

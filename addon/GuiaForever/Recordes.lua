@@ -1247,6 +1247,10 @@ function R.ListaRevenda()
             l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
             l.fonte = "Espere. Costuma vender a " .. moedas(e.normal)
             l.dica = "Hoje está a " .. moedas(e.agora) .. " no Leilão e não dá lucro."
+        elseif e.estado == "semlucro" then
+            l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
+            l.fonte = "Não vale a pena agora"
+            l.dica = "O preço do Leilão caiu. Volta a ficar verde quando der lucro de novo."
         else
             l.cor, l.apagado = { 0.6, 0.6, 0.6 }, true
             l.fonte = "Ainda medindo as vendas"

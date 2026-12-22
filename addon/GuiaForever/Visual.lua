@@ -246,7 +246,8 @@ function V.FraseRevenda(e)
         if e.picoHoje then return nome, loja .. "  ·  preço do Leilão subiu hoje" end
         return nome, loja .. "  ·  Leilão abaixo do normal hoje"
     elseif e.estado == "semlucro" then
-        return nome, "sem lucro agora  ·  o preço do Leilão caiu"
+        if (e.sobra or 0) > 0 then return nome, "lucro pequeno agora  ·  vende por " .. V.Ouro(e.venda) .. " cada" end
+        return nome, "prejuízo agora  ·  vende por " .. V.Ouro(e.venda) .. " cada"
     end
     return nome, "o robô ainda conta quantos vendem por dia"
 end
@@ -473,13 +474,24 @@ function V.Largura(a)
     return math.max(LARGURA, w + 12 + 4)
 end
 
+-- Lucro em %: verde so quando sobra dinheiro. Vermelho no prejuizo, cinza no zero e no item sem lucro que vale a pena
+-- (Pablo, 21/12: "lucro de menos 22% em verde").
+function V.Porcento(v, estado)
+    local cor = v < 0 and V.cor.ruim or (v == 0 or estado == "semlucro") and V.cor.cinza or V.cor.fazer
+    return hex(cor) .. v .. "%|r"
+end
 local function textoCelula(col, e)
     local v = e[col.k]
     if col.tipo == "ouro+" then return v and V.Ouro(v, true) or "" end
     if col.tipo == "ouro" then return moedaOu(v) end
-    if col.tipo == "pct" then return v and (hex(V.cor.fazer) .. v .. "%|r") or "" end
+    if col.tipo == "pct" then return v and V.Porcento(v, e.estado) or "" end
     if col.tipo == "num" then return v and tostring(v) or (e.estado == "medindo" and col.k == "saida" and (hex(V.cor.legenda) .. "medindo|r") or "") end
     return ""
+end
+-- Item cinza (sem lucro) mostra um tracinho em Sobra, Lucro e Fila (ideia do Davi, 21/12); os numeros ficam na dica do mouse.
+function V.CelulaLinha(col, e)
+    if e.estado == "semlucro" and (col.k == "sobra" or col.k == "lucro") then return hex(V.cor.cinza) .. "-|r" end
+    return textoCelula(col, e)
 end
 
 -- Dica: o item do jogo, depois cada numero da aba em pares (rotulo e valor), mesmo os das colunas desligadas.
@@ -584,12 +596,13 @@ local function pintarLinha(b, e)
         local cel = celula(b, a, col)
         if col.tipo == "fila" then
             local tipo, palavra = V.FilaDe(e)
-            if palavra and e.fila and e.fila > 0 and e.estado ~= "medindo" then palavra = (e.fila >= 999 and "parado" or tostring(e.fila):gsub("%.", ",")) .. "  " .. palavra end
+            if e.estado == "semlucro" then tipo, palavra = "cinza", "-" end      -- so Saem/dia e A venda seguem com numero (Davi, 21/12)
+            if palavra and e.fila and e.fila > 0 and e.estado ~= "medindo" and e.estado ~= "semlucro" then palavra = (e.fila >= 999 and "parado" or tostring(e.fila):gsub("%.", ",")) .. "  " .. palavra end
             cel:Mostrar(tipo, palavra)
         elseif col.tipo == "mapa" then
             local marcado = ns.Caminho and ns.Caminho.LojaMarcada and ns.Caminho.LojaMarcada() == e.id
             cel.t:SetTexture(marcado and "Interface\\Minimap\\Tracking\\Target" or "Interface\\Minimap\\Tracking\\None")
-        else cel:SetText(textoCelula(col, e)) end
+        else cel:SetText(V.CelulaLinha(col, e)) end
     end
 end
 
@@ -610,6 +623,21 @@ local function pintarCartao(f)
     cart.e = e
 end
 
+-- Ordem da coluna clicada. O item cinza (sem lucro) fica sempre embaixo, em qualquer ordem (Davi, 21/12).
+function V.Ordenar(lista, k, menor)
+    table.sort(lista, function(x1, y1)
+        local c1, c2 = x1.estado == "semlucro", y1.estado == "semlucro"
+        if c1 ~= c2 then return c2 end
+        local x, y = x1[k], y1[k]
+        if x == nil and y == nil then return x1.id < y1.id end
+        if x == nil then return false end
+        if y == nil then return true end
+        if x == y then return x1.id < y1.id end
+        if menor then return x < y end
+        return x > y
+    end)
+end
+
 local function pintar()
     local f = janela
     if not f then return end
@@ -625,15 +653,7 @@ local function pintar()
         for i, x in ipairs(lista) do copia[i] = x end
         lista = copia
         if k == "nome" then for _, x in ipairs(lista) do x.nome = nomeDe(x.id) end end
-        table.sort(lista, function(x1, y1)
-            local x, y = x1[k], y1[k]
-            if x == nil and y == nil then return x1.id < y1.id end
-            if x == nil then return false end
-            if y == nil then return true end
-            if x == y then return x1.id < y1.id end
-            if menor then return x < y end
-            return x > y
-        end)
+        V.Ordenar(lista, k, menor)
     end
     f:SetWidth(V.Largura(a))
     f.icone:SetTexture(a.icone)
