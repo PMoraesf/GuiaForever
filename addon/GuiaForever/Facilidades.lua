@@ -1225,11 +1225,21 @@ function F.ContaParaMissao(unit)
     local d = chama(C_TooltipInfo.GetUnit, unit)
     local linhas = type(d) == "table" and d.lines
     if type(linhas) ~= "table" then return false end
+    -- Em grupo o jogo lista o progresso de cada um, com o nome antes. So conta o seu (Pablo, 21/12: o Rastreador Rocha
+    -- Negra seguia marcado porque faltava para o Davi).
+    local tipos = Enum and Enum.TooltipDataLineType or {}
+    local eu = UnitName and UnitName("player")
+    local meu = true
     for i = 2, #linhas do
         local l = linhas[i]
         local txt = type(l) == "table" and l.leftText
         if txt and not secreto(txt) and type(txt) == "string" then
-            if LINHA_OBJETIVO and l.type == LINHA_OBJETIVO then
+            if tipos.QuestPlayer and l.type == tipos.QuestPlayer then
+                local n = txt:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*([^%-%s]+)")
+                meu = not n or n == eu
+            elseif tipos.QuestTitle and l.type == tipos.QuestTitle then meu = true
+            elseif not meu then -- progresso de um amigo
+            elseif LINHA_OBJETIVO and l.type == LINHA_OBJETIVO then
                 if l.completed == false then return true end
                 local a, b = txt:match("(%d+)/(%d+)")
                 if a and tonumber(a) < tonumber(b) then return true end
