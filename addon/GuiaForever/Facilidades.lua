@@ -1848,41 +1848,107 @@ do
         end
         return "pintar"
     end
-    -- "Davi 3/10  ·  Lara: pronta". nil quando ninguem do grupo tem a missao (ou nenhum usa o Guia).
-    function F.LinhaAmigos(id)
-        if not ligado("missoes_amigos") then return nil end
-        local v, t = V(), {}
-        for _, nome in ipairs(F.NomesDoGrupo()) do
-            local p = F.amigosMissao[nome] and F.amigosMissao[nome][id]
-            if p and p.pronta then t[#t + 1] = nome .. ": " .. v.hex(v.cor.fazer) .. "pronta|r"
-            elseif p then
-                local s, feitos = {}, 0
-                for k, o in ipairs(p) do s[k] = o[1] .. "/" .. o[2]; if o[1] >= o[2] then feitos = feitos + 1 end end
-                t[#t + 1] = nome .. " " .. v.hex(v.cor.texto) .. (#p <= 2 and table.concat(s, ", ") or (feitos .. " de " .. #p)) .. "|r"
+    -- O proprio jogo conta o progresso do grupo (e a dica que aparece no bicho), sem o amigo precisar do Guia. Vale
+    -- primeiro; as mensagens entre os Guias ficam para quando ele nao disser (Pablo, 21/12: "nao ta mostrando").
+    function F.ProgressoJogo(id)
+        local tipos = Enum and Enum.TooltipDataLineType
+        local d = tipos and C_TooltipInfo and pc(C_TooltipInfo.GetQuestPartyProgress, id, true)
+        if secreto(d) or type(d) ~= "table" then return {} end
+        local arg = TooltipUtil and TooltipUtil.SurfaceArgs
+        if arg then pcall(arg, d) end
+        if secreto(d.lines) or type(d.lines) ~= "table" then return {} end
+        local r, p = {}, nil
+        for _, l in ipairs(d.lines) do
+            if secreto(l) or type(l) ~= "table" then return {} end
+            if arg then pcall(arg, l) end
+            local tipo, texto, f, t, fim = l.type, l.leftText, l.numFulfilled, l.numRequired, l.completed
+            if secreto(tipo) or secreto(texto) or secreto(f) or secreto(t) or secreto(fim) then return {} end
+            if tipo == tipos.QuestPlayer then
+                local nome = type(texto) == "string" and texto:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*([^%-%s]+)")
+                p = {}
+                if nome then r[nome] = p end
+            elseif tipo == tipos.QuestObjective and p and type(texto) == "string" and texto ~= QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST then
+                if not (type(f) == "number" and type(t) == "number" and t > 0) then f, t = fim and 1 or 0, 1 end
+                p[#p + 1] = { f, t, (F.PartesObjetivo({ text = (texto:gsub("^[%s%-]+", "")) })) }
             end
         end
-        return #t > 0 and table.concat(t, "  ·  ") or nil
+        for _, q in pairs(r) do
+            local feitos = 0
+            for _, o in ipairs(q) do if o[1] >= o[2] then feitos = feitos + 1 end end
+            if #q > 0 and feitos == #q then q.pronta = true end
+        end
+        return r
     end
-    -- Na dica do mouse: cada amigo, com cada objetivo pelo nome.
+    local function progressoDe(nome, id, jogo)
+        local p = jogo[nome]
+        if p and #p > 0 then return p end
+        return F.amigosMissao[nome] and F.amigosMissao[nome][id]
+    end
+    -- Desenho (Pablo, 21/12): so na dica do mouse, uma barrinha por pessoa em cada objetivo. Na lista ele nao quis
+    -- nem os icones nem uma linha a mais: ela fica limpa.
+    local function classeDe(unit)
+        local c = UnitClass and select(2, chama(UnitClass, unit))
+        if type(c) ~= "string" or secreto(c) then c = nil end
+        local cor = c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c]
+        local atlas = c and "classicon-" .. c:lower()
+        local tem = atlas and C_Texture and chama(C_Texture.GetAtlasInfo, atlas)
+        return cor and { cor.r, cor.g, cor.b } or V().cor.texto, tem and ("|A:" .. atlas .. ":13:13|a ") or ""
+    end
+    local function doObjetivo(p, k, nome)
+        for _, o in ipairs(p) do if o[3] and o[3] == nome then return o end end
+        return not (p[k] and p[k][3]) and p[k] or nil
+    end
+    function F.BarraTexto(feito, total)
+        local v = V()
+        local larg, alt = 60, 7
+        local cheio = math.floor(larg * math.max(0, math.min(1, total > 0 and feito / total or 0)) + 0.5)
+        local function pedaco(l, c)
+            if l < 1 then return "" end
+            return string.format("|TInterface\\Buttons\\WHITE8X8:%d:%d:0:0:8:8:0:8:0:8:%d:%d:%d|t", alt, l, math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
+        end
+        return pedaco(cheio, feito >= total and v.cor.fazer or v.cor.titulo) .. pedaco(larg - cheio, { 0.24, 0.23, 0.21 })
+    end
     function F.DicaAmigos(tt, id)
-        if not noGrupo() or not ligado("missoes_amigos") then return end
-        local v, nomes = V(), F.NomesDoGrupo()
-        if #nomes == 0 then return end
+        local v = V()
+        local nomes = (noGrupo() and ligado("missoes_amigos")) and F.NomesDoGrupo() or {}
+        local jogo = #nomes > 0 and F.ProgressoJogo(id) or {}
+        local r, tx, lg, fz = v.cor.rotulo, v.cor.texto, v.cor.legenda, v.cor.fazer
+        local function pessoa(nome, unit, f, t)
+            local cor, ic = classeDe(unit)
+            local c = f >= t and fz or tx
+            tt:AddDoubleLine("  " .. ic .. nome, F.BarraTexto(f, t) .. "  " .. f .. "/" .. t, cor[1], cor[2], cor[3], c[1], c[2], c[3])
+        end
         local objs = pc(Q().GetQuestObjectives, id) or {}
-        tt:AddLine(" "); tt:AddLine("No grupo", 1, 0.82, 0)
-        for _, nome in ipairs(nomes) do
-            local p = F.amigosMissao[nome] and F.amigosMissao[nome][id]
-            if p and p.pronta then tt:AddDoubleLine(nome, "pronta para entregar", 1, 1, 1, v.cor.fazer[1], v.cor.fazer[2], v.cor.fazer[3])
-            elseif p then
-                tt:AddLine(nome, 1, 1, 1)
-                for k, o in ipairs(p) do
-                    local c = o[1] >= o[2] and v.cor.fazer or v.cor.texto
-                    tt:AddDoubleLine("   " .. (objs[k] and (F.PartesObjetivo(objs[k])) or ("objetivo " .. k)), o[1] .. "/" .. o[2], v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], c[1], c[2], c[3])
+        for k, o in ipairs(objs) do
+            local nome = F.PartesObjetivo(o)
+            local f, t = tonumber(o.numFulfilled) or 0, tonumber(o.numRequired) or 0
+            if t < 1 then t = 1 end
+            if o.finished then f = t end
+            tt:AddLine(" "); tt:AddLine(nome, r[1], r[2], r[3], true)
+            pessoa("Você", "player", f, t)
+            for _, n in ipairs(nomes) do
+                local p = progressoDe(n, id, jogo)
+                local a = p and doObjetivo(p, k, nome)
+                if a then pessoa(n, nomes[n], a[1], a[2]) end
+            end
+        end
+        -- Quem nao entrou nas barras: ja terminou, tem mas o jogo nao disse quanto, ou nao tem.
+        local primeiro = true
+        for _, n in ipairs(nomes) do
+            local p, diz, c = progressoDe(n, id, jogo), nil, lg
+            local entrou = false
+            for k, o in ipairs(objs) do if p and doObjetivo(p, k, (F.PartesObjetivo(o))) then entrou = true end end
+            if not entrou then
+                if p and p.pronta then diz, c = "pronta para entregar", fz
+                else
+                    local tem = Q().IsUnitOnQuest and pc(Q().IsUnitOnQuest, nomes[n], id)
+                    if tem ~= nil and not secreto(tem) then diz = tem and "tem a missão" or "não tem a missão" end
                 end
-            else
-                -- Sem o Guia (ou ainda nao contou): o jogo pelo menos diz se a pessoa tem a missao.
-                local tem = Q().IsUnitOnQuest and pc(Q().IsUnitOnQuest, nomes[nome], id)
-                if tem ~= nil and not secreto(tem) then tt:AddDoubleLine(nome, tem and "tem a missão" or "não tem a missão", 1, 1, 1, v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3]) end
+            end
+            if diz then
+                if primeiro then tt:AddLine(" "); primeiro = false end
+                local cor, ic = classeDe(nomes[n])
+                tt:AddDoubleLine("  " .. ic .. n, diz, cor[1], cor[2], cor[3], c[1], c[2], c[3])
             end
         end
     end
@@ -1955,8 +2021,6 @@ do
             if not m.pronta then
                 for k = 2, #m.objs do local o = m.objs[k]; e[#e + 1] = { tipo = "obj", nome = o.nome, conta = o.conta, feito = o.feito, total = o.total, m = m } end
             end
-            local am = F.LinhaAmigos(m.id)
-            if am then e[#e + 1] = { tipo = "amigos", nome = am, m = m } end
         end
         local function grupo(nome, l, aqui, cinza)
             local f = fechada(nome)
@@ -1968,7 +2032,7 @@ do
         return e
     end
 
-    local ALT = { secao = 24, zona = 26, missao = 36, obj = 16, amigos = 17 }
+    local ALT = { secao = 24, zona = 26, missao = 36, obj = 16 }
     -- Numero do objetivo: branco no comeco, dourado andando, verde quase pronto.
     local function corConta(feito, total)
         local v = V()
@@ -2057,16 +2121,14 @@ do
         local v = V()
         GameTooltip:SetOwner(b, "ANCHOR_LEFT")
         GameTooltip:SetText(m.nome, 1, 0.82, 0)
-        GameTooltip:AddDoubleLine("Nível", tostring(m.nivel), v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], 1, 1, 1)
-        GameTooltip:AddDoubleLine("Dificuldade", m.palavra, v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], m.cor[1], m.cor[2], m.cor[3])
-        if m.tag then GameTooltip:AddDoubleLine("Tipo", m.tag, v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], 1, 1, 1) end
+        GameTooltip:AddLine("Nível " .. m.nivel .. "  ·  " .. v.hex(m.cor) .. m.palavra .. "|r" .. (m.tag and ("  ·  " .. m.tag) or ""), v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3])
         if m.estado == "cinza" then GameTooltip:AddLine("Esta missão já não dá experiência. Vale entregar só se a recompensa servir.", 0.7, 0.7, 0.7, true) end
         if m.texto then GameTooltip:AddLine(" "); GameTooltip:AddLine(m.texto, 0.85, 0.83, 0.78, true) end
         pcall(F.DicaAmigos, GameTooltip, m.id)
         GameTooltip:AddLine(" ")
         if F.seguindo == m.id then GameTooltip:AddLine("Você está seguindo esta missão. Clique de novo para parar.", 0.82, 0.66, 0.33)
-        else GameTooltip:AddLine("Clique: seguir esta missão (caminho até " .. (m.pronta and "quem recebe" or "o objetivo") .. ")", v.cor.caminho[1], v.cor.caminho[2], v.cor.caminho[3]) end
-        GameTooltip:AddLine("Botão direito: compartilhar, seguir ou abrir no diário", v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3])
+        else GameTooltip:AddLine("Clique: caminho até " .. (m.pronta and "quem recebe" or "o objetivo"), v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3]) end
+        GameTooltip:AddLine("Botão direito: compartilhar e outras opções", v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3])
         GameTooltip:Show()
     end
 
@@ -2169,7 +2231,6 @@ do
             b.sub:ClearAllPoints(); b.sub:SetPoint("BOTTOMLEFT", 22, 4); b.sub:SetPoint("RIGHT", b.dir2, "LEFT", -8, 0)
             b.sub:SetText(fazer); b.sub:Show()
         else
-            if e.tipo == "amigos" then e.conta = "" end
             fonte(b.dir, "Apoio", corConta(e.feito, e.total)); b.dir:SetPoint("RIGHT", (e.m and e.m.item) and -34 or -4, 0); b.dir:SetText(e.conta or "")
             fonte(b.esq, "Apoio", v.cor.apoio)
             b.esq:SetPoint("LEFT", 22, 0); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
@@ -2258,6 +2319,8 @@ do
 
     function F.PintarMissoes(soRolar)
         if not ligado("missoes_lista") then if janela then janela:Hide() end return end
+        -- A do jogo sai ANTES de a nossa aparecer (Pablo, 21/12: as duas ficavam juntas nos 3 primeiros segundos do /reload).
+        if not soRolar and F.ArrumarListasDoJogo then pcall(F.ArrumarListasDoJogo) end
         if not janela then criar() end
         if not janela then return end
         if not soRolar then entradas = F.EntradasMissoes(F.MissoesAgora()) end
@@ -2356,13 +2419,22 @@ do
     F._EsconderItensMissao = esconderItens
 
     -- A lista do jogo e a do Questie somem enquanto a nossa estiver ligada; desligada, voltam.
-    local engatado = {}
+    local engatado, apagada = {}, {}
     local function sumir(f)
         if not f or engatado[f] then return end
         engatado[f] = true
+        -- Em combate o jogo nao deixa esconder a janela, e a outra lista ficava por baixo da nossa (Pablo, 21/12). Deixar
+        -- transparente ele deixa sempre; e se ela tentar voltar a aparecer, continua transparente.
         f:HookScript("OnShow", function(self)
-            if ligado("missoes_lista") and not (InCombatLockdown and InCombatLockdown()) then self:Hide() end
+            if not ligado("missoes_lista") then return end
+            self:SetAlpha(0)
+            if not (InCombatLockdown and InCombatLockdown()) then self:Hide() end
         end)
+        if hooksecurefunc and f.SetAlpha then
+            pcall(hooksecurefunc, f, "SetAlpha", function(self, a)
+                if not secreto(a) and a ~= 0 and ligado("missoes_lista") then self:SetAlpha(0) end
+            end)
+        end
     end
     function F.ArrumarListasDoJogo()
         local liga = ligado("missoes_lista")
@@ -2370,6 +2442,10 @@ do
             local f = _G[nome]
             if f and f.Hide then
                 sumir(f)
+                if f.SetAlpha then
+                    if liga then pcall(f.SetAlpha, f, 0) elseif apagada[f] then pcall(f.SetAlpha, f, 1) end
+                    apagada[f] = liga or nil
+                end
                 if not (InCombatLockdown and InCombatLockdown()) then
                     if liga then pcall(f.Hide, f) elseif nome == "ObjectiveTrackerFrame" then pcall(f.Show, f) end
                 end
@@ -2390,6 +2466,7 @@ do
     local pendente = false
     ev:SetScript("OnEvent", function(_, evento)
         if evento == "PLAYER_ENTERING_WORLD" or evento == "PLAYER_REGEN_ENABLED" then
+            pcall(F.ArrumarListasDoJogo)
             C_Timer.After(evento == "PLAYER_ENTERING_WORLD" and 3 or 0.5, function() pcall(F.ArrumarListasDoJogo) end)
         end
         -- Escolheu outra missao no mapa: a que voce seguia pela nossa lista larga o lugar.
@@ -2407,7 +2484,9 @@ do
     -- A distancia muda andando: refaz a ordem a cada 5 s com a lista na tela.
     if C_Timer and C_Timer.NewTicker then
         -- A lista nao fecha: se algo a escondeu (o Esc da versao antiga, outro addon), ela volta sozinha.
-        C_Timer.NewTicker(5, function() if ligado("missoes_lista") then pcall(F.PintarMissoes) end end)
+        C_Timer.NewTicker(5, function()
+            if ligado("missoes_lista") then pcall(F.PintarMissoes) end
+        end)
     end
 end
 
