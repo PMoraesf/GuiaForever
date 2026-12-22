@@ -2996,6 +2996,11 @@ local function itensDoCaderno()
     return lista, aberto
 end
 
+-- O seu anuncio de um item, mesmo com o Leilao fechado: { cada, qtd, vendidos } ou nil.
+function L.AnuncioDe(id)
+    for _, x in ipairs((itensDoCaderno())) do if x.id == id then return x end end
+end
+
 function L.ContarBaratos()
     local n = 0
     for _, x in ipairs((itensDoCaderno())) do

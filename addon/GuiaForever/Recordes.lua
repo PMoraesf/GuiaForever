@@ -366,6 +366,23 @@ function R.Historico(fora)
     return t
 end
 
+-- As altas que passaram (ate 24 h), para a aba Em alta: continuam na lista, em cinza, dizendo o que aconteceu
+-- (Davi, 21/12: anunciou a Carne de Javali e ela sumiu; ele quer saber que ja colocou no Leilao).
+function R.AltasPassadas(lista)
+    pcall(R.AnotarHistorico, lista)
+    local fora, t = {}, {}
+    for _, x in ipairs(lista or {}) do fora[x.id] = true end
+    local Din, L = ns.Dinheiro, ns.Leilao
+    local tab = Din and Din.PrecosProprios and Din.PrecosProprios() or {}
+    for _, h in ipairs(R.Historico(fora)) do
+        local x = tab[h.id]
+        local ok, a = pcall(function() return L and L.AnuncioDe and L.AnuncioDe(h.id) end)
+        t[#t + 1] = { id = h.id, estado = "passou", preco = R.PrecoNovo(h.id, x and x[1]), base = h.base, n = x and x[2], tem = R.Tenho(h.id),
+            pico = h.preco, visto = h.t, anuncio = ok and type(a) == "table" and a or nil }
+    end
+    return t
+end
+
 local function haQuanto(t)
     local min = math.max(0, math.floor((((GetServerTime and GetServerTime()) or 0) - (t or 0)) / 60))
     if min < 60 then return "há " .. min .. " min" end

@@ -253,6 +253,21 @@ function V.FraseRevenda(e)
 end
 
 
+-- Linha cinza que nao pede acao agora: sem lucro (Revenda) ou alta que passou (Em alta).
+function V.Cinza(e) return e.estado == "semlucro" or e.estado == "passou" end
+
+function V.FrasePassou(e)
+    local a = e.anuncio
+    if a and (a.qtd or 0) > 0 then
+        return "no Leilão: " .. a.qtd .. " anunciado" .. (a.qtd == 1 and "" or "s") .. (a.cada and (" a " .. V.Ouro(a.cada) .. (a.qtd == 1 and "" or " cada")) or "")
+    elseif a and (a.vendidos or 0) > 0 then
+        return "vendeu " .. a.vendidos .. "  ·  o ouro chega pelo correio"
+    elseif (e.tem or 0) > 0 then
+        return "a alta passou  ·  chegou a " .. V.Ouro(e.pico or 0)
+    end
+    return "você não tem mais  ·  chegou a " .. V.Ouro(e.pico or 0)
+end
+
 function V.FilaDe(e)
     if e.estado == "medindo" then return "cinza", "medindo" end
     local f = e.fila
@@ -429,19 +444,24 @@ local ABAS = {
                 e.recebe = math.floor((e.preco or 0) * (e.tem or 0) * 0.95)
                 e.subiu = (e.base and e.base > 0) and math.floor((e.preco / e.base - 1) * 100 + 0.5) or nil
             end
+            local okP, antes = pcall(function() return R.AltasPassadas(t) end)
+            if okP then for _, e in ipairs(antes) do t[#t + 1] = e end end
             return t
         end,
         frase = function(e)
+            if e.estado == "passou" then return nomeDe(e.id), V.FrasePassou(e) end
             return "Venda " .. (e.tem or 0) .. " " .. nomeDe(e.id), "subiu " .. (e.subiu or 0) .. "%  ·  normal " .. V.Ouro(e.base or 0) .. ", agora " .. V.Ouro(e.preco or 0)
         end,
-        cartao = function(l)
+        cartao = function(todos)
+            local l = {}
+            for _, e in ipairs(todos) do if e.estado ~= "passou" then l[#l + 1] = e end end
             if #l == 0 then return nil, "Nada em alta agora. Eu aviso quando algum material seu subir." end
             local total = 0
             for _, e in ipairs(l) do total = total + (e.recebe or 0) end
             return l[1], "Boa hora para vender" .. (#l > 1 and (": " .. #l .. " materiais seus subiram") or (": " .. nomeDe(l[1].id))), "vendendo tudo", V.Ouro(total, true)
         end,
         vazio = "Nada seu está em alta agora.\nEu aviso quando algum material seu subir.",
-        rodape = "materiais que você já tem, com preço acima do normal",
+        rodape = "em cinza: o que esteve em alta nas últimas 24 horas",
     },
 }
 local ESPACO = 16          -- entre colunas (o guia pede 12 no minimo)
@@ -490,7 +510,7 @@ local function textoCelula(col, e)
 end
 -- Item cinza (sem lucro) mostra um tracinho em Sobra, Lucro e Fila (ideia do Davi, 21/12); os numeros ficam na dica do mouse.
 function V.CelulaLinha(col, e)
-    if e.estado == "semlucro" and (col.k == "sobra" or col.k == "lucro") then return hex(V.cor.cinza) .. "-|r" end
+    if V.Cinza(e) and (col.k == "sobra" or col.k == "lucro" or col.k == "recebe" or col.k == "subiu") then return hex(V.cor.cinza) .. "-|r" end
     return textoCelula(col, e)
 end
 
@@ -589,9 +609,9 @@ local function pintarLinha(b, e)
     b.icone:Item(e.id)
     local l1, l2 = a.frase(e)
     b.l1:SetText(l1); b.l2:SetText(l2)
-    local c1 = e.estado == "semlucro" and V.cor.cinza or V.cor.texto
+    local c1 = V.Cinza(e) and V.cor.cinza or V.cor.texto
     b.l1:SetTextColor(c1[1], c1[2], c1[3])
-    b.icone.ic:SetDesaturated(e.estado == "semlucro")
+    b.icone.ic:SetDesaturated(V.Cinza(e))
     for _, col in ipairs(colunasLigadas(a)) do
         local cel = celula(b, a, col)
         if col.tipo == "fila" then
@@ -626,7 +646,7 @@ end
 -- Ordem da coluna clicada. O item cinza (sem lucro) fica sempre embaixo, em qualquer ordem (Davi, 21/12).
 function V.Ordenar(lista, k, menor)
     table.sort(lista, function(x1, y1)
-        local c1, c2 = x1.estado == "semlucro", y1.estado == "semlucro"
+        local c1, c2 = V.Cinza(x1), V.Cinza(y1)
         if c1 ~= c2 then return c2 end
         local x, y = x1[k], y1[k]
         if x == nil and y == nil then return x1.id < y1.id end
