@@ -254,7 +254,7 @@ end
 
 
 -- Linha cinza que nao pede acao agora: sem lucro (Revenda) ou alta que passou (Em alta).
-function V.Cinza(e) return e.estado == "semlucro" or e.estado == "passou" end
+function V.Cinza(e) return e.estado == "semlucro" or e.estado == "passou" or e.estado == "semresposta" end
 
 -- Anunciado ou vendido: Recebe e Subiu saem do SEU anuncio (Davi, 21/12: "quanto eu coloquei e quanto eu lucraria").
 function V.ContaDoAnuncio(e)
@@ -405,10 +405,20 @@ local ABAS = {
             return ok and type(t) == "table" and t or {}
         end,
         frase = function(e)
-            return nomeDe(e.id), "custa " .. V.Ouro(e.menor, nil, true) .. "  ·  NPC paga " .. V.Ouro(e.npc, nil, true)
+            if e.estado == "semresposta" then return nomeDe(e.id), "o Leilão não confirmou, pode ter sido comprado" end
+            -- "custa" so quando o Guia acabou de ver no Leilao; senao "custava" (o preco e o da ultima leitura).
+            return nomeDe(e.id), (e.agora and "custa " or "custava ") .. V.Ouro(e.menor, nil, true) .. "  ·  NPC paga " .. V.Ouro(e.npc, nil, true)
         end,
         cartao = function(l)
-            local e = l[1]
+            -- Com o Leilao aberto, so indica compra que o Guia acabou de ver la (Pablo, 21/12).
+            local e, aberto, esperando = nil, leilaoAberto(), false
+            for _, x in ipairs(l) do
+                if x.estado ~= "semresposta" then
+                    if x.agora or not aberto then e = x break end
+                    esperando = true
+                end
+            end
+            if not e and esperando then return nil, "Conferindo os preços no Leilão, um por um..." end
             if not e then
                 local L = ns.Leilao
                 local _, quando = abaixoInfo()
@@ -435,7 +445,11 @@ local ABAS = {
             local min = math.max(0, math.floor((agora - t) / 60))
             local ha = min < 1 and "agora" or min < 60 and ("há " .. min .. " min") or ("há " .. math.floor(min / 60) .. " h")
             local eu = UnitName and UnitName("player")
-            return "lido " .. ha .. (de and de ~= eu and (" por " .. de) or "") .. (leilaoAberto() and "  ·  clique para ver no Leilão" or "")
+            local texto = "lista lida " .. ha .. (de and de ~= eu and (" por " .. de) or "")
+            if not leilaoAberto() then return texto end
+            local n, falta = 0, L.EsperaTudo and L.EsperaTudo() or 0
+            for _, e in ipairs(lista) do if e.agora then n = n + 1 end end
+            return n .. (n == 1 and " conferido agora" or " conferidos agora") .. "  ·  " .. texto .. (falta > 0 and (", outra em " .. math.ceil(falta / 60) .. " min") or "")
         end,
     },
     {   chave = "alta", nome = "Em alta", icone = "Interface\\Icons\\Spell_ChargePositive",
@@ -912,7 +926,7 @@ function V.AbrirExemplo(qual)
                     local okA, l = pcall(L.AbaixoNPC)
                     if okA and type(l) == "table" then
                         local sinal = {}
-                        for k = 1, math.min(#l, 30) do local x = l[k]; sinal[k] = x.id .. ":" .. x.menor .. ":" .. tostring(x.qtd) .. ":" .. tostring(x.abaixo) end
+                        for k = 1, math.min(#l, 30) do local x = l[k]; sinal[k] = x.id .. ":" .. x.menor .. ":" .. tostring(x.qtd) .. ":" .. tostring(x.abaixo) .. ":" .. tostring(x.agora) .. tostring(x.estado) end
                         sinal = table.concat(sinal, ";")
                         if f.sinalAbaixo and f.sinalAbaixo ~= sinal then pcall(pintar) end
                         f.sinalAbaixo = sinal

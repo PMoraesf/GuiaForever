@@ -903,6 +903,8 @@ local function terminarPesquisa(viu)
     if not viu then
         -- Sem resposta: tenta de novo mais tarde (ate 3 vezes). Nunca anuncia sem ver o Leilao.
         tentativas[p.item.id] = (tentativas[p.item.id] or 0) + 1
+        L.calado = L.calado or {}
+        L.calado[p.item.id] = GetServerTime and GetServerTime() or 0      -- a aba abaixo do NPC nao garante preco sem resposta
         -- Falhou com o Leilao normal (sem a lista inteira chegando): na segunda vez, o item fica guardado como "nao
         -- responde" (1 dia; 7 na pesquisa de fundo) e sai das proximas filas. Antes cada um custava 3 s x 3 a cada vez
         -- que o Leilao abria, e a fila nunca acabava (Pablo, 20/12).
@@ -917,6 +919,7 @@ local function terminarPesquisa(viu)
     end
     tentativas[p.item.id] = nil
     L.Respondeu(p.item.id)
+    if L.calado then L.calado[p.item.id] = nil end
     if C_Timer then C_Timer.After(0.2, function() if L.AvisarLucro then pcall(L.AvisarLucro) end end) end
     local menor, meu = menorDeAgora(p)
     vivo[p.item.id] = { preco = menor, meu = meu, outros = menorDosOutros(p), faixas = faixasDe(p), quando = GetTime(), respondeu = true }
@@ -3443,6 +3446,19 @@ end
 -- se o numero de anuncios mudou.
 local ultimoTotalLido
 function L.EsquecerLeitura() ultimoTotalLido = nil end
+-- Pediu o Leilao inteiro ha menos de 15 min e nunca leu a resposta (um /reload no meio perde a leitura; Pablo, 21/12:
+-- "por que esta lido ha 24 minutos?"). Se a lista ainda estiver no jogo, aproveita em vez de esperar outra vez.
+function L.PedidoSemLeitura()
+    local db = type(MagoGuiaDB) == "table" and MagoGuiaDB or {}
+    local v, agoraS = db.varredura, GetServerTime and GetServerTime() or 0
+    return db.tudoPedido and agoraS - db.tudoPedido < VARREDURA_CADA and not (v and (v.tempo or 0) >= db.tudoPedido) and true or false
+end
+function L.RetomarTudo()
+    if lendoTudo or L.quandoPediuTudo or not L.PedidoSemLeitura() or not C_AuctionHouse then return end
+    local okN, n = pcall(C_AuctionHouse.GetNumReplicateItems)
+    diag("tudo-retomar", okN and tostring(n) or "?")
+    if okN and type(n) == "number" and n > 0 then L.LerTudo() end
+end
 function L.LerTudo()
     local ah = C_AuctionHouse
     if lendoTudo or not ah or not ah.GetNumReplicateItems then return end
@@ -3452,6 +3468,10 @@ function L.LerTudo()
     -- Lista pela metade (o jogo manda aos pedacos e as vezes para uns segundos): nao vale como leitura inteira.
     local db = type(MagoGuiaDB) == "table" and MagoGuiaDB or {}
     if L.quandoPediuTudo and GetTime() - L.quandoPediuTudo < 100 and type(db.tudoTotal) == "number" and total < db.tudoTotal * 0.6 then
+        diag("tudo-pela-metade", total, db.tudoTotal) return
+    end
+    -- Depois de um /reload o Guia nao lembra a hora do pedido nesta sessao: vale a hora guardada em disco.
+    if not L.quandoPediuTudo and L.PedidoSemLeitura() and type(db.tudoTotal) == "number" and total < db.tudoTotal * 0.6 then
         diag("tudo-pela-metade", total, db.tudoTotal) return
     end
     if total == ultimoTotalLido then aguardandoTudo = false; L.LiberarDoTudo() return end
@@ -3637,7 +3657,20 @@ function L.ConferirAbaixoNPC(idade)
     local ids = {}
     -- Reconferindo sem parar, so os 8 que aparecem na tela: o jogo deixa ~1 pesquisa por segundo, e 20 a cada 20 s
     -- tomavam o Leilao inteiro (o resto da fila nunca andava). Na primeira vez, os 20 de mais lucro.
-    for k = 1, math.min(idade and 8 or 20, #lista) do ids[#ids + 1] = lista[k].id end
+    -- O item que nao respondeu fica de fora (gastava a vez dos outros). Os 8 do topo se renovam; sobrando vaga, vai
+    -- conferindo os de baixo que ainda nao foram vistos nesta visita (Pablo, 21/12: "nao consigo ter confianca").
+    local sem = type(MagoGuiaDB) == "table" and MagoGuiaDB.semMercado
+    local quando = select(2, L.AbaixoNPC()) or 0
+    local pos, cabem = 0, idade and 8 or 20
+    for _, e in ipairs(lista) do
+        if #ids >= cabem then break end
+        if e.estado ~= "semresposta" then
+            pos = pos + 1
+            if sem and sem[e.id] and sem[e.id] < quando then sem[e.id] = nil; tentativas[e.id] = nil end     -- a lista nova viu o item: tenta outra vez
+            local v = vivo[e.id]
+            if not (v and v.respondeu) or (pos <= 8 and GetTime() - (v.quando or 0) > (idade or 0)) then ids[#ids + 1] = e.id end
+        end
+    end
     if #ids > 0 then L.PesquisarIds(ids, idade) end
 end
 
@@ -3680,10 +3713,14 @@ function L.AbaixoNPC()
         if menor and npc and lucro and lucro > 0 then
             r[#r + 1] = { id = id, abaixo = n, qtd = qtd, menor = menor, npc = npc, pague = npc - 1, sobra = npc - menor,
                 lucro = lucro, agora = vivoAgora }
+            -- O Guia perguntou depois desta lista e o Leilao nao respondeu: pode ter sido comprado. Vai para o fim, em cinza.
+            local sem = MagoGuiaDB.semMercado and MagoGuiaDB.semMercado[id] or 0
+            if not vivoAgora and math.max(sem, L.calado and L.calado[id] or 0) > (a.t or 0) then r[#r].estado = "semresposta" end
         end
     end
     -- Ordem: lucro por peca (Davi, 20/12), depois o total.
     table.sort(r, function(p, q)
+        if (p.estado == nil) ~= (q.estado == nil) then return p.estado == nil end
         if p.sobra ~= q.sobra then return p.sobra > q.sobra end
         if p.lucro ~= q.lucro then return p.lucro > q.lucro end
         return p.id < q.id
@@ -3699,7 +3736,9 @@ function L.EsperaTudo()
     local db = type(MagoGuiaDB) == "table" and MagoGuiaDB or {}
     if db.tudoPedido then falta = math.max(falta, ESPERA_TUDO - (agoraS - db.tudoPedido)) end
     local v = db.varredura
-    if v and v.tempo then falta = math.max(falta, VARREDURA_CADA - (agoraS - v.tempo)) end
+    -- Leitura do meu proprio pedido: ja conta a partir do pedido (contar de novo a partir do fim atrasava uns 2 min).
+    local doPedido = v and v.tempo and db.tudoPedido and v.tempo >= db.tudoPedido and v.tempo - db.tudoPedido < 300
+    if v and v.tempo and not doPedido then falta = math.max(falta, VARREDURA_CADA - (agoraS - v.tempo)) end
     -- O Naowh, se estiver instalado, gasta a mesma vez: respeita a espera dele.
     local N = _G.NaowhForever
     if type(N) == "table" and type(N.AuctionScanWait) == "function" then
@@ -3757,7 +3796,14 @@ function L.PedirTudo(origem)
         if (not pronto or pesquisa) and tentativas < 10 and C_Timer then C_Timer.After(1, pedir) return end
         -- Item no espaco de anunciar: nao pede o Leilao inteiro agora (Pablo, 20/12: o jogo deu erro no Criar Leilao
         -- do Temperos Suaves enquanto o Guia lia o Leilao inteiro). Tenta de novo quando a pessoa terminar.
-        if telaOcupada() then esperandoTudo, aguardandoTudo = false, false return end
+        if telaOcupada() then
+            esperandoTudo, aguardandoTudo = false, false
+            if C_Timer and not L.tudoMarcado then
+                L.tudoMarcado = true
+                C_Timer.After(15, function() L.tudoMarcado = nil; pcall(L.PedirTudo, "espera") end)
+            end
+            return
+        end
         if not leilaoAberto() then esperandoTudo, aguardandoTudo = false, false return end
         L.SegurarParaTudo()   -- a fila do Guia fica quieta enquanto o jogo prepara o Leilao inteiro (e so ate ler)
         MagoGuiaDB = MagoGuiaDB or {}
@@ -3924,6 +3970,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, ...)
         if C_Timer then C_Timer.After(4, function() pcall(L.ConferirAbaixoNPC) end) end
         -- Leilao inteiro: pede uma vez, 3 s depois de abrir (o clique da pessoa tambem pede; vale o primeiro).
         L.abriuEm = GetTime()
+        if C_Timer then C_Timer.After(2, function() pcall(L.RetomarTudo) end) end
         if C_Timer then C_Timer.After(3, function() pcall(L.PedirTudo, "abriu") end) end
         if C_Timer then C_Timer.After(45, function() pcall(L.ProcurarLucro) end) end
         if not ns.Ligado("mercado_auto") then return end
