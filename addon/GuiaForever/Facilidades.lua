@@ -1768,6 +1768,161 @@ do
         MagoGuiaDB.missoesFechadas[z] = not fechada(z)
     end
 
+    -- Quanto cada amigo do grupo ja fez de cada missao (Pablo, 21/12: "antes mostrava, no Questie"). Os Guias contam uns
+    -- aos outros: "P;id=3/10,0/8;id=ok;id=x" (ok = pronta, x = largou ou entregou); "Z" no lugar do P = comeca do zero;
+    -- "?" = cheguei agora, me contem. So em grupo de ate 5.
+    F.PREFIXO_MISSAO = "GuiaMissao"
+    F.amigosMissao = {}
+    local mandado = {}
+    local function noGrupo() return type(IsInGroup) == "function" and chama(IsInGroup) and not chama(IsInRaid) and true or false end
+    function F.NomesDoGrupo()
+        local t = {}
+        for k = 1, 4 do
+            local n = UnitName and chama(UnitName, "party" .. k)
+            -- Aqui o personagem tem sobrenome: a mensagem chega como "Maglaive Larry", o UnitName da so "Maglaive".
+            n = type(n) == "string" and not secreto(n) and n:match("^([^%-%s]+)") or nil
+            if n then t[#t + 1] = n; t[n] = "party" .. k end
+        end
+        return t
+    end
+    function F.MeuProgresso()
+        local QL, r = Q(), {}
+        if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return r end
+        for i = 1, pc(QL.GetNumQuestLogEntries) or 0 do
+            local info = pc(QL.GetInfo, i)
+            local id = type(info) == "table" and not info.isHeader and not info.isHidden and info.questID
+            if id and id > 0 then
+                if pc(QL.ReadyForTurnIn, id) == true or pc(QL.IsComplete, id) == true then r[id] = "ok"
+                else
+                    local p = {}
+                    for _, o in ipairs(pc(QL.GetQuestObjectives, id) or {}) do
+                        local f, t = tonumber(o.numFulfilled) or 0, tonumber(o.numRequired) or 0
+                        if t < 1 then t = 1 end
+                        if o.finished then f = t end
+                        p[#p + 1] = f .. "/" .. t
+                    end
+                    r[id] = #p > 0 and table.concat(p, ",") or "0/1"
+                end
+            end
+        end
+        return r
+    end
+    -- So o que mudou desde a ultima vez; com `tudo`, a lista inteira. Pedacos de ate 230 letras, um a cada meio segundo.
+    function F.ContarMissoes(tudo)
+        if not noGrupo() or not ligado("missoes_amigos") or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return 0 end
+        local agora, partes = F.MeuProgresso(), {}
+        if tudo then mandado = {} end
+        for id, s in pairs(agora) do if mandado[id] ~= s then partes[#partes + 1] = id .. "=" .. s end end
+        for id in pairs(mandado) do if not agora[id] then partes[#partes + 1] = id .. "=x" end end
+        mandado = agora
+        local msgs, m = {}, nil
+        for _, p in ipairs(partes) do
+            if not m then m = ((tudo and #msgs == 0) and "Z;" or "P;") .. p
+            elseif #m + #p > 229 then msgs[#msgs + 1] = m; m = "P;" .. p
+            else m = m .. ";" .. p end
+        end
+        if m then msgs[#msgs + 1] = m elseif tudo then msgs[1] = "Z;" end
+        for k, texto in ipairs(msgs) do
+            local function ir() if noGrupo() then pcall(C_ChatInfo.SendAddonMessage, F.PREFIXO_MISSAO, texto, "PARTY") end end
+            if k == 1 or not C_Timer then ir() else C_Timer.After((k - 1) * 0.5, ir) end
+        end
+        return #msgs
+    end
+    function F.OuvirMissoes(prefixo, msg, canal, remetente)
+        if secreto(prefixo) or secreto(msg) or secreto(remetente) or prefixo ~= F.PREFIXO_MISSAO or type(msg) ~= "string" or canal ~= "PARTY" then return end
+        local de = type(remetente) == "string" and remetente:match("^([^%-%s]+)")
+        if not de or de == UnitName("player") then return end
+        if msg == "?" then return "contar" end
+        local tipo, resto = msg:match("^([ZP]);(.*)$")
+        if not tipo then return end
+        if tipo == "Z" or not F.amigosMissao[de] then F.amigosMissao[de] = {} end
+        for id, s in resto:gmatch("(%d+)=([%d/,okx]+)") do
+            id = tonumber(id)
+            if s == "x" then F.amigosMissao[de][id] = nil
+            elseif s == "ok" then F.amigosMissao[de][id] = { pronta = true }
+            else
+                local l = {}
+                for f, t in s:gmatch("(%d+)/(%d+)") do l[#l + 1] = { tonumber(f), tonumber(t) } end
+                if #l > 0 then F.amigosMissao[de][id] = l end
+            end
+        end
+        return "pintar"
+    end
+    -- "Davi 3/10  ·  Lara: pronta". nil quando ninguem do grupo tem a missao (ou nenhum usa o Guia).
+    function F.LinhaAmigos(id)
+        if not ligado("missoes_amigos") then return nil end
+        local v, t = V(), {}
+        for _, nome in ipairs(F.NomesDoGrupo()) do
+            local p = F.amigosMissao[nome] and F.amigosMissao[nome][id]
+            if p and p.pronta then t[#t + 1] = nome .. ": " .. v.hex(v.cor.fazer) .. "pronta|r"
+            elseif p then
+                local s, feitos = {}, 0
+                for k, o in ipairs(p) do s[k] = o[1] .. "/" .. o[2]; if o[1] >= o[2] then feitos = feitos + 1 end end
+                t[#t + 1] = nome .. " " .. v.hex(v.cor.texto) .. (#p <= 2 and table.concat(s, ", ") or (feitos .. " de " .. #p)) .. "|r"
+            end
+        end
+        return #t > 0 and table.concat(t, "  ·  ") or nil
+    end
+    -- Na dica do mouse: cada amigo, com cada objetivo pelo nome.
+    function F.DicaAmigos(tt, id)
+        if not noGrupo() or not ligado("missoes_amigos") then return end
+        local v, nomes = V(), F.NomesDoGrupo()
+        if #nomes == 0 then return end
+        local objs = pc(Q().GetQuestObjectives, id) or {}
+        tt:AddLine(" "); tt:AddLine("No grupo", 1, 0.82, 0)
+        for _, nome in ipairs(nomes) do
+            local p = F.amigosMissao[nome] and F.amigosMissao[nome][id]
+            if p and p.pronta then tt:AddDoubleLine(nome, "pronta para entregar", 1, 1, 1, v.cor.fazer[1], v.cor.fazer[2], v.cor.fazer[3])
+            elseif p then
+                tt:AddLine(nome, 1, 1, 1)
+                for k, o in ipairs(p) do
+                    local c = o[1] >= o[2] and v.cor.fazer or v.cor.texto
+                    tt:AddDoubleLine("   " .. (objs[k] and (F.PartesObjetivo(objs[k])) or ("objetivo " .. k)), o[1] .. "/" .. o[2], v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], c[1], c[2], c[3])
+                end
+            else
+                -- Sem o Guia (ou ainda nao contou): o jogo pelo menos diz se a pessoa tem a missao.
+                local tem = Q().IsUnitOnQuest and pc(Q().IsUnitOnQuest, nomes[nome], id)
+                if tem ~= nil and not secreto(tem) then tt:AddDoubleLine(nome, tem and "tem a missão" or "não tem a missão", 1, 1, 1, v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3]) end
+            end
+        end
+    end
+    do
+        local ouvido, esperaM, esperaT, grupoAntes = CreateFrame("Frame"), false, false, ""
+        if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, F.PREFIXO_MISSAO) end
+        for _, nome in ipairs({ "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE" }) do pcall(ouvido.RegisterEvent, ouvido, nome) end
+        local function contarTudo(seg)
+            if esperaT or not C_Timer then return end
+            esperaT = true
+            C_Timer.After(seg + math.random() * 2, function() esperaT = false; pcall(F.ContarMissoes, true) end)
+        end
+        ouvido:SetScript("OnEvent", function(_, evento, ...)
+            if evento == "CHAT_MSG_ADDON" then
+                local ok, faz = pcall(F.OuvirMissoes, ...)
+                if ok and faz == "contar" then contarTudo(0.5)
+                elseif ok and faz == "pintar" and C_Timer and not F._pintarAmigos then
+                    F._pintarAmigos = true
+                    C_Timer.After(0.5, function() F._pintarAmigos = nil; if ligado("missoes_lista") then pcall(F.PintarMissoes) end end)
+                end
+            elseif evento == "QUEST_LOG_UPDATE" then
+                if esperaM or not C_Timer or not noGrupo() then return end
+                esperaM = true
+                C_Timer.After(1.5, function() esperaM = false; if not esperaT then pcall(F.ContarMissoes) end end)
+            elseif evento == "PLAYER_ENTERING_WORLD" then
+                if C_Timer then C_Timer.After(6, function()
+                    if noGrupo() and ligado("missoes_amigos") and C_ChatInfo then pcall(C_ChatInfo.SendAddonMessage, F.PREFIXO_MISSAO, "?", "PARTY"); contarTudo(0) end
+                end) end
+            else
+                local nomes = F.NomesDoGrupo()
+                for nome in pairs(F.amigosMissao) do if not nomes[nome] then F.amigosMissao[nome] = nil end end
+                local lista = {}
+                for k, n in ipairs(nomes) do lista[k] = n end
+                table.sort(lista)
+                local s = table.concat(lista, ",")
+                if s ~= grupoAntes then grupoAntes = s; if s ~= "" then contarTudo(2) end end
+            end
+        end)
+    end
+
     -- Monta a lista: prontas para entregar; depois uma secao por zona (a zona onde voce esta primeiro, as outras da
     -- mais perto para a mais longe), todas abertas; no fim, fechadas, as que ja nao dao experiencia.
     function F.EntradasMissoes(lista)
@@ -1800,6 +1955,8 @@ do
             if not m.pronta then
                 for k = 2, #m.objs do local o = m.objs[k]; e[#e + 1] = { tipo = "obj", nome = o.nome, conta = o.conta, feito = o.feito, total = o.total, m = m } end
             end
+            local am = F.LinhaAmigos(m.id)
+            if am then e[#e + 1] = { tipo = "amigos", nome = am, m = m } end
         end
         local function grupo(nome, l, aqui, cinza)
             local f = fechada(nome)
@@ -1811,7 +1968,7 @@ do
         return e
     end
 
-    local ALT = { secao = 24, zona = 26, missao = 36, obj = 16 }
+    local ALT = { secao = 24, zona = 26, missao = 36, obj = 16, amigos = 17 }
     -- Numero do objetivo: branco no comeco, dourado andando, verde quase pronto.
     local function corConta(feito, total)
         local v = V()
@@ -1905,6 +2062,7 @@ do
         if m.tag then GameTooltip:AddDoubleLine("Tipo", m.tag, v.cor.apoio[1], v.cor.apoio[2], v.cor.apoio[3], 1, 1, 1) end
         if m.estado == "cinza" then GameTooltip:AddLine("Esta missão já não dá experiência. Vale entregar só se a recompensa servir.", 0.7, 0.7, 0.7, true) end
         if m.texto then GameTooltip:AddLine(" "); GameTooltip:AddLine(m.texto, 0.85, 0.83, 0.78, true) end
+        pcall(F.DicaAmigos, GameTooltip, m.id)
         GameTooltip:AddLine(" ")
         if F.seguindo == m.id then GameTooltip:AddLine("Você está seguindo esta missão. Clique de novo para parar.", 0.82, 0.66, 0.33)
         else GameTooltip:AddLine("Clique: seguir esta missão (caminho até " .. (m.pronta and "quem recebe" or "o objetivo") .. ")", v.cor.caminho[1], v.cor.caminho[2], v.cor.caminho[3]) end
@@ -2011,6 +2169,7 @@ do
             b.sub:ClearAllPoints(); b.sub:SetPoint("BOTTOMLEFT", 22, 4); b.sub:SetPoint("RIGHT", b.dir2, "LEFT", -8, 0)
             b.sub:SetText(fazer); b.sub:Show()
         else
+            if e.tipo == "amigos" then e.conta = "" end
             fonte(b.dir, "Apoio", corConta(e.feito, e.total)); b.dir:SetPoint("RIGHT", (e.m and e.m.item) and -34 or -4, 0); b.dir:SetText(e.conta or "")
             fonte(b.esq, "Apoio", v.cor.apoio)
             b.esq:SetPoint("LEFT", 22, 0); b.esq:SetPoint("RIGHT", b.dir, "LEFT", -8, 0)
