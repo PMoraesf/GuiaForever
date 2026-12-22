@@ -79,6 +79,7 @@ O.GRUPOS = {
         { chave = "aviso_grau", nome = "Aviso de próximo grau", dica = "Quando uma profissão chega perto do limite, o Guia avisa no chat para ir ao instrutor aprender o próximo grau." },
         { chave = "marca_inimigo", nome = "Marca no inimigo da missão", dica = "Um ponto de exclamação dourado em cima do bicho que ainda conta para uma missão sua (matar ou pegar o item). Some quando o objetivo termina." },
         { chave = "barcos_mapa", nome = "Barcos e zepelins no mapa", dica = "No mapa da zona, uma âncora no cais de cada barco e uma bomba na torre de cada zepelim. Passe o mouse para ver para onde vai." },
+        { chave = "mapa_ponto", nome = "Marcar ponto para o grupo", dica = "No mapa da zona, segure Shift e clique: o grupo recebe um aviso e vê a marca com o seu nome, por 10 minutos. Clique numa marca para ter o caminho até ela. Shift e clique na sua marca tira. Só aparece para quem também tem o Guia." },
         { chave = "mapa_roda", nome = "Mapa inteiro no scroll", dica = "O zoom do mapa desliza com o scroll do mouse. Para trás, sai da zona para o continente e o mundo. Para a frente, entra na zona embaixo do mouse. Em combate, só o zoom." },
     } },
     { chave = "combate", nome = "Na luta", texto = "O que aparece enquanto você luta.", coluna = 2, itens = {

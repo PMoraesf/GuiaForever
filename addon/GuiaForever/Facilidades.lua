@@ -1292,14 +1292,14 @@ local function posicaoMinha()
     return m, x, y
 end
 -- A faixa no alto da tela. Sem `seg`, fica ate outra chamada (o bicho ainda esta a vista).
-function F.FaixaRaro(texto, seg)
+function F.FaixaRaro(texto, seg, icone)
     if not avisoRaro then
         avisoRaro = etiqueta(UIParent, "Titulo")
         avisoRaro:SetPoint("TOP", UIParent, "TOP", 0, -150)
         avisoRaro:SetFrameStrata("HIGH")
         avisoRaro:SetHeight(32)
     end
-    avisoRaro:Mostrar("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:16|t  " .. texto)
+    avisoRaro:Mostrar("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_" .. (icone or 1) .. ":16|t  " .. texto)
     local meu = {}
     avisoRaro.vez = meu
     if seg and C_Timer then C_Timer.After(seg, function() if avisoRaro.vez == meu then avisoRaro:Hide() end end) end
@@ -1394,6 +1394,100 @@ do
     pcall(ouvido.RegisterEvent, ouvido, "CHAT_MSG_ADDON")
     ouvido:SetScript("OnEvent", function(_, _, ...) pcall(F.OuvirRaro, ...) end)
 end
+-- Ponto do grupo (Davi e Pablo na chamada, 21/12: "nao sei como pinga no mapa", "com o Guia da pra fazer"): Shift + clique
+-- no mapa grande marca um lugar e o grupo todo ve, com o nome de quem marcou. Clicar na marca leva ate la.
+-- Um ponto por pessoa, por 10 minutos. Mensagem: "P;mapa;x;y" (x e y de 0 a 10000) ou "X" (tirou).
+F.PREFIXO_PONTO = "GuiaPonto"
+F.pontos, F.pontosVez = {}, 0
+local function contarPonto(msg)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage and type(IsInGroup) == "function" and chama(IsInGroup)) then return end
+    pcall(C_ChatInfo.SendAddonMessage, F.PREFIXO_PONTO, msg, chama(IsInRaid) and "RAID" or "PARTY")
+end
+-- "230 m ao norte" (nil quando nao da para medir). O mapa e uma vez e meia mais largo que alto.
+function F.OndeFica(mapa, x, y)
+    local m, px, py = posicaoMinha()
+    if m ~= mapa or type(px) ~= "number" or type(py) ~= "number" or secreto(px) or secreto(py) then return nil end
+    local lado
+    local dx, dy = (x - px) * 1.5, y - py
+    local ns_, lo = dy < 0 and "norte" or "sul", dx < 0 and "oeste" or "leste"
+    if math.abs(dx) > 2.4 * math.abs(dy) then lado = "a " .. lo elseif math.abs(dy) > 2.4 * math.abs(dx) then lado = "ao " .. ns_
+    else lado = "a " .. (dy < 0 and "nor" or "su") .. (dy < 0 and (dx < 0 and "oeste" or "deste") or (dx < 0 and "doeste" or "deste")) end
+    local metros
+    if C_Map.GetWorldPosFromMapPos and CreateVector2D then
+        local _, a = chama(C_Map.GetWorldPosFromMapPos, mapa, CreateVector2D(x, y))
+        local _, b = chama(C_Map.GetWorldPosFromMapPos, mapa, CreateVector2D(px, py))
+        if a and b then
+            local ax, ay = a:GetXY()
+            local bx, by = b:GetXY()
+            metros = math.floor(math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) * 0.9144 + 0.5)
+        end
+    end
+    return (metros and (metros .. " m ") or "") .. lado, metros
+end
+function F.MarcarPonto(mapa, x, y)
+    local eu = UnitName("player")
+    local p = F.pontos[eu]
+    F.pontosVez = F.pontosVez + 1
+    -- Shift + clique em cima da propria marca tira.
+    if p and p.mapa == mapa and math.abs(p.x - x) < 0.015 and math.abs(p.y - y) < 0.02 then
+        F.pontos[eu] = nil
+        contarPonto("X")
+        return false
+    end
+    F.pontos[eu] = { mapa = mapa, x = x, y = y, meu = true, quando = (time and time()) or 0 }
+    contarPonto(string.format("P;%d;%d;%d", mapa, math.floor(x * 10000), math.floor(y * 10000)))
+    if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175) end
+    return true
+end
+function F.OuvirPonto(prefixo, msg, canal, remetente)
+    if secreto(prefixo) or secreto(msg) or secreto(remetente) or prefixo ~= F.PREFIXO_PONTO or type(msg) ~= "string" then return end
+    if canal ~= "PARTY" and canal ~= "RAID" then return end
+    local de = type(remetente) == "string" and remetente:match("^([^%-%s]+)")
+    if not de or de == UnitName("player") or not ligado("mapa_ponto") then return end
+    if msg == "X" then F.pontos[de] = nil; F.pontosVez = F.pontosVez + 1 return end
+    local mapa, x, y = msg:match("^P;(%d+);(%d+);(%d+)$")
+    mapa, x, y = tonumber(mapa), (tonumber(x) or 20000) / 10000, (tonumber(y) or 20000) / 10000
+    if not mapa or x > 1 or y > 1 then return end
+    F.pontos[de] = { mapa = mapa, x = x, y = y, quando = (time and time()) or 0 }
+    F.pontosVez = F.pontosVez + 1
+    local agora = (GetTime and GetTime()) or 0
+    F._pontoAviso = F._pontoAviso or {}
+    if agora - (F._pontoAviso[de] or -99) < 3 then return end      -- clicou varias vezes: a marca anda, o aviso nao repete
+    F._pontoAviso[de] = agora
+    local info = C_Map and chama(C_Map.GetMapInfo, mapa)
+    local onde = F.OndeFica(mapa, x, y) or (info and info.name and ("em " .. info.name)) or "no mapa"
+    -- O aviso de um bicho raro a vista vale mais: nao passa por cima dele.
+    if not next(F.raroNaTela) then F.FaixaRaro(hexDe("titulo") .. de .. "|r marcou um ponto" .. hexDe("legenda") .. "  ·  " .. onde .. "  ·  abra o mapa (M)|r", 7, 3) end
+    if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.MAP_PING) or 3175) end
+end
+-- Quem saiu do grupo leva a marca junto.
+function F.LimparPontos()
+    local eu, tem = UnitName("player"), {}
+    for k = 1, 40 do
+        for _, g in ipairs({ "party", "raid" }) do
+            local n = (g == "raid" or k <= 4) and chama(UnitName, g .. k)
+            if type(n) == "string" and not secreto(n) then tem[n:match("^([^%-%s]+)") or n] = true end
+        end
+    end
+    for n in pairs(F.pontos) do if n ~= eu and not tem[n] then F.pontos[n] = nil; F.pontosVez = F.pontosVez + 1 end end
+end
+function F.CliqueMapa(rolo, botao)
+    if botao ~= "LeftButton" or not (IsShiftKeyDown and IsShiftKeyDown()) or not ligado("mapa_ponto") then return end
+    local mapa = chama(_G.WorldMapFrame.GetMapID, _G.WorldMapFrame)
+    local info = mapa and C_Map and chama(C_Map.GetMapInfo, mapa)
+    if not info or (info.mapType or 0) < 3 then return end      -- no continente o clique do jogo entra na zona
+    local x, y = chama(rolo.GetNormalizedCursorPosition, rolo)
+    if type(x) ~= "number" or type(y) ~= "number" or x < 0 or y < 0 or x > 1 or y > 1 then return end
+    F.MarcarPonto(mapa, x, y)
+end
+do
+    local ouvido = CreateFrame("Frame")
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, F.PREFIXO_PONTO) end
+    pcall(ouvido.RegisterEvent, ouvido, "CHAT_MSG_ADDON"); pcall(ouvido.RegisterEvent, ouvido, "GROUP_ROSTER_UPDATE")
+    ouvido:SetScript("OnEvent", function(_, evento, ...)
+        if evento == "CHAT_MSG_ADDON" then pcall(F.OuvirPonto, ...) else pcall(F.LimparPontos) end
+    end)
+end
 function F.RaroSumiu(unit, morreu)
     local r = F.raroNaTela[unit]
     if not r then return end
@@ -1487,9 +1581,13 @@ local function ligarMapaExtras()
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("OnMouseUp", function(self, botao) if self.clique and botao == "LeftButton" then pcall(self.clique) end end)
+        b.nome = V().Texto(b, "Apoio", V().cor.titulo, "CENTER"); b.nome:SetPoint("TOP", b, "BOTTOM", 0, 1)
+        pcall(b.nome.SetShadowColor, b.nome, 0, 0, 0, 1); pcall(b.nome.SetShadowOffset, b.nome, 1, -1)
         pinos[i] = b
         return b
     end
+    if W.ScrollContainer.HookScript then pcall(W.ScrollContainer.HookScript, W.ScrollContainer, "OnMouseDown", function(self, botao) pcall(F.CliqueMapa, self, botao) end) end
     local espera, ultimo = 0, nil
     q:SetScript("OnUpdate", function(_, passou)
         espera = espera - passou
@@ -1498,7 +1596,7 @@ local function ligarMapaExtras()
         local m = chama(W.GetMapID, W)
         local e = tonumber((chama(W.ScrollContainer.GetCanvasScale, W.ScrollContainer))) or 1
         if e <= 0 then e = 1 end
-        local chave = tostring(m) .. ":" .. e .. ":" .. #F.raros .. ":" .. tostring(F.raros[1] and F.raros[1].quando) .. ":" .. (#F.raros > 0 and math.floor(((time and time()) or 0) / 60) or 0) .. tostring(ligado("barcos_mapa")) .. tostring(ligado("raro_aviso"))
+        local chave = F.pontosVez .. ":" .. (next(F.pontos) and math.floor(((time and time()) or 0) / 60) or 0) .. ":" .. tostring(m) .. ":" .. e .. ":" .. #F.raros .. ":" .. tostring(F.raros[1] and F.raros[1].quando) .. ":" .. (#F.raros > 0 and math.floor(((time and time()) or 0) / 60) or 0) .. tostring(ligado("barcos_mapa")) .. tostring(ligado("raro_aviso"))
         if chave == ultimo then return end
         ultimo = chave
         local w, h, n = q:GetWidth(), q:GetHeight(), 0
@@ -1527,6 +1625,28 @@ local function ligarMapaExtras()
                     b:SetScale(1 / e); b:ClearAllPoints(); b:SetPoint("CENTER", q, "TOPLEFT", r.x * w * e, -r.y * h * e)
                     local min = math.floor((agora - r.quando) / 60)
                     b.dica = { "Bicho raro: " .. r.nome, (r.exato and "Visto aqui " or r.de and (r.de .. " estava aqui quando ele apareceu, ") or "Você estava aqui quando ele apareceu, ") .. (min < 1 and "agora há pouco" or ("há " .. min .. " min")) .. "." }
+                    b:Show()
+                end
+            end
+        end
+        for i = 1, n do pinos[i].clique = nil; pinos[i].nome:SetText("") end
+        if ligado("mapa_ponto") then
+            local agora = (time and time()) or 0
+            for nome, p in pairs(F.pontos) do
+                if agora - p.quando >= 600 then F.pontos[nome] = nil
+                elseif p.mapa == m then
+                    n = n + 1
+                    local b = pino(n)
+                    b.t:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_3")
+                    if b.t.SetTexCoord then b.t:SetTexCoord(0, 1, 0, 1) end
+                    b:SetScale(1 / e); b:ClearAllPoints(); b:SetPoint("CENTER", q, "TOPLEFT", p.x * w * e, -p.y * h * e)
+                    b.nome:SetText(p.meu and "Você" or nome)
+                    local onde = F.OndeFica(p.mapa, p.x, p.y)
+                    b.dica = { p.meu and "Sua marca" or ("Marca de " .. nome), (onde and (onde .. ". ") or "") .. "Clique: caminho até aqui." .. (p.meu and " Shift + clique: tirar." or "") }
+                    b.clique = function()
+                        if p.meu and IsShiftKeyDown and IsShiftKeyDown() then F.MarcarPonto(p.mapa, p.x, p.y)
+                        elseif ns.Caminho and ns.Caminho.IrPara then ns.Caminho.IrPara(p.mapa, p.x, p.y, p.meu and "sua marca" or ("marca de " .. nome)) end
+                    end
                     b:Show()
                 end
             end
