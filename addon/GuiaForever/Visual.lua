@@ -246,8 +246,8 @@ function V.FraseRevenda(e)
         if e.picoHoje then return nome, loja .. "  ·  preço do Leilão subiu hoje" end
         return nome, loja .. "  ·  Leilão abaixo do normal hoje"
     elseif e.estado == "semlucro" then
-        if (e.sobra or 0) > 0 then return nome, "lucro pequeno agora  ·  vende por " .. V.Ouro(e.venda) .. " cada" end
-        return nome, "prejuízo agora  ·  vende por " .. V.Ouro(e.venda) .. " cada"
+        if (e.sobra or 0) > 0 then return nome, "lucro pequeno  ·  vende por " .. V.Ouro(e.venda) .. " cada" end
+        return nome, "prejuízo  ·  vende por " .. V.Ouro(e.venda) .. " cada"
     end
     return nome, "o robô ainda conta quantos vendem por dia"
 end
@@ -255,6 +255,18 @@ end
 
 -- Linha cinza que nao pede acao agora: sem lucro (Revenda) ou alta que passou (Em alta).
 function V.Cinza(e) return e.estado == "semlucro" or e.estado == "passou" end
+
+-- Anunciado ou vendido: Recebe e Subiu saem do SEU anuncio (Davi, 21/12: "quanto eu coloquei e quanto eu lucraria").
+function V.ContaDoAnuncio(e)
+    local a = e.anuncio
+    if not a then return end
+    if (a.qtd or 0) > 0 and a.cada then
+        e.recebe = math.floor(a.cada * a.qtd * 0.95)
+        if (e.base or 0) > 0 then e.subiu = math.floor((a.cada / e.base - 1) * 100 + 0.5) end
+    elseif (a.vendidos or 0) > 0 and (a.valorVendido or 0) > 0 then
+        e.recebe = math.floor(a.valorVendido * 0.95)
+    end
+end
 
 function V.FrasePassou(e)
     local a = e.anuncio
@@ -445,7 +457,7 @@ local ABAS = {
                 e.subiu = (e.base and e.base > 0) and math.floor((e.preco / e.base - 1) * 100 + 0.5) or nil
             end
             local okP, antes = pcall(function() return R.AltasPassadas(t) end)
-            if okP then for _, e in ipairs(antes) do t[#t + 1] = e end end
+            if okP then for _, e in ipairs(antes) do V.ContaDoAnuncio(e); t[#t + 1] = e end end
             return t
         end,
         frase = function(e)
@@ -510,6 +522,9 @@ local function textoCelula(col, e)
 end
 -- Item cinza (sem lucro) mostra um tracinho em Sobra, Lucro e Fila (ideia do Davi, 21/12); os numeros ficam na dica do mouse.
 function V.CelulaLinha(col, e)
+    if e.estado == "passou" and (col.k == "recebe" or col.k == "subiu") and e[col.k] then
+        return hex(V.cor.apoio) .. (col.k == "recebe" and V.Ouro(e.recebe) or (e.subiu .. "%")) .. "|r"      -- apagado: ainda nao entrou
+    end
     if V.Cinza(e) and (col.k == "sobra" or col.k == "lucro" or col.k == "recebe" or col.k == "subiu") then return hex(V.cor.cinza) .. "-|r" end
     return textoCelula(col, e)
 end
