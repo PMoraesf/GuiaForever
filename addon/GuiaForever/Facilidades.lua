@@ -1291,28 +1291,134 @@ local function posicaoMinha()
     local x, y = chama(p.GetXY, p)
     return m, x, y
 end
-function F.AvisarRaro(nome, nivel, elite, mapa, x, y)
-    if not ligado("raro_aviso") or not nome or secreto(nome) then return end
-    local agora = (GetTime and GetTime()) or 0
-    if vistosRaro[nome] and agora - vistosRaro[nome] < 120 then return end
-    vistosRaro[nome] = agora
-    if not mapa then mapa, x, y = posicaoMinha() end
-    if mapa and x and y then
-        table.insert(F.raros, 1, { nome = nome, mapa = mapa, x = x, y = y, quando = (time and time()) or 0 })
-        while #F.raros > 20 do table.remove(F.raros) end
-    end
+-- A faixa no alto da tela. Sem `seg`, fica ate outra chamada (o bicho ainda esta a vista).
+function F.FaixaRaro(texto, seg)
     if not avisoRaro then
         avisoRaro = etiqueta(UIParent, "Titulo")
         avisoRaro:SetPoint("TOP", UIParent, "TOP", 0, -150)
         avisoRaro:SetFrameStrata("HIGH")
         avisoRaro:SetHeight(32)
     end
-    avisoRaro:Mostrar("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:16|t  " .. hexDe("titulo") .. "Bicho raro perto: |r" .. nome
-        .. (nivel and (hexDe("apoio") .. "  nível " .. nivel .. (elite and " elite" or "") .. "|r") or "")
-        .. hexDe("legenda") .. "  ·  marcado no mapa|r")
+    avisoRaro:Mostrar("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:16|t  " .. texto)
     local meu = {}
     avisoRaro.vez = meu
-    if C_Timer then C_Timer.After(8, function() if avisoRaro.vez == meu then avisoRaro:Hide() end end) end
+    if seg and C_Timer then C_Timer.After(seg, function() if avisoRaro.vez == meu then avisoRaro:Hide() end end) end
+end
+-- Para que lado olhar (Pablo e Davi, 21/12: "devia detectar melhor isso ai", "ta atras de mim"). x = lugar da placa na
+-- tela; o jogo nao conta a posicao do bicho aos addons, so a da placa dele.
+function F.LadoRaro(x, larg)
+    if type(x) ~= "number" or type(larg) ~= "number" or larg <= 0 or x < 0 or x > larg then return "fora da tela: gire a câmera" end
+    if x < larg * 0.38 then return "olhe à esquerda" end
+    if x > larg * 0.62 then return "olhe à direita" end
+    return "olhe no meio da tela"
+end
+F.raroNaTela = {}
+local function lugarDaPlaca(unit)
+    local placa = C_NamePlate and chama(C_NamePlate.GetNamePlateForUnit, unit)
+    if not placa or not (placa.IsVisible and chama(placa.IsVisible, placa)) then return nil end
+    local x, esc, escU = chama(placa.GetCenter, placa), chama(placa.GetEffectiveScale, placa), chama(UIParent.GetEffectiveScale, UIParent)
+    if secreto(x) or type(x) ~= "number" or type(esc) ~= "number" or type(escU) ~= "number" or escU == 0 then return nil, true end
+    return x * esc / escU
+end
+function F.OlharRaros()
+    for unit, r in pairs(F.raroNaTela) do
+        if UnitIsDead and chama(UnitIsDead, unit) == true then F.RaroSumiu(unit, true)
+        elseif not UnitExists(unit) then F.RaroSumiu(unit)
+        else
+            local x, semLugar = lugarDaPlaca(unit)
+            F.FaixaRaro(hexDe("titulo") .. "Bicho raro: |r" .. r.nome .. (r.nivel and (hexDe("apoio") .. "  nível " .. r.nivel .. (r.elite and " elite" or "") .. "|r") or "")
+                .. hexDe("legenda") .. "  ·  " .. (semLugar and "procure a estrela em cima dele" or F.LadoRaro(x, UIParent:GetWidth())) .. "|r")
+            -- Enquanto esta a vista, a estrela do mapa anda com voce: fica no ultimo ponto de onde deu para ver.
+            local p = F.raros[1]
+            if p and p.nome == r.nome and not p.exato then
+                local m, px, py = posicaoMinha()
+                if m and px and py then p.mapa, p.x, p.y, p.quando = m, px, py, (time and time()) or 0 end
+            end
+            return
+        end
+    end
+    if F.relogioRaro then F.relogioRaro:Cancel(); F.relogioRaro = nil end
+end
+function F.RaroNaPlaca(unit, nome, nivel, elite)
+    if F.raroNaTela[unit] or not ligado("raro_aviso") then return end
+    local placa = C_NamePlate and chama(C_NamePlate.GetNamePlateForUnit, unit)
+    if not placa then return end
+    F.livresRaro = F.livresRaro or {}
+    local m = table.remove(F.livresRaro)
+    if not m then
+        m = CreateFrame("Frame", nil, UIParent)
+        m:SetSize(34, 34); m:EnableMouse(false)
+        m.t = m:CreateTexture(nil, "OVERLAY"); m.t:SetAllPoints()
+        m.t:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+    end
+    m:ClearAllPoints(); m:SetPoint("BOTTOM", placa, "TOP", 0, 12); m:SetFrameStrata("LOW"); m:Show()
+    F.raroNaTela[unit] = { nome = nome, nivel = nivel, elite = elite, marca = m }
+    if not F.relogioRaro and C_Timer and C_Timer.NewTicker then F.relogioRaro = C_Timer.NewTicker(0.5, function() pcall(F.OlharRaros) end) end
+    F.OlharRaros()
+end
+-- Um viu, o grupo todo fica sabendo (Pablo, 21/12: o Davi e a Lara foram avisados e ele nao). So entre quem tem o Guia.
+-- Mensagem: "A;nome;nivel;elite;mapa;x;y" (x e y de 0 a 10000) ou "M;nome" (morreu: tira a estrela do mapa).
+F.PREFIXO_RARO = "GuiaRaro"
+function F.ContarRaro(msg)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage and type(IsInGroup) == "function" and IsInGroup()) then return end
+    pcall(C_ChatInfo.SendAddonMessage, F.PREFIXO_RARO, msg, chama(IsInRaid) and "RAID" or "PARTY")
+end
+function F.EsquecerRaro(nome)
+    for k = #F.raros, 1, -1 do if F.raros[k].nome == nome then table.remove(F.raros, k) end end
+end
+function F.OuvirRaro(prefixo, msg, canal, remetente)
+    if secreto(prefixo) or secreto(msg) or secreto(remetente) or prefixo ~= F.PREFIXO_RARO or type(msg) ~= "string" then return end
+    if canal ~= "PARTY" and canal ~= "RAID" then return end
+    local de = type(remetente) == "string" and remetente:match("^([^%-%s]+)")
+    if not de or de == UnitName("player") or not ligado("raro_aviso") then return end
+    local morto = msg:match("^M;([^;|]+)$")
+    if morto then F.EsquecerRaro(morto) return end
+    local nome, nivel, elite, mapa, x, y = msg:match("^A;([^;|]+);(%d+);([01]);(%d+);(%d+);(%d+)$")
+    if not nome or #nome > 80 then return end
+    nivel, mapa, x, y = tonumber(nivel), tonumber(mapa), tonumber(x) / 10000, tonumber(y) / 10000
+    if x > 1 or y > 1 then return end
+    local agora = (GetTime and GetTime()) or 0
+    if vistosRaro[nome] and agora - vistosRaro[nome] < 120 then return end      -- eu tambem vi, ou outro amigo ja contou
+    vistosRaro[nome] = agora
+    table.insert(F.raros, 1, { nome = nome, mapa = mapa, x = x, y = y, de = de, quando = (time and time()) or 0 })
+    while #F.raros > 20 do table.remove(F.raros) end
+    if (posicaoMinha()) ~= mapa then return end      -- em outra zona: so a estrela no mapa de la
+    F.FaixaRaro(hexDe("titulo") .. de .. " viu um bicho raro: |r" .. nome .. (nivel > 0 and (hexDe("apoio") .. "  nível " .. nivel .. (elite == "1" and " elite" or "") .. "|r") or "")
+        .. hexDe("legenda") .. "  ·  marcado no mapa|r", 10)
+    if PlaySound and ligado("raro_som") then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959) end
+    dizer(de .. " viu um bicho raro: " .. nome .. ". Marquei no mapa.")
+end
+do
+    local ouvido = CreateFrame("Frame")
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, F.PREFIXO_RARO) end
+    pcall(ouvido.RegisterEvent, ouvido, "CHAT_MSG_ADDON")
+    ouvido:SetScript("OnEvent", function(_, _, ...) pcall(F.OuvirRaro, ...) end)
+end
+function F.RaroSumiu(unit, morreu)
+    local r = F.raroNaTela[unit]
+    if not r then return end
+    morreu = morreu or (UnitIsDead and chama(UnitIsDead, unit) == true)
+    if morreu then F.EsquecerRaro(r.nome); F.ContarRaro("M;" .. r.nome) end
+    F.raroNaTela[unit] = nil
+    r.marca:Hide(); r.marca:ClearAllPoints(); F.livresRaro[#F.livresRaro + 1] = r.marca
+    if morreu then if avisoRaro then avisoRaro.vez = nil; avisoRaro:Hide() end
+    else F.FaixaRaro(r.nome .. hexDe("legenda") .. "  saiu de vista  ·  marquei no mapa onde você estava|r", 6) end
+end
+function F.AvisarRaro(nome, nivel, elite, mapa, x, y)
+    if not ligado("raro_aviso") or not nome or secreto(nome) then return end
+    local agora = (GetTime and GetTime()) or 0
+    if vistosRaro[nome] and agora - vistosRaro[nome] < 120 then return end
+    vistosRaro[nome] = agora
+    local exato = mapa and x and y and true or nil      -- so o icone do minimapa diz onde o bicho esta de verdade
+    if not exato then mapa, x, y = posicaoMinha() end
+    if mapa and x and y then
+        table.insert(F.raros, 1, { nome = nome, mapa = mapa, x = x, y = y, exato = exato, quando = (time and time()) or 0 })
+        while #F.raros > 20 do table.remove(F.raros) end
+        F.ContarRaro(string.format("A;%s;%d;%d;%d;%d;%d", nome, nivel or 0, elite and 1 or 0, mapa, math.floor(x * 10000), math.floor(y * 10000)))
+    end
+    F.FaixaRaro(hexDe("titulo") .. "Bicho raro perto: |r" .. nome
+        .. (nivel and (hexDe("apoio") .. "  nível " .. nivel .. (elite and " elite" or "") .. "|r") or "")
+        .. hexDe("legenda") .. "  ·  marcado no mapa|r", 8)
     if PlaySound and ligado("raro_som") then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959) end
     dizer("Bicho raro perto: " .. nome .. ". Marquei no mapa.")
 end
@@ -1322,7 +1428,11 @@ function F.ConferirRaro(unit)
     if secreto(c) or (c ~= "rare" and c ~= "rareelite") then return end
     local nome = chama(UnitName, unit)
     local nivel = chama(UnitLevel, unit)
-    F.AvisarRaro(nome, (type(nivel) == "number" and nivel > 0) and nivel or nil, c == "rareelite")
+    if not nome or secreto(nome) then return end
+    nivel = not secreto(nivel) and type(nivel) == "number" and nivel > 0 and nivel or nil
+    F.AvisarRaro(nome, nivel, c == "rareelite")
+    -- Voltou a aparecer dentro dos 2 minutos: sem som de novo, mas a faixa e a estrela voltam.
+    if type(unit) == "string" and unit:find("^nameplate") then F.RaroNaPlaca(unit, nome, nivel, c == "rareelite") end
 end
 function F.ConferirVinhetas()
     local VI = C_VignetteInfo
@@ -1416,7 +1526,7 @@ local function ligarMapaExtras()
                     if b.t.SetTexCoord then b.t:SetTexCoord(0, 1, 0, 1) end
                     b:SetScale(1 / e); b:ClearAllPoints(); b:SetPoint("CENTER", q, "TOPLEFT", r.x * w * e, -r.y * h * e)
                     local min = math.floor((agora - r.quando) / 60)
-                    b.dica = { "Bicho raro: " .. r.nome, "Visto aqui " .. (min < 1 and "agora há pouco" or ("há " .. min .. " min")) .. "." }
+                    b.dica = { "Bicho raro: " .. r.nome, (r.exato and "Visto aqui " or r.de and (r.de .. " estava aqui quando ele apareceu, ") or "Você estava aqui quando ele apareceu, ") .. (min < 1 and "agora há pouco" or ("há " .. min .. " min")) .. "." }
                     b:Show()
                 end
             end
@@ -1465,7 +1575,7 @@ ev:SetScript("OnEvent", function(_, evento, a1, a2, ...)
     elseif evento == "NAME_PLATE_UNIT_ADDED" then
         pcall(F.ConferirPlaca, a1); pcall(F.ConferirRaro, a1)
     elseif evento == "NAME_PLATE_UNIT_REMOVED" then
-        pcall(soltarMarca, a1)
+        pcall(soltarMarca, a1); pcall(F.RaroSumiu, a1)
     elseif evento == "PLAYER_TARGET_CHANGED" then
         pcall(F.ConferirRaro, "target")
     elseif evento == "UPDATE_MOUSEOVER_UNIT" then
@@ -1501,7 +1611,7 @@ end)
 -- 18. Lista de missoes do Guia (Pablo, 20/12: "essa ai era pra ser nossa tambem"). Fica no lugar da lista do jogo e da
 -- do Questie, no desenho das outras janelas. Tres blocos: prontas para entregar, nesta zona (da mais perto para a mais
 -- longe) e outras zonas fechadas. Cada missao: bolinha e palavra da dificuldade, nivel pequeno, objetivos com o numero
--- a direita (o que ja foi feito some). Clique leva ate o objetivo ou ate quem recebe; botao direito abre no diario.
+-- a direita (o que ja foi feito some). Clique leva ate o objetivo ou ate quem recebe; botao direito abre o menu (compartilhar, seguir, diario).
 ------------------------------------------------------------------------
 do
     local LARG = 330
@@ -1763,6 +1873,27 @@ do
         elseif ToggleQuestLog then pcall(ToggleQuestLog) end
     end
 
+    -- Compartilhar pela lista, como na lista do jogo (Pablo, 21/12: "antes tinha essa opcao"). Devolve se da e o motivo.
+    function F.PodeCompartilhar(id)
+        if not (type(IsInGroup) == "function" and IsInGroup()) then return false, "entre num grupo" end
+        if type(QuestLogPushQuest) ~= "function" or not (Q() and Q().GetLogIndexForQuestID) then return false, "o jogo não deixa" end
+        if Q().IsPushableQuest and not pc(Q().IsPushableQuest, id) then return false, "esta missão não dá" end
+        if not pc(Q().GetLogIndexForQuestID, id) then return false, "não está no seu diário" end
+        return true
+    end
+    function F.CompartilharMissao(id)
+        if not F.PodeCompartilhar(id) then return false end
+        return pcall(QuestLogPushQuest, (pc(Q().GetLogIndexForQuestID, id)))      -- o proprio jogo diz no chat quem recebeu
+    end
+    function F.MenuMissao(raiz, m)
+        raiz:CreateTitle(m.nome)
+        local pode, motivo = F.PodeCompartilhar(m.id)
+        local b = raiz:CreateButton("Compartilhar com o grupo" .. (pode and "" or " (" .. motivo .. ")"), function() F.CompartilharMissao(m.id) end)
+        if not pode and b and b.SetEnabled then b:SetEnabled(false) end
+        raiz:CreateButton(F.seguindo == m.id and "Parar de seguir" or "Seguir esta missão", function() irPara(m) end)
+        raiz:CreateButton("Abrir no diário", function() abrirNoDiario(m) end)
+    end
+
     local function dica(b)
         local m = b.e and b.e.m
         if not m then return end
@@ -1777,7 +1908,7 @@ do
         GameTooltip:AddLine(" ")
         if F.seguindo == m.id then GameTooltip:AddLine("Você está seguindo esta missão. Clique de novo para parar.", 0.82, 0.66, 0.33)
         else GameTooltip:AddLine("Clique: seguir esta missão (caminho até " .. (m.pronta and "quem recebe" or "o objetivo") .. ")", v.cor.caminho[1], v.cor.caminho[2], v.cor.caminho[3]) end
-        GameTooltip:AddLine("Botão direito: abrir no diário", v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3])
+        GameTooltip:AddLine("Botão direito: compartilhar, seguir ou abrir no diário", v.cor.legenda[1], v.cor.legenda[2], v.cor.legenda[3])
         GameTooltip:Show()
     end
 
@@ -1809,7 +1940,14 @@ do
             if not e then return end
             if e.tipo == "zona" then F.AlternarZonaMissoes(e.nome); F.PintarMissoes() return end
             if not e.m then return end
-            if botaoM == "RightButton" then abrirNoDiario(e.m) else irPara(e.m) end
+            if botaoM == "RightButton" then
+                if MenuUtil and MenuUtil.CreateContextMenu then
+                    GameTooltip:Hide()
+                    MenuUtil.CreateContextMenu(self, function(_, raiz) F.MenuMissao(raiz, e.m) end)
+                    return
+                end
+                abrirNoDiario(e.m)
+            else irPara(e.m) end
             if GameTooltip.IsOwned and GameTooltip:IsOwned(self) and self.e and self.e.m then dica(self) end   -- a dica muda junto
         end)
         b:SetScript("OnEnter", function(self) if self.e and self.e.m then dica(self) end end)
